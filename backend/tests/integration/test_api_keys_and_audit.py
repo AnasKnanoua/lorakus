@@ -152,8 +152,17 @@ def test_security_events_are_audited_without_secrets(client: TestClient) -> None
     assert ("auth.login", "success") in actions
     assert ("auth.owner_create", "success") in actions
     everything = str(_sql("SELECT details FROM lorakus.core_audit_events"))
-    secret_part = key.rsplit("_", 1)[1]
-    assert secret_part not in everything
+    # Cle "lk_<prefixe hexadecimal>_<secret>" : le secret (token_urlsafe) peut lui-meme contenir
+    # des "_" ; le couper au dernier "_" n'en gardait parfois qu'une lettre, trouvee ailleurs
+    # (echec de la CI du 2026-11-30 sur "s" de "scopes").
+    prefix, secret_part = key[3:].split("_", 1)
+    assert key.startswith("lk_") and len(prefix) > 0 and len(secret_part) >= 40
+    # Aucun morceau de 12 caracteres du secret (72 bits aleatoires : pas de rencontre par hasard),
+    # pour voir aussi une fuite partielle.
+    leaks = {secret_part[i : i + 12] for i in range(len(secret_part) - 11)} & {
+        everything[i : i + 12] for i in range(len(everything) - 11)
+    }
+    assert not leaks
     assert OWNER_PASSWORD not in everything
 
 
