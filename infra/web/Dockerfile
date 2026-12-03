@@ -5,7 +5,7 @@
 # ---------------------------------------------------------------- construction
 # Plateforme de la machine qui construit : le resultat (HTML, JS, CSS) ne depend pas de
 # l'architecture, inutile de lancer Node en emulation.
-FROM --platform=$BUILDPLATFORM node:22.23.4-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS build
+FROM --platform=$BUILDPLATFORM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
 
 WORKDIR /frontend
 # Version de pnpm figee dans package.json (champ packageManager), comme dans la CI.
