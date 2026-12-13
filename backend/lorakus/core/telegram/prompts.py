@@ -11,10 +11,10 @@ Réponds UNIQUEMENT avec un objet JSON, sur une seule ligne, sans texte autour :
 {"intent": "...", "hour": "HH:MM" ou null, "day": "aujourd_hui" | "demain" | null}
 
 intent :
-- "reporter" : il répond à son rappel qu'il le fera plus tard (« je sors, je ferai en rentrant », « à 22 h », « demain matin »).
-- "pas_possible" : il dit qu'il ne peut pas ou ne veut pas s'y mettre, sans dire quand.
+- "reporter" : il répond à son rappel qu'il le fera plus tard ou qu'il n'est pas disponible maintenant (« non je sors avec des potes », « je ferai en rentrant », « je m'y mets à 23 h », « demain matin »).
+- "pas_possible" : il dit qu'il n'en a pas la force ou l'envie, sans dire quand (« j'ai pas la force », « je peux pas ce soir »).
 - "fait" : il dit l'avoir fini ou rendu.
-- "commence" : il dit s'y être mis.
+- "commence" : il dit s'y être mis, maintenant (« je suis dessus »). Une heure à venir (« je m'y mets à 23 h ») n'est pas « commence » : c'est « reporter ».
 - "dormir" : il va se coucher maintenant (« bon je dors », « bonne nuit »).
 - "debout" : il est réveillé maintenant (« je suis levé »).
 - "idee" : une idée, une note, une chose à retenir (le bot les range dans sa boîte à idées).

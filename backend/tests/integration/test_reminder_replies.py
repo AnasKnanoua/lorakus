@@ -409,6 +409,7 @@ def test_owner_example_on_telegram(projects: TestClient, available: None) -> Non
     assert "CSEC507" not in sent and "secret" not in sent and "26 novembre" not in sent
     assert "urgence normal" in model.calls[0][1].messages[0].content
     assert "Verdict : report accepté" in model.calls[1][1].messages[0].content
+    assert [request.reasoning for _, request in model.calls] == ["off", "off"]
     assert tasks() == [("CSEC507 : rapport secret", "open", THURSDAY, 180)]
     [audited] = replies_audited()
     assert audited["source"] == "telegram" and audited["decision"] == "accept"
