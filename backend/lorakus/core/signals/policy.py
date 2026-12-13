@@ -1,34 +1,45 @@
-"""InterventionPolicy (ADR 0014, 0019, 0029 et 0042) : le seul composant qui decide
+"""InterventionPolicy (ADR 0014, 0019, 0029, 0042 et 0044) : le seul composant qui decide
 d'interrompre l'utilisateur.
 
-Des fonctions pures : elles recoivent l'etat d'un signal, le cadre du jour et l'instant, et
-rendent une decision. Aucune base, aucun reseau, aucun LLM : la decision est reproductible et
-se teste scenario par scenario (budget, heures calmes, escalade), avec une horloge fixe.
+Des fonctions pures : elles recoivent l'etat d'un signal, ce qui l'entoure (eveil estime,
+urgence, agenda, budget) et l'instant, et rendent une decision. Aucune base, aucun reseau,
+aucun LLM : la decision est reproductible et se teste scenario par scenario, horloge fixe.
 
-Deux niveaux en P5 (le niveau 3, les pactes, arrive en P12) :
+Deux niveaux (le niveau 3, les pactes, arrive en P12) :
 
 - **Niveau 1, discret** : une carte dans l'application (« Ma journee »). Aucune notification,
-  donc ni heures calmes ni budget : elle attend que l'utilisateur ouvre l'application.
-- **Niveau 2, ferme** : une notification sur les appareils abonnes. Seulement si la carte du
-  niveau 1 n'a ete ni vue, ni fermee, ni repoussee pendant 24 h ; une fois par cause ;
-  pendant la plage de travail que l'utilisateur a donnee pour le jour en cours, hors de ses
-  pauses ; au plus 3 par jour local.
+  donc aucune autre condition : elle attend que l'utilisateur ouvre l'application.
+- **Niveau 2, ferme** : une notification sur les appareils abonnes, une fois par cause,
+  seulement si la carte n'a ete ni vue, ni fermee, ni repoussee.
 
-Heures calmes sans rien supposer (decision D1) : les horaires de l'utilisateur changent tous
-les jours. Une notification n'est donc envoyee que DANS le cadre du jour qu'il a lui-meme
-donne. Sans cadre, ou un jour sans travail, aucune notification : la carte suffit.
+Quand une notification peut partir (ADR 0044, remplace D1 : aucune plage de travail a
+donner, aucune heure supposee) :
+
+1. delai apres la carte selon l'urgence : 24 h (normale), 3 h (haute), aucun (critique) ;
+2. endormi (declare) ou sans activite depuis 3 h : attendre, sauf urgence critique ;
+3. pendant un creneau de l'agenda : attendre sa fin, sauf urgence critique ;
+4. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
+5. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
 """
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
 
-from lorakus.core.planning.days import DayFrame
+from lorakus.core.presence.rules import Presence
+from lorakus.core.signals.urgency import NORMAL, Urgency
 
-LEVEL1_IGNORED_AFTER: Final = timedelta(hours=24)
 DAILY_PUSH_BUDGET: Final = 3
-# Sans cadre connu, on regarde de nouveau un peu plus tard : l'utilisateur peut le donner.
+DAILY_PUSH_CEILING: Final = 10
+LEVEL1_IGNORED_AFTER: Final = {
+    "normal": timedelta(hours=24),
+    "high": timedelta(hours=3),
+    "critical": timedelta(0),
+}
+# Endormi ou silencieux : on regarde de nouveau un peu plus tard (une activite peut arriver).
 RECHECK: Final = timedelta(minutes=15)
+# Carte en attente : l'urgence change avec le temps, elle est recalculee au moins chaque heure.
+PENDING_RECHECK: Final = timedelta(hours=1)
 TEST_SIGNAL: Final = "core.push_test"
 
 Action = Literal["app", "push", "wait", "done", "expire"]
@@ -51,12 +62,14 @@ class SignalState:
 
 @dataclass(frozen=True)
 class Surroundings:
-    """Ce qui entoure la decision : le cadre du jour en cours, le budget, les appareils."""
+    """Ce qui entoure la decision."""
 
-    frame: DayFrame | None
+    presence: Presence
     next_day_start: datetime  # debut du jour local suivant (instant UTC)
     pushes_today: int
     devices: int
+    urgency: Urgency = NORMAL
+    event_until: datetime | None = None  # fin du creneau d'agenda en cours, s'il y en a un
 
 
 @dataclass(frozen=True)
@@ -71,23 +84,6 @@ def _wait(reason: str, at: datetime, signal: SignalState) -> Decision:
     return Decision("wait", reason, min(at, signal.expires_at))
 
 
-def quiet(frame: DayFrame | None, now: datetime) -> tuple[str, datetime | None] | None:
-    """None si une notification peut partir maintenant ; sinon la raison, et l'instant ou ce
-    ne sera plus vrai (None : inconnu, regarder plus tard)."""
-    if frame is None:
-        return "no_frame", None
-    if frame.off or frame.start is None or frame.end is None:
-        return "day_off", None
-    if now < frame.start:
-        return "before_work", frame.start
-    if now >= frame.end:
-        return "after_work", None
-    for pause in frame.breaks:
-        if pause.start <= now < pause.end:
-            return "break", pause.end
-    return None
-
-
 def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision:
     """La decision pour ce signal, a l'instant `now`. Les regles, dans l'ordre :"""
     # 1. Une cause passee ne merite plus rien (la carte disparait aussi).
@@ -97,7 +93,7 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     if now < signal.not_before:
         return _wait("not_yet", signal.not_before, signal)
     # 3. Notification de test, demandee par l'utilisateur depuis la page Notifications :
-    #    tout de suite, hors budget et hors heures calmes (il vient de cliquer).
+    #    tout de suite, hors budget et hors silence (il vient de cliquer).
     if signal.name == TEST_SIGNAL:
         if signal.level2_done:
             return Decision("done", "tested")
@@ -115,23 +111,29 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     # 6. Une notification par cause, jamais deux.
     if signal.level2_done:
         return Decision("done", "escalated")
-    # 7. La carte a 24 h pour etre vue.
-    deadline = signal.level1_at + LEVEL1_IGNORED_AFTER
+    # 7. La carte a un delai pour etre vue, selon l'urgence (recalculee chaque heure).
+    level = around.urgency.level
+    deadline = signal.level1_at + LEVEL1_IGNORED_AFTER[level]
     if now < deadline:
-        return _wait("level1_pending", deadline, signal)
+        reason = "level1_pending_high" if level == "high" else "level1_pending"
+        return _wait(reason, min(deadline, now + PENDING_RECHECK), signal)
     # 8. Rien de sensible hors de l'application, et rien sans appareil abonne.
     if signal.data_class == "sensitive":
         return Decision("done", "sensitive")
     if around.devices == 0:
         return Decision("done", "no_device")
-    # 9. Heures calmes : seulement pendant la plage de travail du jour, hors pauses.
-    silence = quiet(around.frame, now)
-    if silence is not None:
-        reason, until = silence
-        if reason == "day_off":
-            return _wait(reason, around.next_day_start, signal)
-        return _wait(reason, until or now + RECHECK, signal)
-    # 10. Budget du jour.
-    if around.pushes_today >= DAILY_PUSH_BUDGET:
+    critical = level == "critical"
+    # 9. Endormi (declare) ou silencieux : attendre, sauf urgence critique.
+    if not critical and around.presence.state in ("asleep", "silent"):
+        return _wait(around.presence.state, now + RECHECK, signal)
+    # 10. Creneau de l'agenda en cours : attendre sa fin, sauf urgence critique.
+    if not critical and around.event_until is not None and now < around.event_until:
+        return _wait("in_event", around.event_until, signal)
+    # 11. Plafond de surete, puis budget du jour (une urgence critique le depasse).
+    if around.pushes_today >= DAILY_PUSH_CEILING:
+        return _wait("ceiling", around.next_day_start, signal)
+    if around.pushes_today >= DAILY_PUSH_BUDGET and not critical:
         return _wait("budget", around.next_day_start, signal)
-    return Decision("push", "ignored_24h")
+    if critical:
+        return Decision("push", "critical")
+    return Decision("push", "ignored_3h" if level == "high" else "ignored_24h")

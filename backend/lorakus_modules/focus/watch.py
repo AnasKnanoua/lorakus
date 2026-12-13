@@ -14,6 +14,11 @@ n'a pas ete vue en 24 h, une notification pendant ta plage de travail (niveau 2)
 - « Commencee » ne se voit que par les etapes : sans decoupage, Lorakus ne peut pas savoir que
   tu as commence. La carte se ferme d'un geste (« OK »), et alors rien d'autre ne suit.
 
+Retards (PR 60, ADR 0044) : une tache ouverte dont l'echeance est passee depuis 5 jours au plus
+donne UN signal `focus.overdue` (cause distincte du rappel d'avant l'echeance), retire si la
+tache est terminee, supprimee ou repoussee. Son urgence est critique : la politique du Core
+peut alors prevenir tout de suite.
+
 Des regles, sans LLM ni table : le rappel part meme si le fournisseur d'IA est coupe.
 """
 
@@ -36,11 +41,19 @@ from lorakus.db.database import Database
 log = structlog.get_logger("lorakus.focus")
 
 SIGNAL: Final = "focus.deadline_soon"
+OVERDUE: Final = "focus.overdue"
 WATCH_DAYS: Final = 3
+# 5 jours : la fonction core_users_with_tasks_due voit les echeances de now.date() - 6 a
+# now.date() + 4 (UTC) ; 5 jours locaux y tiennent quel que soit le fuseau (marge d'un jour).
+OVERDUE_DAYS: Final = 5
 RULE: Final = (
     "Sergent : une tâche à rendre dans 3 jours ou moins, sans étape terminée, donne un seul "
-    "rappel. Une notification ne suit que si ce rappel n'est pas vu en 24 heures, pendant ta "
-    "plage de travail, 3 par jour au plus."
+    "rappel. Notification si la carte n'est pas vue : après 24 h, 3 h si l'échéance approche, "
+    "tout de suite si le temps manque ; ni pendant ton sommeil ni en cours, sauf urgence."
+)
+OVERDUE_RULE: Final = (
+    "Sergent : une tâche dont l'échéance est passée depuis 5 jours au plus donne un seul "
+    "rappel, critique : une notification peut suivre tout de suite si la carte n'est pas vue."
 )
 SOURCES: Final = {"academic": "Cours", "projects": "Projets"}
 
@@ -50,8 +63,8 @@ def started(task: TaskView) -> bool:
     return task.subtasks > task.open_subtasks
 
 
-def key(task: TaskView, due: date) -> str:
-    return f"{SIGNAL}:{task.id}:{due.isoformat()}"
+def key(task: TaskView, due: date, name: str = SIGNAL) -> str:
+    return f"{name}:{task.id}:{due.isoformat()}"
 
 
 def draft(
@@ -95,25 +108,65 @@ def draft(
     )
 
 
+def overdue_draft(
+    task: TaskView, due: date, today: date, now: datetime, until: datetime
+) -> SignalDraft:
+    """Le signal d'une tache en retard ; textes ecrits ici, avec la date absolue."""
+    late = (today - due).days
+    absolute = french_date(due)
+    source = SOURCES.get(task.owner_module or "", "Tâches")
+    since = "hier" if late == 1 else f"il y a {late} jours"
+    return SignalDraft(
+        name=OVERDUE,
+        kind="scheduled",
+        strength=1.0,
+        data_class="personal",
+        dedup_key=key(task, due, OVERDUE),
+        subject_ref=f"task:{task.id}",
+        title="En retard",
+        body=f"{task.title} · à rendre {since} ({absolute}).",
+        firm_body=f"En retard : « {task.title} » était à rendre {since} ({absolute}). "
+        "Ouvre Ma journée pour décider quoi en faire.",
+        rule=OVERDUE_RULE,
+        url="/today",
+        not_before=now,
+        expires_at=until,
+        facts=(
+            Fact("Tâche", task.title, source),
+            Fact("Échéance", f"{absolute} ({since})", source),
+        ),
+    )
+
+
 async def reconcile(session: AsyncSession, user_id: uuid.UUID, now: datetime) -> dict[str, int]:
     """Met les signaux de l'utilisateur en accord avec ses taches : emet les nouveaux,
     retire ceux qui n'ont plus de raison d'etre. Rejouer ne change rien."""
     tz = await user_timezone(session)
     today = local_today(now, tz)
-    wanted: dict[str, tuple[TaskView, date]] = {}
+    soon: dict[str, tuple[TaskView, date]] = {}
+    late: dict[str, tuple[TaskView, date]] = {}
     for task in await list_tasks(session, "open", MAX_LIST):
         due = task.due_on
-        if due is None or task.parent_id is not None or started(task):
+        if due is None or task.parent_id is not None:
             continue  # une etape suit sa tache ; sans echeance, rien a rappeler
-        if 0 <= (due - today).days <= WATCH_DAYS:
-            wanted[key(task, due)] = (task, due)
+        days = (due - today).days
+        if 0 <= days <= WATCH_DAYS and not started(task):
+            soon[key(task, due)] = (task, due)
+        elif -OVERDUE_DAYS <= days < 0:
+            # En retard, commencee ou non : elle n'est toujours pas rendue.
+            late[key(task, due, OVERDUE)] = (task, due)
     counts = {"emitted": 0, "withdrawn": 0}
-    for gone in await live_keys(session, "focus", SIGNAL) - wanted.keys():
-        if await withdraw(session, "focus", gone, "no_longer_due"):
-            counts["withdrawn"] += 1
-    for task, due in wanted.values():
+    for name, wanted in ((SIGNAL, soon), (OVERDUE, late)):
+        for gone in await live_keys(session, "focus", name) - wanted.keys():
+            if await withdraw(session, "focus", gone, "no_longer_due"):
+                counts["withdrawn"] += 1
+    for task, due in soon.values():
         end = day_bounds(due, tz)[1]
         if await emit(session, user_id, "focus", draft(task, due, today, now, end)):
+            counts["emitted"] += 1
+    for task, due in late.values():
+        until = day_bounds(due + timedelta(days=OVERDUE_DAYS), tz)[1]
+        if await emit(session, user_id, "focus", overdue_draft(task, due, today, now, until)):
             counts["emitted"] += 1
     return counts
 

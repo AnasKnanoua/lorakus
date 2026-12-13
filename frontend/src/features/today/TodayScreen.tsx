@@ -21,6 +21,7 @@ import { todayQuery } from "@/lib/queries";
 import { NAV_ITEMS } from "@/navigation";
 
 import { Briefing } from "./Briefing";
+import { Presence } from "./Presence";
 import { Reminders } from "./Reminders";
 
 /** Premier message envoyé par « Organiser ma journée avec Lorakus ». */
@@ -47,6 +48,7 @@ export function TodayScreen() {
               {today.data ? longDate(today.data.day) : " "}
             </p>
           </header>
+          <Presence />
           {today.isPending ? (
             <p className="text-sm text-ink-faint" aria-busy="true">
               Chargement…

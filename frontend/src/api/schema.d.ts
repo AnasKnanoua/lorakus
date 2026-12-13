@@ -138,6 +138,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/presence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Presence Route */
+        get: operations["read_presence_route_api_v1_account_presence_get"];
+        /** Update Presence */
+        put: operations["update_presence_api_v1_account_presence_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/settings": {
         parameters: {
             query?: never;
@@ -1955,6 +1973,26 @@ export interface components {
             /** Lines */
             lines: string[];
         };
+        /** PresenceIn */
+        PresenceIn: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "asleep" | "awake";
+        };
+        /** PresenceOut */
+        PresenceOut: {
+            /** Awake Window Minutes */
+            awake_window_minutes: number;
+            /** Last Activity */
+            last_activity: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "asleep" | "awake" | "silent";
+        };
         /** ProjectIn */
         ProjectIn: {
             /** Description */
@@ -2822,6 +2860,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_presence_route_api_v1_account_presence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresenceOut"];
+                };
+            };
+        };
+    };
+    update_presence_api_v1_account_presence_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresenceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresenceOut"];
+                };
             };
             /** @description Validation Error */
             422: {

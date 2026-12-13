@@ -1641,6 +1641,60 @@
         "title": "PreparationSectionOut",
         "type": "object"
       },
+      "PresenceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "asleep",
+              "awake"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PresenceIn",
+        "type": "object"
+      },
+      "PresenceOut": {
+        "properties": {
+          "awake_window_minutes": {
+            "title": "Awake Window Minutes",
+            "type": "integer"
+          },
+          "last_activity": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity"
+          },
+          "state": {
+            "enum": [
+              "asleep",
+              "awake",
+              "silent"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "last_activity",
+          "awake_window_minutes"
+        ],
+        "title": "PresenceOut",
+        "type": "object"
+      },
       "ProjectIn": {
         "additionalProperties": false,
         "properties": {
@@ -3683,6 +3737,66 @@
         "summary": "Remove Course",
         "tags": [
           "Cours"
+        ]
+      }
+    },
+    "/api/v1/account/presence": {
+      "get": {
+        "operationId": "read_presence_route_api_v1_account_presence_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Presence Route",
+        "tags": [
+          "compte"
+        ]
+      },
+      "put": {
+        "operationId": "update_presence_api_v1_account_presence_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresenceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Presence",
+        "tags": [
+          "compte"
         ]
       }
     },
