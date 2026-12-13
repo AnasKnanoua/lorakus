@@ -108,6 +108,10 @@ export interface FakeState {
    * se lie dès qu'un code est demandé (le bot l'aurait reçu). */
   telegram: FakeTelegram;
   telegramLinkOnCode: boolean;
+  /** Module focus (le Sergent, PR 59) : indispensable ; GET /modules le dit desactive, et
+   * PUT /modules/focus repond focusEnableStatus (200 : active). */
+  focusEnabled: boolean;
+  focusEnableStatus: number;
 }
 
 export type FakeReminder = Schemas["ReminderOut"];
@@ -204,6 +208,33 @@ function sse(
   return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
+const SERGENT_ESSENTIAL =
+  "Sans le Sergent, Lorakus ne surveille pas tes échéances : aucun rappel, aucun briefing.";
+
+/** GET /api/v1/modules, au format de l'API (ModuleResponse). */
+function fakeModules(state: FakeState): Schemas["ModuleResponse"][] {
+  const module = (id: string, name: string, enabled: boolean, essential: string | null = null) => ({
+    id,
+    name,
+    version: "0.1.0",
+    description: name,
+    enabled,
+    config: {},
+    config_schema: null,
+    permissions: [],
+    depends_on: [],
+    frontend: null,
+    essential,
+  });
+  return [
+    module("academic", "Cours", state.academicEnabled),
+    module("assistant", "Assistant", state.assistantEnabled),
+    module("calendars", "Calendriers", state.calendarsEnabled),
+    module("focus", "Sergent", state.focusEnabled, SERGENT_ESSENTIAL),
+    module("projects", "Projets", state.projectsEnabled),
+  ];
+}
+
 export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
   const state: FakeState = {
     loggedIn: false,
@@ -237,6 +268,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     ideas: [],
     projects: [],
     reminders: [],
+    focusEnabled: true,
+    focusEnableStatus: 200,
     reminderWhy: new Map(),
     pushKey: null,
     devices: [],
@@ -286,6 +319,16 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (path === "/api/v1/auth/logout") {
       state.loggedIn = false;
       return new Response(null, { status: 204 });
+    }
+    if (path === "/api/v1/modules" && request.method === "GET") {
+      return json(200, fakeModules(state));
+    }
+    if (path === "/api/v1/modules/focus" && request.method === "PUT") {
+      if (state.focusEnableStatus !== 200) {
+        return json(state.focusEnableStatus, { detail: "Refusé." });
+      }
+      state.focusEnabled = (body as { enabled: boolean }).enabled;
+      return json(200, fakeModules(state).find((m) => m.id === "focus"));
     }
     if (path === "/api/v1/modules/assistant" && request.method === "PUT") {
       state.assistantEnabled = true;

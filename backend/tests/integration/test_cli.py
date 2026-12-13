@@ -66,3 +66,20 @@ def test_recover_second_factor(monkeypatch: pytest.MonkeyPatch) -> None:
     assert audit[-1] == ("auth.totp_recovery",)
     monkeypatch.setattr("builtins.input", lambda _prompt: "inconnu@example.com")
     assert cli.main(["recover-second-factor"]) == 1
+
+
+def test_create_owner_enables_the_sergent(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # PR 59 : un compte neuf a le Sergent, donc ses rappels, sans rien regler.
+    asyncio.run(wipe_identity())
+    monkeypatch.setattr("builtins.input", lambda _prompt: OWNER_EMAIL)
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _prompt: OWNER_PASSWORD)
+    assert cli.main(["create-owner"]) == 0
+    assert "Modules actives : focus" in capsys.readouterr().out
+    rows = asyncio.run(
+        migrator_sql("SELECT module_id, enabled FROM lorakus.core_user_modules ORDER BY 1")
+    )
+    assert rows == [("focus", True)]
+    users = asyncio.run(migrator_sql("SELECT user_id FROM lorakus.core_users_with_module('focus')"))
+    assert len(users) == 1

@@ -45,6 +45,14 @@ class ModuleRegistry:
                 raise ModuleRegistryError(
                     f"module '{manifest.id}' depend de module(s) absent(s) : {', '.join(missing)}"
                 )
+        for manifest in by_id.values():
+            # Active a la creation du compte : ses dependances doivent l'etre aussi.
+            optional = [dep for dep in manifest.depends_on if by_id[dep].essential is None]
+            if manifest.essential is not None and optional:
+                raise ModuleRegistryError(
+                    f"module indispensable '{manifest.id}' depend de module(s) non "
+                    f"indispensable(s) : {', '.join(optional)}"
+                )
         _check_tools_and_specialists(by_id)
         capturing = sorted(m.id for m in by_id.values() if m.capture is not None)
         if len(capturing) > 1:
@@ -83,6 +91,10 @@ class ModuleRegistry:
     def capturing(self) -> ModuleManifest | None:
         """Le module qui range la capture rapide (scenario 5), s'il y en a un."""
         return next((m for m in self._ordered if m.capture is not None), None)
+
+    def essentials(self) -> list[ModuleManifest]:
+        """Modules indispensables, dependances d'abord (PR 59)."""
+        return [m for m in self._ordered if m.essential is not None]
 
     def dependents_of(self, module_id: str) -> list[str]:
         """Modules qui dependent directement de module_id."""

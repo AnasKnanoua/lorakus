@@ -73,6 +73,40 @@ class ModuleService:
                 )
             )
 
+    async def enable_essentials(self, user_id: uuid.UUID) -> list[str]:
+        """Active les modules indispensables d'un nouveau compte (PR 59).
+
+        Un module deja regle (active ou non) n'est jamais touche : un choix enregistre de
+        l'utilisateur prime. Rend les modules actives par cet appel.
+        """
+        enabled: list[str] = []
+        async with self._db.transaction(user_id) as session:
+            for manifest in self.registry.essentials():
+                inserted = await session.scalar(
+                    insert(UserModule)
+                    .values(
+                        user_id=user_id,
+                        module_id=manifest.id,
+                        enabled=True,
+                        config=manifest.validate_config(None),
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=[UserModule.user_id, UserModule.module_id]
+                    )
+                    .returning(UserModule.module_id)
+                )
+                if inserted is not None:
+                    enabled.append(inserted)
+                    await audit(
+                        session,
+                        user_id,
+                        "modules.enable",
+                        "success",
+                        None,
+                        {"module": inserted, "reason": "essential"},
+                    )
+        return enabled
+
     async def set_state(
         self,
         user_id: uuid.UUID,

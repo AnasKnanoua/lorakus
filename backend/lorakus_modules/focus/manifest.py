@@ -19,7 +19,7 @@ async def check_health() -> bool:
 manifest = ModuleManifest(
     id="focus",
     name="Sergent",
-    version="0.1.0",
+    version="0.2.0",
     requires_core=">=0.3,<1.0",
     description=(
         "Le Sergent : ta journée et tes échéances, calculées à partir de tes tâches, de ton "
@@ -27,6 +27,9 @@ manifest = ModuleManifest(
     ),
     permissions=["focus:read", "focus:write"],
     # Aucune table : il lit le planning du Core (ADR 0018), sous la RLS de l'utilisateur.
+    # Une branche Alembic quand meme, pour une migration de donnees : son activation sur les
+    # comptes existants (PR 59, focus_0001).
+    migrations="focus",
     specialist=PROFILE,
     # Prendre les devants (P5, ADR 0042) : un seul rappel avant une echeance, decide par la
     # politique d'intervention du Core (jamais une notification directe).
@@ -39,4 +42,9 @@ manifest = ModuleManifest(
     ],
     tools=TOOLS,
     health=check_health,
+    # Indispensable (PR 59) : la recette du 2026-12-13 a montre trois semaines sans aucun
+    # rappel, faute d'activation (aucun bouton dans l'interface).
+    essential=(
+        "Sans le Sergent, Lorakus ne surveille pas tes échéances : aucun rappel, aucun briefing."
+    ),
 )
