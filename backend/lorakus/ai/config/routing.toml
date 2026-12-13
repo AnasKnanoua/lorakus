@@ -36,7 +36,7 @@ max_output_tokens = 600
 [tasks."telegram.understand"]
 chain = ["anthropic:claude-haiku-5-5", "fake:echo"]
 max_input_tokens = 2000
-max_output_tokens = 80
+max_output_tokens = 300
 
 [tasks."telegram.reply"]
 chain = ["anthropic:claude-haiku-5-5", "fake:echo"]

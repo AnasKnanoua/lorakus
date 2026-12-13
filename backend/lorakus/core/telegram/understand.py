@@ -41,6 +41,7 @@ log = structlog.get_logger("lorakus.telegram")
 UNDERSTAND_TASK: Final = "telegram.understand"
 REPLY_TASK: Final = "telegram.reply"
 MAX_REPLY_CHARS: Final = 300
+UNDERSTAND_MAX_TOKENS: Final = 300
 HOUR: Final = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 UNDERSTOOD = Counter(
@@ -161,7 +162,8 @@ class Understanding:
                     ),
                 )
             ],
-            max_output_tokens=80,
+            # 2026-12-13 : a 80, le vrai modele etait coupe 7 fois sur 13 (banc model-eval).
+            max_output_tokens=UNDERSTAND_MAX_TOKENS,
         )
         try:
             understood, _ = await complete_structured(
