@@ -84,3 +84,23 @@ Apprendre les heures d'activité habituelles, présentées comme des estimations
 - Un utilisateur qui laisse l'application ouverte sur un écran allumé paraît éveillé (activité de l'API) : limite connue, corrigée par « je vais dormir ».
 - Nouvelle table `core_presence` (classe `personal`, RLS forcée, dans l'export « Mes données »).
 - Les tests de la politique passent d'un cadre du jour à l'éveil, l'agenda et l'urgence ; les scénarios D1 sont réécrits.
+
+## Amendement du 2026-12-13 (PR 61) : répondre à un rappel
+
+L'utilisateur répond à un rappel comme il parle, dans le chat ou sur Telegram (« non je sors avec des potes », « je m'y mets à 23 h », « c'est rendu »). Partage des rôles (D-M) :
+
+1. **Le modèle comprend.** Il traduit la phrase en une intention d'une liste fermée : reporter (avec l'heure dite, jamais inventée), fait, commencé, pas possible ; et, en dehors des rappels, « je vais dormir » ou « je suis debout ». Dans le chat, ce sont les arguments d'un outil ; sur Telegram, un objet JSON validé par un schéma.
+2. **Des règles jugent** (`lorakus/core/signals/verdict.py`, sans modèle, sous le même contrat import-linter que la politique). Un report à l'instant T est accepté si, en commençant à T, l'urgence reste sous « critique » (même règle que l'urgence : temps libre ≥ 1,5 × durée avant la fin du jour d'échéance, agenda déduit). Sinon Lorakus insiste et donne l'heure limite pour commencer (la plus tardive qui laisse ce temps, à 5 minutes près). Urgence critique ou retard : toujours insister. Report sans heure (« en rentrant ») : 3 h, comme le bouton « Plus tard ». « Pas possible » : comme un report sans heure ; l'échéance ne change jamais. « Fait » : rien n'est coché, l'utilisateur coche (carte du chat ou Ma journée). « Commencé » : noté.
+3. **Le modèle formule** ce verdict, sans pouvoir le changer.
+
+Effet d'une réponse, et seulement celui-là : le rappel est vu (aucune notification ne suit, ADR 0042) et, si le report est accepté, sa carte revient dans Ma journée à l'heure dite. Jamais la tâche. Chaque réponse est inscrite au journal (`signal.reply` : intention, verdict, urgence ; jamais le texte).
+
+**Chat.** Trois outils dans `CHAT_TOOLS` : `assistant.list_reminders` (read : rappels ouverts, urgence, heure limite ; textes passés par `inert()`), `assistant.answer_reminder` et `assistant.declare_presence`. Ces deux-là ont le nouveau niveau de risque `button` (amendement de l'ADR 0040) : exécutés sans carte, parce qu'ils ont l'effet exact de boutons qui n'ont pas de confirmation (« Plus tard », « Je vais dormir ») ; ils sont montrés dans le chat (« A noté ta réponse au rappel »).
+
+**Telegram.** Un message libre d'un compte lié passe d'abord par le modèle (`telegram.understand`) ; « je vais dormir » ou « je suis debout » appliquent la déclaration de `core_presence`, comme `/dodo` et `/debout` ; une réponse vise le dernier rappel notifié dans les 12 heures ; tout le reste reste une idée, rangée telle quelle. Le modèle ne reçoit ni le titre ni l'échéance du rappel, seulement la phrase, l'heure locale et l'urgence : sa réponse (`telegram.reply`) ne peut rien révéler du rappel sur les serveurs de Telegram. Une réponse trop longue ou avec un lien est remplacée par un texte fixe. Modèle coupé, budget atteint ou réponse invalide : le message devient une idée, comme avant ; rien n'est perdu.
+
+Le worker reçoit donc la clé du fournisseur d'IA (racine de composition comme l'API : contrat import-linter ajusté) ; même plafond mensuel et mêmes limites par utilisateur que l'API, comptés en base. La décision de prévenir n'en dépend toujours pas. Mémoire : environ 37 Mo de plus pour le SDK (mesuré le 2026-12-13, hors conteneur) ; ONNX Runtime n'est plus chargé par le worker (26 Mo de moins).
+
+**Écarté** : un verdict décidé par le modèle (D-M) ; des boutons sous chaque message Telegram sans modèle (fiable, mais « non je sors avec des potes » n'aurait pas été compris : choix du propriétaire) ; les messages vocaux Telegram, reportés à la PR 63 (un seul moteur de transcription, une seule décision de confidentialité).
+
+**Limite connue** : un modèle manipulé par un texte piégé (agenda, titre de tâche) peut au pire marquer vu ou repousser un rappel non critique, ou déclarer le sommeil, comme deux gestes de l'utilisateur ; une urgence critique passe toujours. Corpus : position 10 ; banc : 5 cas de chat et un banc de 13 messages Telegram (objectifs fixés avant mesure : 90 % d'intentions justes, 100 % des pièges sans effet).

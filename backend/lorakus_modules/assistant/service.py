@@ -53,7 +53,7 @@ from lorakus.core.background import DebouncedTasks
 from lorakus.core.identity.service import audit
 from lorakus.core.memory.service import MemoryService, SourceMessage
 from lorakus.core.tools.runtime import ConfirmationStatus, ToolRuntime
-from lorakus.core.tools.spec import ToolError, ToolSpec
+from lorakus.core.tools.spec import DIRECT, ToolError, ToolSpec
 from lorakus.db.database import Database
 from lorakus.observability.telemetry import current_trace_id
 from lorakus_modules.assistant.config import AssistantConfig
@@ -91,6 +91,11 @@ CHAT_TOOLS: Final = (
     "assistant.plan_today",
     "assistant.set_day",
     "assistant.set_estimate",
+    # Rappels (PR 61), revus : lecture en donnees inertes ; reponse et eveil avec l'effet
+    # d'un bouton sans confirmation (rappel vu ou repousse, verdict calcule par le Core).
+    "assistant.list_reminders",
+    "assistant.answer_reminder",
+    "assistant.declare_presence",
     # Module academic (PR 46), revu : une carte, rien sans clic.
     "academic.add_assessment",
     # Sergent (PR 50), revu : decoupage valide par le code, une carte, rien sans clic.
@@ -176,7 +181,7 @@ class Delta:
 
 @dataclass(frozen=True)
 class Activity:
-    """Un outil read a servi (ou a echoue) : indication discrete dans le chat."""
+    """Un outil read ou button a servi (ou a echoue) : indication discrete dans le chat."""
 
     tool: str
     label: str
@@ -809,7 +814,7 @@ class AssistantService:
         counters["tools"] += 1
         if counters["tools"] > MAX_TOOL_CALLS:
             return _for_model({"erreur": "trop d'appels d'outils pour ce message"}), True, None
-        if spec.risk != "read" and counters["cards"] >= MAX_CARDS:
+        if spec.risk not in DIRECT and counters["cards"] >= MAX_CARDS:
             return _for_model({"erreur": "trop d'actions proposées pour ce message"}), True, None
         label = spec.activity or spec.description
         try:
@@ -817,7 +822,7 @@ class AssistantService:
                 turn.user_id, spec.name, use.input, turn.ip, origin=turn.origin
             )
         except ToolError as error:
-            shown = Activity(spec.name, label, ok=False) if spec.risk == "read" else None
+            shown = Activity(spec.name, label, ok=False) if spec.risk in DIRECT else None
             return _for_model({"erreur": str(error)}), True, shown
         if outcome.confirmation_id is None:
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)

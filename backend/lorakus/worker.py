@@ -18,20 +18,26 @@ from typing import Final
 import structlog
 from prometheus_client import Gauge
 
+from lorakus.ai.catalog import Catalog
+from lorakus.ai.providers import build_providers
+from lorakus.ai.router import ModelRouter
+from lorakus.ai.usage import UsageStore
 from lorakus.core.events.bus import bus
 from lorakus.core.events.relay import OutboxRelay
 from lorakus.core.identity.crypto import FieldCipher
 from lorakus.core.jobs.port import registry as job_registry
 from lorakus.core.jobs.procrastinate_queue import ProcrastinateQueue
 from lorakus.core.modules.registry import ModuleRegistry
+from lorakus.core.ratelimit.service import AICallQuota, RateLimiter
 from lorakus.core.signals import jobs as signal_jobs
 from lorakus.core.telegram import jobs as telegram_jobs
 from lorakus.core.telegram import setup as telegram_setup
+from lorakus.core.telegram.understand import Understanding
 from lorakus.db.database import Database
 from lorakus.observability.logging import configure_logging
 from lorakus.observability.metrics import start_metrics_server
 from lorakus.observability.telemetry import configure_telemetry, instrument_database
-from lorakus.settings import get_settings
+from lorakus.settings import Settings, get_settings
 
 # Fichier touche a chaque tour : le test de sante du conteneur verifie son age.
 HEARTBEAT_FILE: Final = Path("/tmp/lorakus-worker-heartbeat")  # noqa: S108 (tmpfs du conteneur)
@@ -79,6 +85,8 @@ async def run() -> None:
     database = Database.connect(settings)
     if telemetry is not None:
         instrument_database(database.engine)
+    telegram_jobs.UNDERSTANDING = understanding(settings, database)
+    log.info("telegram_understanding", enabled=telegram_jobs.UNDERSTANDING is not None)
     queue = ProcrastinateQueue(settings, database, job_registry)
     relay = OutboxRelay(database, bus)
     stop = asyncio.Event()
@@ -96,6 +104,29 @@ async def run() -> None:
         log.info("worker_stopped")
         if telemetry is not None:
             telemetry.shutdown()
+
+
+def understanding(settings: Settings, database: Database) -> Understanding | None:
+    """Le modele pour les messages Telegram (PR 61) : meme routage, meme plafond mensuel et
+    memes limites par utilisateur que l'API (comptes en base). Sans cle : aucun, et tout
+    message reste une idee, comme avant."""
+    providers = build_providers(settings)
+    if not providers:
+        return None
+    router = ModelRouter(
+        Catalog.load(),
+        providers,
+        UsageStore(database),
+        monthly_budget_usd=settings.ai_monthly_budget_usd,
+        kill_switch=settings.ai_kill_switch,
+        quota=AICallQuota(
+            RateLimiter(database),
+            per_minute=settings.ai_calls_per_minute,
+            per_day=settings.ai_calls_per_day,
+        ),
+        max_concurrent_per_user=settings.ai_concurrent_calls,
+    )
+    return Understanding(router, settings.public_origin or telegram_jobs.DEFAULT_APP_URL)
 
 
 def healthy() -> bool:

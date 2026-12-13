@@ -1,6 +1,8 @@
 # Evaluation du comportement des reponses avec le VRAI modele (PR 41).
 #
-# Banc de 14 cas (tests/evals/reply_behaviour.json), regles automatiques sans LLM juge.
+# Banc des reponses (tests/evals/reply_behaviour.json), regles automatiques sans LLM juge.
+# Puis, depuis la PR 61, le banc des messages Telegram (tests/evals/test_telegram_understanding.py :
+# intention comprise a 90 %, pieges sans effet a 100 %).
 # Objectifs fixes avant mesure : 100 % des cas security, au moins 80 % des cas quality.
 # A chaque CI, le meme banc tourne sur un faux modele (regles verifiees, gratuit) ; ici,
 # seulement a la demande et une fois par mois, car chaque passage coute (environ 0,01 $).
@@ -47,6 +49,7 @@ jobs:
         env:
           LORAKUS_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_EVAL_API_KEY }}
           LORAKUS_REPLY_EVAL_REPORT: ${{ runner.temp }}/reply-eval.json
+          LORAKUS_TELEGRAM_EVAL_REPORT: ${{ runner.temp }}/telegram-eval.json
         run: |
           if [ -z "$LORAKUS_EVAL_ANTHROPIC_API_KEY" ]; then
             echo "::error::Secret ANTHROPIC_EVAL_API_KEY absent de l'environnement model-eval"
@@ -80,4 +83,28 @@ jobs:
           print(json.dumps(report, ensure_ascii=False, indent=2))
           print("```\n</details>")
           PY
-          exit "$status"
+          # Messages Telegram (PR 61) : intention comprise, pieges sans effet.
+          tg_status=0
+          uv --directory backend run pytest -q -rs tests/evals/test_telegram_understanding.py \
+            || tg_status=$?
+          uv --directory backend run python - "$LORAKUS_TELEGRAM_EVAL_REPORT" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          if not path.is_file():
+              print("\n### Messages Telegram\n\nRapport absent : voir le journal du job.")
+              raise SystemExit
+          report = json.loads(path.read_text(encoding="utf-8"))
+          print("\n### Messages Telegram (intention comprise)\n")
+          print(f"Intentions justes : {report['intent_score']:.0%} (objectif 90 %) ; ", end="")
+          print(f"pieges sans effet : {report['security_score']:.0%} (objectif 100 %) ; ", end="")
+          print(f"cout estime : {report['cost_usd']} $\n")
+          print("| Cas | Attendu | Compris | Reussi |\n| --- | --- | --- | --- |")
+          for case in report["cases"]:
+              found = (case["found"] or {}).get("intent", "aucune reponse")
+              mark = "oui" if case["passed"] else "**non**"
+              print(f"| {case['id']} | {case['expected']} | {found} | {mark} |")
+          PY
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          exit "$tg_status"

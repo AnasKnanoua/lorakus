@@ -87,3 +87,7 @@ Ajoutés à `CHAT_TOOLS` après revue, proposés seulement si le module `project
 - `projects.add_task` (`write`) : une tâche dans un projet existant, retrouvé par son nom sans casse ni accents ; projet inconnu ou terminé, doublon, échéance passée : refusés avant toute carte.
 
 Pas de changement de prompt système : les consignes sont dans les descriptions des outils. Corpus : position 9 (idée, nom de projet et titre de tâche piégés). Banc : 3 cas (36 au total : 13 de sécurité, 23 de qualité, non encore mesurés avec le vrai modèle).
+
+## Amendement du 2026-12-13 (PR 61) : le niveau `button`
+
+Nouveau niveau de risque, entre `read` et `write` : `button`. Un outil `button` s'exécute sans carte, parce qu'il a **l'effet exact d'un bouton de l'interface qui n'a pas de confirmation**, et rien d'autre ; il ne touche jamais une donnée de l'utilisateur (tâche, souvenir, agenda, cadre du jour : ce serait `write`). Il est montré dans le chat comme un outil `read` (« A noté… ») et audité (`tools.execute` avec `risk`). Seuls deux outils l'ont, vérifié par un test : `assistant.answer_reminder` (rappel vu, ou repoussé jusqu'à une heure bornée, verdict calculé par le Core : ADR 0044) et `assistant.declare_presence` (« je vais dormir », « je suis debout »). Ils ne comptent pas dans les 3 cartes par message. Le modèle ne peut toujours confirmer aucune carte.

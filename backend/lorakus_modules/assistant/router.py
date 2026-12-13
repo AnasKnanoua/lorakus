@@ -4,7 +4,7 @@ Le Core ajoute lui-meme la verification de session et d'activation du module. La
 a un message arrive en Server-Sent Events (text/event-stream) :
 
     event: delta   data: {"text": "..."}          (zero, une ou plusieurs fois)
-    event: tool    data: {"tool": "...", "label": "...", "ok": true}   (outil read, PR 38)
+    event: tool    data: {"tool": "...", "label": "...", "ok": true}   (outil read ou button)
     event: card    data: {"confirmation_id": "...", "tool": "...", "risk": "write|sensitive",
                           "summary": "...", "expires_at": "...", "status": "pending"}
     event: done    data: {"message_id": "...", "status": "ok|interrupted|fallback",

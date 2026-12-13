@@ -5,7 +5,7 @@ montre toujours la date ABSOLUE (« vendredi 20 novembre 2026 »), calculee par 
 que l'utilisateur voie si le modele a mal compris « vendredi ».
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Final
 
 DAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
@@ -50,3 +50,11 @@ def duration(minutes: int) -> str:
     if hours == 0:
         return f"{rest} min"
     return f"{hours} h" if rest == 0 else f"{hours} h {rest:02d}"
+
+
+def day_and_time(local: datetime, today: date) -> str:
+    """« aujourd'hui à 19:30 », « demain à 09:00 », sinon « jeudi 26 novembre 2026 à 19:30 »
+    (PR 61). `local` est deja dans le fuseau du compte."""
+    days = (local.date() - today).days
+    when = {0: "aujourd'hui", 1: "demain"}.get(days, french_date(local.date()))
+    return f"{when} à {local:%H:%M}"

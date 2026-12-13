@@ -11,9 +11,13 @@ Regles, dans l'ordre :
   partir) ; tout autre texte devient une idee (capture du module qui la declare, aujourd'hui
   projects), sous la RLS de l'utilisateur.
 
-Aucun modele de langage ici : le texte est range tel quel (une ligne, 500 caracteres) et ne
-sera montre au modele qu'a travers inert(). Rien de ce qu'il contient ne declenche quoi que ce
-soit : ce n'est jamais une commande, seulement une idee.
+Texte libre (PR 61, D-M) : si le worker a le modele (`Understanding`), il comprend d'abord le
+message. « bon je dors » ou « je suis debout » appliquent la meme declaration que /dodo et
+/debout ; une reponse au dernier rappel notifie (12 h au plus) est jugee par les regles du
+Core (signals.replies) puis formulee ; tout le reste reste une idee, rangee telle quelle. Le
+modele ne decide de rien : il choisit une intention dans une liste fermee, et l'effet se
+limite au rappel (vu, repousse) ou a l'eveil. Sans modele (coupe, budget, erreur) : une idee,
+comme avant.
 """
 
 import re
@@ -28,14 +32,26 @@ import structlog
 from prometheus_client import Counter, Gauge
 from sqlalchemy import select
 
+from lorakus.core.account.service import user_timezone
 from lorakus.core.capture import Capture, CaptureRefusedError, CaptureRequest
 from lorakus.core.modules.models import UserModule
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.outbound import OutboundError
 from lorakus.core.presence.rules import Declared
 from lorakus.core.presence.service import declare
+from lorakus.core.signals.models import SignalRow
+from lorakus.core.signals.replies import (
+    ReminderNotFoundError,
+    answer,
+    last_notified,
+    local_instant,
+    task_urgency,
+)
+from lorakus.core.signals.urgency import Level
+from lorakus.core.signals.verdict import Intent
 from lorakus.core.telegram.bot import TelegramError, Update
 from lorakus.core.telegram.service import link_chat, touch, user_for_chat
+from lorakus.core.telegram.understand import Understanding
 from lorakus.db.database import Database
 
 log = structlog.get_logger("lorakus.telegram")
@@ -136,6 +152,7 @@ async def handle(
     attempts: Attempts,
     update: Update,
     now: datetime,
+    understanding: Understanding | None = None,
 ) -> tuple[str, str | None]:
     """(issue, reponse a envoyer ou None)."""
     if update.chat_id is None or not update.private or update.from_bot:
@@ -170,11 +187,64 @@ async def handle(
                 await declare(session, user, state, "telegram", now)
             return f"presence_{state}", reply
         return "unknown_command", UNKNOWN_COMMAND
+    if understanding is not None:
+        try:
+            understood = await _understood(database, understanding, user, text, now)
+        except Exception:
+            log.exception("telegram_understand_crashed")
+            understood = None  # rien n'est perdu : le message devient une idee
+        if understood is not None:
+            return understood
     try:
         return "captured", await _capture(database, registry, user, text, now)
     except Exception:
         log.exception("telegram_capture_crashed")
         return "crashed", FAILED
+
+
+REMINDER_INTENTS: Final[dict[str, Intent]] = {
+    "reporter": "postpone",
+    "fait": "done",
+    "commence": "started",
+    "pas_possible": "cannot",
+}
+
+
+async def _understood(
+    database: Database, understanding: Understanding, user: uuid.UUID, text: str, now: datetime
+) -> tuple[str, str] | None:
+    """Le message compris par le modele et son effet ; None : c'est une idee (ou le modele
+    n'a pas pu repondre). Aucune transaction n'est ouverte pendant un appel au modele."""
+    async with database.transaction(user) as session:
+        await touch(session, now)
+        tz = await user_timezone(session)
+        reminder = await last_notified(session, now)
+        level: Level | None = None
+        if reminder is not None:
+            row = await session.get(SignalRow, reminder)
+            if row is not None:
+                level = (await task_urgency(session, row, now)).urgency.level
+    understood = await understanding.understand(user, text, now, tz, level)
+    if understood is None:
+        return None
+    if understood.intent in ("dormir", "debout"):
+        state, reply = PRESENCE_COMMANDS["dodo" if understood.intent == "dormir" else "debout"]
+        async with database.transaction(user) as session:
+            await declare(session, user, state, "telegram", now)
+        return f"presence_{state}", reply
+    intent = REMINDER_INTENTS.get(understood.intent)
+    if intent is None or reminder is None:
+        return None  # une idee, ou une « reponse » sans rappel recent : rangee telle quelle
+    requested = local_instant(now, tz, understood.hour, understood.day)
+    try:
+        async with database.transaction(user) as session:
+            result = await answer(session, user, reminder, intent, requested, now, "telegram")
+    except ReminderNotFoundError:
+        return None  # rappel ferme entre-temps : le message reste une idee
+    reply = await understanding.phrase(
+        user, text, result.verdict, result.context.urgency.level, now, tz
+    )
+    return f"reminder_{result.verdict.decision}", reply
 
 
 @dataclass
@@ -194,6 +264,7 @@ async def poll_round(
     now: Callable[[], datetime],
     budget_s: float = 45.0,
     clock: Callable[[], float] = time.monotonic,
+    understanding: Understanding | None = None,
 ) -> dict[str, int]:
     """Releve et traite les messages pendant `budget_s` secondes au plus (le job tourne chaque
     minute : jamais deux releves en meme temps, sinon Telegram refuse le second)."""
@@ -216,7 +287,9 @@ async def poll_round(
             # sans fin. Un message traite deux fois (redemarrage) donnerait au pire « deja
             # dans ta boite ».
             state.offset = update.update_id + 1
-            outcome, reply = await handle(database, registry, state.attempts, update, now())
+            outcome, reply = await handle(
+                database, registry, state.attempts, update, now(), understanding
+            )
             UPDATES.labels(outcome=outcome).inc()
             counts[outcome] = counts.get(outcome, 0) + 1
             if reply is not None and update.chat_id is not None:

@@ -80,7 +80,8 @@ services:
       LORAKUS_FIELD_ENCRYPTION_KEY: ${LORAKUS_FIELD_ENCRYPTION_KEY:-}
       # Secrets des connecteurs (adresses ICS, ADR 0041) : l'API chiffre, le worker dechiffre.
       LORAKUS_CONNECTOR_ENCRYPTION_KEY: ${LORAKUS_CONNECTOR_ENCRYPTION_KEY:-}
-      # Moteur IA (ADR 0007, D-D). Cle au SEUL service api ; vide = reponses par gabarit.
+      # Moteur IA (ADR 0007, D-D). Cle a l'api et au worker (messages Telegram, PR 61) ;
+      # vide = reponses par gabarit.
       LORAKUS_ANTHROPIC_API_KEY: ${LORAKUS_ANTHROPIC_API_KEY:-}
       LORAKUS_AI_KILL_SWITCH: ${LORAKUS_AI_KILL_SWITCH:-false}
       LORAKUS_AI_MONTHLY_BUDGET_USD: ${LORAKUS_AI_MONTHLY_BUDGET_USD:-3.00}
@@ -119,6 +120,12 @@ services:
       LORAKUS_VAPID_PRIVATE_KEY: ${LORAKUS_VAPID_PRIVATE_KEY:-}
       # Bot Telegram (PR 54) : le worker releve les messages et y repond ; lui seul a le jeton.
       LORAKUS_TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      # Moteur IA (PR 61) : comprendre une reponse a un rappel ou « je vais dormir » sur
+      # Telegram. Meme plafond mensuel et memes limites que l'api (comptes en base) ; coupe
+      # ou sans cle, tout message reste une idee. La decision de prevenir n'en depend jamais.
+      LORAKUS_ANTHROPIC_API_KEY: ${LORAKUS_ANTHROPIC_API_KEY:-}
+      LORAKUS_AI_KILL_SWITCH: ${LORAKUS_AI_KILL_SWITCH:-false}
+      LORAKUS_AI_MONTHLY_BUDGET_USD: ${LORAKUS_AI_MONTHLY_BUDGET_USD:-3.00}
     healthcheck:
       # Battement de coeur ecrit a chaque tour de boucle : un worker bloque est detecte.
       test: ["CMD", "python", "-m", "lorakus.worker", "healthcheck"]
