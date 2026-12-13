@@ -162,8 +162,11 @@ class Understanding:
                     ),
                 )
             ],
-            # 2026-12-13 : a 80, le vrai modele etait coupe 7 fois sur 13 (banc model-eval).
+            # 2026-12-13 : le vrai modele raisonnait d'abord (raisonnement invisible, compte
+            # dans la limite) et etait coupe 7 fois sur 13 a 80 tokens, encore 1 fois a 300.
+            # Classer une phrase ne demande pas de raisonnement : coupe.
             max_output_tokens=UNDERSTAND_MAX_TOKENS,
+            reasoning="off",
         )
         try:
             understood, _ = await complete_structured(
@@ -215,6 +218,7 @@ class Understanding:
                 )
             ],
             max_output_tokens=160,
+            reasoning="off",  # une ou deux phrases : pas de raisonnement (meme cause)
         )
         parts: list[str] = []
         try:

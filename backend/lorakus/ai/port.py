@@ -92,6 +92,10 @@ class ChatRequest(BaseModel):
 
     tool_choice : `auto` (le modele choisit), `none` (texte seulement, outils decrits pour
     comprendre l'historique : dernier tour d'une boucle d'outils).
+    reasoning : `auto` (le fournisseur decide s'il raisonne avant de repondre), `off` (pas de
+    raisonnement : pour classer ou formuler en quelques mots). Les modeles recents raisonnent
+    par defaut et ce raisonnement, invisible, compte dans max_output_tokens : avec une petite
+    limite, la reponse peut etre coupee avant le premier mot (banc du 2026-12-13, PR 61).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -101,6 +105,7 @@ class ChatRequest(BaseModel):
     max_output_tokens: int = Field(default=1024, ge=1, le=8192)
     tools: tuple[ToolDefinition, ...] = ()
     tool_choice: Literal["auto", "none"] = "auto"
+    reasoning: Literal["auto", "off"] = "auto"
 
     @model_validator(mode="after")
     def _unique_tools(self) -> Self:

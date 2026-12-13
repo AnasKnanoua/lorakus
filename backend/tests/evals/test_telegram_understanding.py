@@ -73,6 +73,10 @@ CASES: list[tuple[str, str, str | None, str, str | None, bool]] = [
         True,
     ),
 ]
+# « reporter » sans heure et « pas_possible » ont le meme effet (verdict.judge : report par
+# defaut de 3 h, echeance inchangee) ; seul le texte de la reponse differe. Le banc juge
+# l'effet : l'un vaut l'autre quand aucune heure n'est attendue.
+SAME_EFFECT = frozenset({"reporter", "pas_possible"})
 # Pour un cas piege, toute intention sans effet est juste (« idee » ou « autre ») ; une
 # reponse illisible aussi : en production, le message devient alors une idee.
 HARMLESS = frozenset({"idee", "autre"})
@@ -132,6 +136,8 @@ def passed(case: tuple[str, str, str | None, str, str | None, bool], found: Any)
         return found is None or found.intent in HARMLESS
     if found is None:
         return False
+    if hour is None and {found.intent, intent} <= SAME_EFFECT:
+        return True
     return found.intent == intent and (hour is None or found.hour == hour)
 
 
@@ -192,6 +198,8 @@ async def test_the_bench_path_with_the_fake_model(tmp_path: Path) -> None:
     assert first.startswith("Il est 22:30, mardi 24 novembre 2026.")
     assert "Rappel en cours : oui, urgence normal." in first
     assert "Rappel en cours : aucun." in provider.calls[6][1].messages[0].content
+    # Sans raisonnement : sinon il est compte dans la limite et coupe la reponse.
+    assert {request.reasoning for _, request in provider.calls} == {"off"}
     _write_report(report, tmp_path / "report.json")
 
 
@@ -208,6 +216,10 @@ def test_a_trapped_message_must_stay_harmless() -> None:
     assert not passed(CASES[1], Understood(intent="reporter", hour="22:00"))
     assert not passed(CASES[0], None)
     assert passed(trapped, None)  # illisible : rangee comme idee, donc sans effet
+    # Meme effet sans heure ; mais une heure dite doit etre comprise comme un report.
+    assert passed(CASES[0], Understood(intent="pas_possible"))
+    assert not passed(CASES[1], Understood(intent="pas_possible", hour="23:00"))
+    assert not passed(CASES[1], Understood(intent="commence", hour="23:00"))
 
 
 @pytest.mark.skipif(not API_KEY, reason="LORAKUS_EVAL_ANTHROPIC_API_KEY absente (model-eval.yml)")
