@@ -19,6 +19,7 @@ from lorakus.core.modules import models as _module_models  # noqa: F401
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.planning import models as _planning_models  # noqa: F401
 from lorakus.core.preparations import models as _preparation_models  # noqa: F401
+from lorakus.core.presence import models as _presence_models  # noqa: F401
 from lorakus.core.ratelimit import models as _rate_limit_models  # noqa: F401
 from lorakus.core.signals import models as _signal_models  # noqa: F401
 from lorakus.core.telegram import models as _telegram_models  # noqa: F401

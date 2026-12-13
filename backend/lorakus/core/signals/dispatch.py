@@ -5,7 +5,8 @@ Chaque minute, `signals.dispatch` reserve les signaux dont le prochain examen es
 de son utilisateur :
 
 1. verifie que la cause existe encore (module toujours active, tache toujours ouverte) ;
-2. rassemble ce qu'il faut a la politique (cadre du jour, budget, appareils) ;
+2. rassemble ce qu'il faut a la politique (eveil estime, urgence, agenda, budget, appareils :
+   ADR 0044) ;
 3. applique la decision : carte (niveau 1), notification (niveau 2), attente, fin, expiration.
 
 Jamais deux fois la meme notification : la decision d'envoyer est enregistree (une ligne par
@@ -34,10 +35,12 @@ from lorakus.core.account.clock import day_bounds, local_today
 from lorakus.core.account.service import user_timezone
 from lorakus.core.modules.models import UserModule
 from lorakus.core.outbound import OutboundError, OutboundHttp, PostResult
-from lorakus.core.planning.days import current_day, get_frame
+from lorakus.core.planning.service import TaskNotFoundError, agenda_for_days, get_task
+from lorakus.core.presence.service import read_presence
 from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
 from lorakus.core.signals.policy import TEST_SIGNAL, Decision, SignalState, Surroundings, decide
 from lorakus.core.signals.service import open_tasks_among, task_ref
+from lorakus.core.signals.urgency import NORMAL, Urgency, assess, current_event_end
 from lorakus.core.signals.webpush import VapidKeys, check_endpoint, encrypt
 from lorakus.core.telegram.service import notify_chat
 from lorakus.db.database import Database
@@ -190,10 +193,12 @@ async def _state(session: AsyncSession, row: SignalRow) -> SignalState:
     )
 
 
-async def _surroundings(session: AsyncSession, now: datetime, devices: int) -> Surroundings:
+async def _surroundings(
+    session: AsyncSession, row: SignalRow, now: datetime, devices: int
+) -> Surroundings:
     tz = await user_timezone(session)
-    day = await current_day(session, now, tz)
-    start, next_day = day_bounds(local_today(now, tz), tz)
+    today = local_today(now, tz)
+    start, next_day = day_bounds(today, tz)
     pushes = await session.scalar(
         select(func.count())
         .select_from(InterventionRow)
@@ -205,11 +210,29 @@ async def _surroundings(session: AsyncSession, now: datetime, devices: int) -> S
             SignalRow.name != TEST_SIGNAL,
         )
     )
+    # Urgence : seulement pour un signal lie a une tache qui a une echeance.
+    urgency: Urgency = NORMAL
+    agenda_days = 1
+    ref = task_ref(row.subject_ref)
+    task = None
+    if ref is not None:
+        try:
+            task = await get_task(session, ref)
+        except TaskNotFoundError:
+            task = None
+    if task is not None and task.due_on is not None:
+        agenda_days = max(1, (task.due_on - today).days + 1)
+    agenda = await agenda_for_days(session, today, agenda_days, tz)
+    if task is not None and task.due_on is not None:
+        due_end = day_bounds(task.due_on, tz)[1]
+        urgency = assess(now, due_end, task.estimate_minutes, agenda)
     return Surroundings(
-        frame=await get_frame(session, day),
+        presence=await read_presence(session, now),
         next_day_start=next_day,
         pushes_today=pushes or 0,
         devices=devices,
+        urgency=urgency,
+        event_until=current_event_end(agenda, now),
     )
 
 
@@ -228,19 +251,25 @@ async def _gone(session: AsyncSession, row: SignalRow) -> str | None:
 
 
 def _record(decision: Decision, around: Surroundings) -> dict[str, Any]:
-    """Ce qui justifie la decision, pour « Pourquoi ? » : jamais un texte de l'utilisateur."""
-    frame = around.frame
+    """Ce qui justifie la decision (ADR 0044) : jamais un texte de l'utilisateur, ni le titre
+    d'un evenement de l'agenda."""
+    presence, urgency = around.presence, around.urgency
     return {
         "reason": decision.reason,
         "pushes_today": around.pushes_today,
         "devices": around.devices,
-        "frame": None
-        if frame is None
-        else {
-            "off": frame.off,
-            "start": frame.start.isoformat() if frame.start else None,
-            "end": frame.end.isoformat() if frame.end else None,
+        "presence": {
+            "state": presence.state,
+            "last_activity": presence.last_activity.isoformat() if presence.last_activity else None,
         },
+        "urgency": {
+            "level": urgency.level,
+            "overdue": urgency.overdue,
+            "free_minutes": urgency.free_minutes,
+            "minutes": urgency.minutes,
+            "assumed": urgency.assumed,
+        },
+        "event_until": around.event_until.isoformat() if around.event_until else None,
     }
 
 
@@ -316,7 +345,7 @@ async def process(
                 await session.scalar(select(func.count()).select_from(PushSubscriptionRow)) or 0
             )
         chat = await notify_chat(session) if telegram is not None else None
-        around = await _surroundings(session, now, pushed + (1 if chat is not None else 0))
+        around = await _surroundings(session, row, now, pushed + (1 if chat is not None else 0))
         decision = decide(await _state(session, row), around, now)
         if decision.action == "app":
             await _intervene(session, row, 1, decision, _record(decision, around), now)

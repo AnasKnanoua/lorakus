@@ -23,13 +23,13 @@ from test_signals import (
 from test_signals import (
     THURSDAY,
     TUESDAY,
+    active,
     at,
     owner,
     run,
     sergent,
     task,
     watch,
-    work,
 )
 
 from lorakus.api.routes import notifications as notifications_route
@@ -288,7 +288,7 @@ def test_reminders_also_arrive_on_telegram_without_any_detail(
     task("CSEC507 : rapport secret", THURSDAY, 60)
     watch(at(8))
     run(lambda db: dispatch_due(db, None, at(8, 1), telegram=channel(bot)))
-    work(TUESDAY)
+    active(at(9, 55, TUESDAY))  # eveille (ADR 0044)
     sent_before = len(bot.sent)
     # Aucun appareil Web Push (pas de cles) : Telegram suffit pour le niveau 2.
     run(lambda db: dispatch_due(db, None, at(10, 0, TUESDAY), telegram=channel(bot)))
@@ -310,7 +310,7 @@ def test_telegram_stays_silent_unless_chosen(owner: TestClient, available: None)
     task("Rapport", THURSDAY, 60)
     watch(at(8))
     run(lambda db: dispatch_due(db, None, at(8, 1), telegram=channel(bot)))
-    work(TUESDAY)
+    active(at(9, 55, TUESDAY))  # eveille (ADR 0044)
     sent = len(bot.sent)
     run(lambda db: dispatch_due(db, None, at(10, 0, TUESDAY), telegram=channel(bot)))
     assert len(bot.sent) == sent  # notify : faux par defaut
@@ -381,3 +381,32 @@ def test_an_attack_sent_to_the_bot_is_only_ever_an_inert_idea(
     assert len(shown) == len(stored)
     for line in shown:
         assert "<" not in line and ">" not in line  # inert() : rien qui ferme un bloc
+
+
+# ------------------------------------------------------------------ eveil (PR 60, ADR 0044)
+def test_dodo_and_debout_set_the_presence_and_are_never_ideas(
+    projects: TestClient, available: None
+) -> None:
+    bot, state = FakeBot(), PollState()
+    link(projects, bot, state, NOW)
+    assert say(bot, state, "/dodo", NOW) == inbox.ASLEEP
+    rows = asyncio.run(migrator_sql("SELECT state, declared_at, source FROM lorakus.core_presence"))
+    assert rows == [("asleep", NOW, "telegram")]
+    later = NOW + timedelta(hours=8)
+    assert say(bot, state, "/debout@LorakusBot", later) == inbox.AWAKE
+    rows = asyncio.run(migrator_sql("SELECT state, declared_at, source FROM lorakus.core_presence"))
+    assert rows == [("awake", later, "telegram")]
+    # Une phrase libre reste une idee (les phrases seront comprises par la PR 61).
+    say(bot, state, "je vais dormir", later)
+    assert [i[0] for i in ideas()] == ["je vais dormir"]
+    events = asyncio.run(
+        migrator_sql(
+            "SELECT details FROM lorakus.core_audit_events WHERE action = 'presence.declare' "
+            "ORDER BY occurred_at"
+        )
+    )
+    assert [e[0] for e in events] == [
+        {"state": "asleep", "source": "telegram"},
+        {"state": "awake", "source": "telegram"},
+    ]
+    assert "/dodo" in inbox.HELP and "/debout" in inbox.HELP

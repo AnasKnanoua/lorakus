@@ -10,6 +10,13 @@ import { remindersQuery } from "@/lib/queries";
 /** Où en est une cause, en clair (raison enregistrée par le serveur). */
 export const OUTCOMES: Record<string, string> = {
   level1_pending: "La carte attend d'être vue : une notification ne partira qu'après 24 heures sans réponse.",
+  level1_pending_high: "L'échéance approche : une notification partira après 3 heures sans réponse.",
+  asleep: "Tu as dit que tu dormais : la notification attend ton réveil.",
+  silent: "Sans nouvelles de toi depuis plus de 3 heures : la notification attend ta prochaine activité.",
+  in_event: "Tu es pris par un événement de ton agenda : la notification attend sa fin.",
+  ceiling: "Dix notifications aujourd'hui : plus rien avant demain, quelle que soit l'urgence.",
+  critical: "Rappel critique : une notification est partie tout de suite ; il n'y en aura pas d'autre.",
+  ignored_3h: "Une notification est partie ; il n'y en aura pas d'autre.",
   seen: "Tu as vu la carte : aucune notification ne suivra.",
   closed: "Tu as fermé la carte : aucune notification ne suivra.",
   postponed: "Tu l'as repoussée : aucune notification ne suivra.",
@@ -20,18 +27,20 @@ export const OUTCOMES: Record<string, string> = {
   before_work: "Ta plage de travail n'a pas commencé : la notification attend.",
   after_work: "Ta plage de travail est finie : la notification attend.",
   break: "Tu es en pause : la notification attend la fin de la pause.",
-  budget: "Trois notifications aujourd'hui : la suivante attend demain.",
+  budget: "Trois notifications aujourd'hui : la suivante attend demain, sauf urgence critique.",
   no_device: "Aucun appareil ne reçoit les notifications : la carte suffit.",
   sensitive: "Donnée sensible : elle reste dans l'application, jamais en notification.",
   expired: "L'échéance est passée.",
   subject_gone: "La tâche est terminée ou supprimée.",
-  no_longer_due: "La tâche est commencée ou n'est plus à rendre dans les 3 jours.",
+  no_longer_due: "La tâche est commencée, terminée, ou n'est plus à rendre dans les 3 jours.",
   module_disabled: "Le module qui l'avait signalée est désactivé.",
 };
 
 const DECISIONS: Record<string, string> = {
   new: "carte ajoutée à Ma journée",
-  ignored_24h: "carte non vue pendant 24 heures, pendant ta plage de travail",
+  ignored_24h: "carte non vue pendant 24 heures, et tu étais réveillé",
+  ignored_3h: "carte non vue pendant 3 heures, échéance proche, et tu étais réveillé",
+  critical: "rappel critique : échéance dépassée ou plus assez de temps libre avant elle",
   test: "notification de test demandée",
 };
 

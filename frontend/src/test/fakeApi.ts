@@ -112,6 +112,8 @@ export interface FakeState {
    * PUT /modules/focus repond focusEnableStatus (200 : active). */
   focusEnabled: boolean;
   focusEnableStatus: number;
+  /** Eveil estime (PR 60) : ce que rend GET /account/presence ; PUT le remplace. */
+  presence: "awake" | "asleep" | "silent";
 }
 
 export type FakeReminder = Schemas["ReminderOut"];
@@ -270,6 +272,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     reminders: [],
     focusEnabled: true,
     focusEnableStatus: 200,
+    presence: "awake",
     reminderWhy: new Map(),
     pushKey: null,
     devices: [],
@@ -319,6 +322,12 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (path === "/api/v1/auth/logout") {
       state.loggedIn = false;
       return new Response(null, { status: 204 });
+    }
+    if (path === "/api/v1/account/presence") {
+      if (request.method === "PUT") {
+        state.presence = (body as { state: "awake" | "asleep" }).state;
+      }
+      return json(200, { state: state.presence, last_activity: "2026-11-18T12:00:00Z", awake_window_minutes: 180 });
     }
     if (path === "/api/v1/modules" && request.method === "GET") {
       return json(200, fakeModules(state));

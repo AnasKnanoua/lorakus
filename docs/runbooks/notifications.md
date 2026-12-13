@@ -2,7 +2,7 @@
 
 Alertes (avertissements, composant `worker` : `LorakusWorkerDown` les masque) : `LorakusSignalsDispatchLate`, `LorakusSignalsDispatchErrors`, `LorakusInterventionDuplicate`, `LorakusNotificationsFailing`, `LorakusTelegramPollStopped`.
 
-Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements.
+Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements, puis ADR 0044 (quand prévenir : éveil estimé, urgence, agenda ; plus de plage de travail).
 
 ## Symptôme
 
@@ -15,6 +15,25 @@ Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et
 | `LorakusTelegramPollStopped` | Un jeton est configuré mais le bot n'a pas relevé ses messages depuis 10 minutes ; les idées envoyées attendent chez Telegram (24 heures au plus) |
 
 Un appareil désabonné (réponse 404 ou 410 du service de notification) n'est pas une panne : il est oublié, sans alerte.
+
+## Une notification qui attend (ADR 0044)
+
+Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (requête plus bas).
+
+| `outcome` | Ce qui se passe |
+| --- | --- |
+| `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure |
+| `asleep` | « Je vais dormir » dit (Ma journée ou `/dodo`), aucune activité depuis ; seule une urgence critique passe |
+| `silent` | Aucune activité (application, Telegram) depuis plus de 3 heures ; seule une urgence critique passe |
+| `in_event` | Un créneau de l'agenda est en cours ; la notification attend sa fin, sauf urgence critique |
+| `budget` | Déjà 3 notifications aujourd'hui (jour local) ; seule une urgence critique passe |
+| `ceiling` | Déjà 10 notifications aujourd'hui : plafond de sûreté, aucune exception ; voir `lorakus_interventions_total` (une boucle ?) |
+
+Ce que Lorakus croit de l'éveil (dernière déclaration et dernière activité ; aucun texte) :
+
+```bash
+dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select state, declared_at, source from lorakus.core_presence" -c "select max(last_seen_at) as derniere_activite_application from lorakus.core_sessions" -c "select last_message_at as dernier_message_telegram from lorakus.core_telegram_links" </dev/null
+```
 
 ## Vérifications
 

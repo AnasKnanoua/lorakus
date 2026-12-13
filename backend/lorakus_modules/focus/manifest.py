@@ -6,7 +6,7 @@ from lorakus.core.modules.manifest import ModuleManifest, Signal
 from lorakus_modules.focus.briefing import briefing
 from lorakus_modules.focus.specialist import PROFILE
 from lorakus_modules.focus.tools import TOOLS
-from lorakus_modules.focus.watch import SIGNAL, deadline_watch
+from lorakus_modules.focus.watch import OVERDUE, SIGNAL, deadline_watch
 
 __all__ = ["briefing", "deadline_watch", "manifest"]
 
@@ -19,7 +19,7 @@ async def check_health() -> bool:
 manifest = ModuleManifest(
     id="focus",
     name="Sergent",
-    version="0.2.0",
+    version="0.3.0",
     requires_core=">=0.3,<1.0",
     description=(
         "Le Sergent : ta journée et tes échéances, calculées à partir de tes tâches, de ton "
@@ -38,7 +38,12 @@ manifest = ModuleManifest(
             name=SIGNAL,
             kind="scheduled",
             description="Tâche à rendre dans 3 jours ou moins, sans étape terminée.",
-        )
+        ),
+        Signal(
+            name=OVERDUE,
+            kind="scheduled",
+            description="Tâche dont l'échéance est passée depuis 5 jours au plus (PR 60).",
+        ),
     ],
     tools=TOOLS,
     health=check_health,

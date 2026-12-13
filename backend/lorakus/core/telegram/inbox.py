@@ -6,8 +6,10 @@ Regles, dans l'ordre :
 - un code de liaison (« /start K7QM-2XPH », ou le code seul) lie la discussion au compte qui
   l'a demande ; 5 codes faux par discussion et par heure, puis plus aucune tentative ;
 - une discussion non liee recoit une seule explication (comment lier), rien d'autre ;
-- une discussion liee : « /aide » explique, tout autre texte devient une idee (capture du
-  module qui la declare, aujourd'hui projects), sous la RLS de l'utilisateur.
+- une discussion liee : « /aide » explique ; « /dodo » et « /debout » disent « je vais dormir »
+  et « je suis debout » (PR 60, ADR 0044 : l'eveil estime decide quand une notification peut
+  partir) ; tout autre texte devient une idee (capture du module qui la declare, aujourd'hui
+  projects), sous la RLS de l'utilisateur.
 
 Aucun modele de langage ici : le texte est range tel quel (une ligne, 500 caracteres) et ne
 sera montre au modele qu'a travers inert(). Rien de ce qu'il contient ne declenche quoi que ce
@@ -30,6 +32,8 @@ from lorakus.core.capture import Capture, CaptureRefusedError, CaptureRequest
 from lorakus.core.modules.models import UserModule
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.outbound import OutboundError
+from lorakus.core.presence.rules import Declared
+from lorakus.core.presence.service import declare
 from lorakus.core.telegram.bot import TelegramError, Update
 from lorakus.core.telegram.service import link_chat, touch, user_for_chat
 from lorakus.db.database import Database
@@ -47,8 +51,15 @@ ATTEMPT_WINDOW_S: Final = 3600
 HELP: Final = (
     "Envoie-moi une idée, en un message : je la range dans ta boîte à idées de Lorakus. "
     "Les rappels peuvent aussi arriver ici, sans aucun détail, si tu l'as choisi dans "
-    "Lorakus (page Notifications)."
+    "Lorakus (page Notifications). /dodo : tu vas dormir, Lorakus ne te dérange plus sauf "
+    "urgence critique. /debout : tu es réveillé."
 )
+ASLEEP: Final = "Bonne nuit. Plus de notification jusqu'à ton réveil, sauf urgence critique."
+AWAKE: Final = "Bonjour. Les rappels peuvent de nouveau te notifier."
+PRESENCE_COMMANDS: Final[dict[str, tuple[Declared, str]]] = {
+    "dodo": ("asleep", ASLEEP),
+    "debout": ("awake", AWAKE),
+}
 LINKED: Final = "C'est fait : ce compte Telegram est lié à Lorakus. " + HELP
 BAD_CODE: Final = (
     "Ce code est invalide ou expiré. Crée-en un nouveau dans Lorakus, page Notifications."
@@ -152,6 +163,12 @@ async def handle(
         name = command.group(1).lower()
         if name in ("aide", "help", "start"):
             return "help", HELP
+        if name in PRESENCE_COMMANDS:
+            state, reply = PRESENCE_COMMANDS[name]
+            async with database.transaction(user) as session:
+                await touch(session, now)
+                await declare(session, user, state, "telegram", now)
+            return f"presence_{state}", reply
         return "unknown_command", UNKNOWN_COMMAND
     try:
         return "captured", await _capture(database, registry, user, text, now)
