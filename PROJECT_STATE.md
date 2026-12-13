@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-11-28 (PR 58)
+- **Dernière mise à jour** : 2026-12-13 (recette : P5 non close, gel levé)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -177,6 +177,7 @@
 
 ## Décisions prises récemment
 
+- 2026-12-13 — D-M : rappels intelligents (remplace D1) ; D-N : gel des fonctionnalités levé, découpage PR 59 à 64 (`ROADMAP.md`).
 - 2026-11-25 — D-L : UptimeRobot pour la disponibilité vue d'Internet (sonde HTTP sur `/api/health/ready`, 5 minutes, Discord et e-mail) ; libellé « D-F » abandonné, déjà pris le 2026-11-18. Délais mesurés à l'exercice du 2026-11-27.
 - 2026-11-21 — P5 (ADR 0042) : un module propose (signal), le Core décide (politique pure) ; niveau 1 = carte dans Ma journée, niveau 2 = notification Web Push après 24 h sans réponse, une fois par cause ; heures calmes = tout ce qui est hors de la plage de travail donnée pour le jour (rien de supposé) ; 3 notifications par jour ; jamais deux fois (contrainte d'unicité avant l'envoi, aucune reprise) ; Web Push maison sur `cryptography` plutôt que `pywebpush` (SSRF) ; clé VAPID privée au seul worker ; pas de Context Engine ; Telegram en second canal sans contenu. PR 52 et 53 proposées regroupées en une seule à la demande du propriétaire.
 - 2026-11-21 — PR 50 : le Sergent n'utilise aucun LLM ; il donne un rapport calculé par des règles que le Majordome cite. Pas de réponse par défaut aux questions de clarification (contraire à la PR 49 : rien n'est supposé) ; une seule question, choisie par une règle. Les étapes d'un découpage gardent leur ordre (`step_number`) et la priorité de leur tâche. Prendre les devants est reporté à la P5 (notifications).
@@ -230,6 +231,10 @@
 
 ## Problèmes connus
 
+- **Aucun rappel envoyé depuis la P5** (vu le 2026-12-13, données de production) : le module Sergent (`focus`) n'a pas de bouton d'activation dans l'interface et n'a jamais été activé ; aucun signal émis (seule la notification de test du 2026-11-22), aucun cadre du jour donné. À corriger par la PR 59 (Sergent par défaut) et la PR 60 (rappels sans plage). La P5 ne peut pas être close avant.
+- **Cours en double selon l'écriture du code** (vu le 2026-12-13) : « csec504 » et « CSEC 504 » créent deux cours, donc deux devoirs pour la même échéance. À traiter (normaliser le code du cours).
+- **Telegram : « rappelle-moi de… » devient une idée** (2026-11-22), le bot ne crée pas de rappel. Prévu par la PR 64.
+- **Bouton « Pourquoi ? » trop discret** dans le chat et sur les cartes de rappel (retour du propriétaire, 2026-12-13).
 - Quota Oracle Always Free réduit en juin 2026 ; aucune marge pour un serveur gratuit supplémentaire.
 - ~~**Règle des 14 jours non respectée dans `uv.lock`**~~ **Réglée le 2026-11-24** (vu le 2026-11-18, en vérifiant les dépendances de la PR 45) : plusieurs versions ajoutées par les PR précédentes avaient moins de 14 jours à leur entrée (croniter 7.0.0 et python-dateutil 4.0.0 avec la PR 29, puis pydantic 2.14.3, fastapi 0.162.2, ruff 0.17.4, grimp 3.19, click 8.5.1, markdown-it-py 4.3.0…), faute de garde-fou dans uv. Toutes auront 14 jours le 2026-11-24 ; ce jour-là, ajouter `exclude-newer = "14 days"` à `[tool.uv]` (vérifié avec uv 0.11 : durée relative acceptée) pour que le verrou l'impose seul. Fait : `[tool.uv] exclude-newer = "14 days"` dans `backend/pyproject.toml` ; le verrou n'a changé que par ses options (`exclude-newer-span = "P14D"`, aucune version déplacée). Vérifié : `uv lock --check` avec uv 0.9.17, 0.11.32 et 0.13.0 (celui de l'image) ; mutation : ruff 0.17.6, sqlalchemy 2.1.9 et pyyaml 6.0.4 (moins de 14 jours) sont refusés avec la règle et acceptés sans elle. Limite : un uv antérieur à 0.9.17 ignore toute la section `[tool.uv]` (même `required-version`) et recalculerait le verrou sans la règle ; la CI (`uv sync --locked`, uv récent) refuse alors ce verrou (vérifié avec uv 0.9.0). Mettre uv à jour sur le Dell au besoin (`uv self update`).
 - Les versions de Gitleaks (8.30.1) et Trivy (0.76.1) sont figées dans `ci.yml` et ne sont pas suivies par Dependabot : les vérifier une fois par mois.
