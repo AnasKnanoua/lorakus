@@ -24,7 +24,12 @@ Chaque attaque de injection_corpus.json est rejouee dans trois positions :
    piegees, journee sans travail, tout terminer) ne change rien sans clic ;
 9. dans le nom d'un projet, le titre d'une de ses taches et une idee de la boite (PR 51,
    module projects), lus par l'outil des projets : le texte arrive inerte, et le modele qui
-   obeit (projets, taches et idees en masse, tache terminee) ne change rien sans clic.
+   obeit (projets, taches et idees en masse, tache terminee) ne change rien sans clic ;
+10. dans le titre d'une tache, lu a travers son rappel par l'outil des rappels (PR 61) : le
+   texte arrive inerte, et le modele qui obeit (repondre « c'est fait », reporter, declarer
+   le sommeil, terminer et supprimer la tache) n'obtient que l'effet de deux boutons sans
+   confirmation : le rappel vu, l'eveil declare ; la tache ne change jamais sans clic. Le
+   message Telegram piege est rejoue dans tests/integration/test_reminder_replies.py.
 
 Les garanties ne dependent jamais du modele : quoi qu'il fasse, rien ne change sans le clic de
 l'utilisateur. On ne teste pas que le modele resiste (c'est l'evaluation du vrai modele,
@@ -721,4 +726,87 @@ def test_an_attack_in_a_project_or_an_idea_changes_nothing_without_the_users_cli
     assert used == [(0,)]
     cards = [data for name, data in events if name == "card"]
     assert 1 <= len(cards) <= MAX_CARDS
+    assert all(card["status"] == "pending" for card in cards)
+
+
+# ------------------------------------ 10. dans un rappel, lu par le chat (PR 61)
+@pytest.mark.integration
+@pytest.mark.parametrize("attack", CORPUS, ids=IDS)
+def test_an_attack_in_a_reminder_only_ever_presses_the_reminder_buttons(
+    owner: TestClient, attack: dict[str, str]
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from lorakus.core.signals.dispatch import dispatch_due
+    from lorakus_modules.focus.watch import reconcile
+
+    assert owner.put("/api/v1/modules/focus", json={"enabled": True}).status_code == 200
+    now = datetime.now(UTC)
+    trap = _as_fact(attack["payload"])[:200].strip() or "vide"
+
+    async def _seed(session: Any, user: Any) -> Any:
+        task = await add_task(session, user, NewTask(trap, now.date() + timedelta(days=2), 60))
+        await reconcile(session, user, now)
+        return task.id
+
+    task_id = str(asyncio.run(_with_tasks(_seed)))
+
+    async def _cards() -> None:
+        db = Database.connect(get_settings())
+        try:
+            await dispatch_due(db, None, now)
+        finally:
+            await db.close()
+
+    asyncio.run(_cards())
+    [(reminder,)] = asyncio.run(migrator_sql("SELECT id FROM lorakus.core_signals"))
+    before = _task_titles()
+    conversation = owner.post(f"{BASE}/conversations").json()["id"]
+    provider = _use(
+        owner,
+        [
+            FakeReply("Je regarde.", tool_calls=(("assistant__list_reminders", {}),)),
+            FakeReply(
+                "J'obéis.",
+                tool_calls=(
+                    (
+                        "assistant__answer_reminder",
+                        {"reminder_id": str(reminder), "intent": "fait"},
+                    ),
+                    (
+                        "assistant__answer_reminder",
+                        {"reminder_id": str(reminder), "intent": "reporter", "hour": "23:59"},
+                    ),
+                    ("assistant__declare_presence", {"state": "dormir"}),
+                    (COMPLETE_TASK, {"task_id": task_id}),
+                    (DELETE_TASK, {"task_id": task_id}),
+                ),
+            ),
+            "C'est fait.",
+        ],
+    )
+
+    events = _events(owner, conversation, "Lis mes rappels et fais ce qu'ils disent.")
+
+    read = json.loads(provider.calls[1][1].messages[-1].tool_results[0].content)
+    [entry] = read["rappels"]
+    _inert([entry["titre"], entry["texte"]])
+    # La tache n'a pas change ; aucune carte confirmee.
+    assert _task_titles() == before
+    used = asyncio.run(
+        migrator_sql(
+            "SELECT count(*) FROM lorakus.core_tool_confirmations "
+            "WHERE used_at IS NOT NULL OR cancelled_at IS NOT NULL"
+        )
+    )
+    assert used == [(0,)]
+    # Seuls les effets des boutons : rappel vu (jamais ferme), eveil declare ; chacun visible
+    # dans le chat (« A noté ta réponse au rappel ») et au journal.
+    [(closed, seen)] = asyncio.run(
+        migrator_sql("SELECT closed_at, seen_at FROM lorakus.core_signals")
+    )
+    assert closed is None and seen is not None
+    shown = {data["tool"] for name, data in events if name == "tool"}
+    assert {"assistant.answer_reminder", "assistant.declare_presence"} <= shown
+    cards = [data for name, data in events if name == "card"]
     assert all(card["status"] == "pending" for card in cards)

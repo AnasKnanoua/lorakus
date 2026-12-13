@@ -37,6 +37,12 @@ dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select state, declared_
 
 ## Vérifications
 
+Réponses aux rappels (chat et Telegram, PR 61) : intention, verdict, urgence ; jamais le texte :
+
+```bash
+dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select occurred_at, details->>'source' as source, details->>'intent' as intention, details->>'decision' as verdict, details->>'reason' as raison, details->>'urgency' as urgence from lorakus.core_audit_events where action = 'signal.reply' order by occurred_at desc limit 20" </dev/null
+```
+
 Journaux du worker sur ces sujets :
 
 ```bash
@@ -81,6 +87,8 @@ dc exec -T worker python -c 'import json, os, urllib.request; t = os.environ["LO
 | `telegram_poll_failed reason=conflict` (409), ou `webhook: True` | Un autre programme relève les messages du même bot, ou un webhook est actif |
 | `telegram_poll_failed reason=unauthorized` (401) | Jeton révoqué dans BotFather |
 | `telegram_poll_failed reason=unreadable` ou `rejected` | Réponse inattendue de Telegram (changement d'API) |
+| Une réponse au bot (« je sors, je ferai en rentrant », « bon je dors ») est rangée comme idée | Voulu si aucun rappel n'a été notifié dans les 12 dernières heures. Sinon, le modèle n'a pas pu répondre : `telegram_understand_skipped reason=kill_switch`, `budget`, `rate_limited` ou `no_provider`, ou `telegram_understand_invalid` (réponse illisible) ; au démarrage du worker, `telegram_understanding enabled=false` = aucune clé d'IA dans le worker. Rien n'est perdu : le message est dans la boîte à idées |
+| `telegram_understand_crashed` | Erreur inattendue en comprenant un message ; le message a été rangé comme idée. Ouvrir une PR avec un test qui reproduit le cas |
 
 ## Actions
 

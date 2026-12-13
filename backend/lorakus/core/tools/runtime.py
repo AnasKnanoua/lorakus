@@ -35,6 +35,7 @@ from lorakus.core.identity.service import audit
 from lorakus.core.modules.service import ModuleService
 from lorakus.core.tools.models import ToolConfirmation
 from lorakus.core.tools.spec import (
+    DIRECT,
     MAX_RESULT_CHARS,
     MAX_SUMMARY_CHARS,
     ToolCall,
@@ -125,9 +126,9 @@ class ToolRuntime:
         origin: str | None,
     ) -> ToolResult:
         tool, validated = await self._prepare(user_id, name, arguments)
-        if tool.risk == "read":
+        if tool.risk in DIRECT:
             result = await self._execute(user_id, tool, validated, ip, origin)
-            return ToolResult(tool.name, result)
+            return ToolResult(tool.name, result, risk=tool.risk)
         if tool.summary is None:  # impossible : ToolSpec l'exige pour write et sensitive
             raise ToolError(f"outil {tool.name} : carte non decrite")
         confirmation_id = uuid.uuid4()

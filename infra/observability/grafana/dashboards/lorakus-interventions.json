@@ -399,7 +399,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Messages reçus par le bot Telegram, par issue",
-      "description": "captured : idée rangée ; linked : liaison ; bad_code, blocked, not_linked, ignored… Par heure.",
+      "description": "captured : idée rangée ; reminder_accept, reminder_insist, reminder_confirm, reminder_noted : réponse à un rappel (PR 61) ; presence_asleep, presence_awake : sommeil ou réveil ; linked : liaison ; bad_code, blocked, not_linked, ignored… Par heure.",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -419,6 +419,104 @@
             "uid": "prometheus"
           },
           "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Messages Telegram compris, par intention (failed : rangés comme idée)",
+      "description": "Intention comprise par le modèle pour un message libre (PR 61). failed : modèle coupé, budget atteint ou réponse invalide ; le message est alors rangé comme idée, rien n'est perdu. Par heure.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (intent) (increase(lorakus_telegram_understood_total[1h]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "legendFormat": "{{intent}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Réponses aux rappels sur Telegram : formulées par le modèle ou texte fixe",
+      "description": "model : verdict formulé par le modèle ; fixed : texte fixe écrit par le code (modèle indisponible, réponse trop longue ou avec un lien). Par heure.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (source) (increase(lorakus_telegram_replies_total[1h]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "legendFormat": "{{source}}"
         }
       ],
       "fieldConfig": {

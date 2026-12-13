@@ -22,10 +22,10 @@ dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select task, count(*) a
 Fuite suspectée de la clé, dépense qui s'emballe, comportement inquiétant du modèle :
 
 ```bash
-sed -i 's/^LORAKUS_AI_KILL_SWITCH=.*//' /opt/lorakus/.env && echo 'LORAKUS_AI_KILL_SWITCH=true' >> /opt/lorakus/.env && dc up -d --force-recreate api
+sed -i 's/^LORAKUS_AI_KILL_SWITCH=.*//' /opt/lorakus/.env && echo 'LORAKUS_AI_KILL_SWITCH=true' >> /opt/lorakus/.env && dc up -d --force-recreate api worker
 ```
 
-L'API redémarre en quelques secondes ; tout message reçoit le message de secours, rien ne part chez le fournisseur. Pour rétablir : remplacer `true` par `false`, puis la même commande `dc up`. Si la clé a fuité : la révoquer dans la console Anthropic, en créer une nouvelle, la remplacer dans `/opt/lorakus/.env` (ligne `LORAKUS_ANTHROPIC_API_KEY`), puis `dc up -d --force-recreate api`.
+L'API et le worker redémarrent en quelques secondes (le worker a aussi la clé depuis la PR 61, pour comprendre les messages Telegram) ; tout message du chat reçoit le message de secours, tout message Telegram devient une idée, rien ne part chez le fournisseur. Les rappels continuent : ils n'utilisent pas le modèle. Pour rétablir : remplacer `true` par `false`, puis la même commande `dc up`. Si la clé a fuité : la révoquer dans la console Anthropic, en créer une nouvelle, la remplacer dans `/opt/lorakus/.env` (ligne `LORAKUS_ANTHROPIC_API_KEY`), puis `dc up -d --force-recreate api worker`.
 
 ## LorakusAiProviderFailing
 
@@ -52,7 +52,7 @@ L'API redémarre en quelques secondes ; tout message reçoit le message de secou
 ## LorakusAiBudgetReached
 
 - **Symptôme** : un utilisateur a atteint son plafond mensuel ; ses messages reçoivent le message de secours jusqu'au 1er du mois (UTC).
-- **Action** : rien d'urgent. Si c'est inattendu, voir `LorakusAiSpendHigh`. Pour relever le plafond (décision D-D à réviser), modifier `LORAKUS_AI_MONTHLY_BUDGET_USD` dans `/opt/lorakus/.env`, puis `dc up -d --force-recreate api`.
+- **Action** : rien d'urgent. Si c'est inattendu, voir `LorakusAiSpendHigh`. Pour relever le plafond (décision D-D à réviser), modifier `LORAKUS_AI_MONTHLY_BUDGET_USD` dans `/opt/lorakus/.env`, puis `dc up -d --force-recreate api worker`.
 
 ## LorakusAssistantInternalError
 

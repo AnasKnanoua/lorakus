@@ -1,4 +1,8 @@
-"""Adaptateurs des fournisseurs d'IA. Importe uniquement par la racine de composition (api).
+"""Adaptateurs des fournisseurs d'IA. Importes uniquement par les racines de composition (api,
+et worker depuis la PR 61 pour les messages Telegram).
+
+ONNX Runtime (embeddings) n'est charge que par build_embedder : le worker n'en a pas besoin et
+y gagne environ 26 Mo (mesure du 2026-12-13).
 
 Le Core et les modules n'importent jamais ce paquet (import-linter) : ils passent par le
 ModelRouter, qui ne connait que le port AIProvider.
@@ -9,7 +13,6 @@ import structlog
 from lorakus.ai.embeddings import Embedder, EmbeddingError, FakeEmbedder
 from lorakus.ai.port import AIProvider
 from lorakus.ai.providers.anthropic import AnthropicProvider
-from lorakus.ai.providers.onnx_embedder import MODEL_FILE, OnnxEmbedder
 from lorakus.ai.testing import FakeProvider
 from lorakus.settings import Settings
 
@@ -38,6 +41,8 @@ def build_embedder(settings: Settings) -> Embedder:
     en test ; EmbeddingError en staging et en production, pour que l'API refuse de demarrer
     plutot que de chercher dans la memoire avec de faux vecteurs.
     """
+    from lorakus.ai.providers.onnx_embedder import MODEL_FILE, OnnxEmbedder
+
     model_dir = settings.embedding_model_dir
     if (model_dir / MODEL_FILE).is_file():
         embedder = OnnxEmbedder.load(model_dir, threads=settings.embedding_threads)

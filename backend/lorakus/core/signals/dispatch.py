@@ -35,12 +35,12 @@ from lorakus.core.account.clock import day_bounds, local_today
 from lorakus.core.account.service import user_timezone
 from lorakus.core.modules.models import UserModule
 from lorakus.core.outbound import OutboundError, OutboundHttp, PostResult
-from lorakus.core.planning.service import TaskNotFoundError, agenda_for_days, get_task
 from lorakus.core.presence.service import read_presence
 from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
 from lorakus.core.signals.policy import TEST_SIGNAL, Decision, SignalState, Surroundings, decide
+from lorakus.core.signals.replies import task_urgency
 from lorakus.core.signals.service import open_tasks_among, task_ref
-from lorakus.core.signals.urgency import NORMAL, Urgency, assess, current_event_end
+from lorakus.core.signals.urgency import current_event_end
 from lorakus.core.signals.webpush import VapidKeys, check_endpoint, encrypt
 from lorakus.core.telegram.service import notify_chat
 from lorakus.db.database import Database
@@ -210,29 +210,16 @@ async def _surroundings(
             SignalRow.name != TEST_SIGNAL,
         )
     )
-    # Urgence : seulement pour un signal lie a une tache qui a une echeance.
-    urgency: Urgency = NORMAL
-    agenda_days = 1
-    ref = task_ref(row.subject_ref)
-    task = None
-    if ref is not None:
-        try:
-            task = await get_task(session, ref)
-        except TaskNotFoundError:
-            task = None
-    if task is not None and task.due_on is not None:
-        agenda_days = max(1, (task.due_on - today).days + 1)
-    agenda = await agenda_for_days(session, today, agenda_days, tz)
-    if task is not None and task.due_on is not None:
-        due_end = day_bounds(task.due_on, tz)[1]
-        urgency = assess(now, due_end, task.estimate_minutes, agenda)
+    # Urgence : seulement pour un signal lie a une tache qui a une echeance (meme calcul que
+    # pour juger une reponse a un rappel : replies.task_urgency).
+    context = await task_urgency(session, row, now)
     return Surroundings(
         presence=await read_presence(session, now),
         next_day_start=next_day,
         pushes_today=pushes or 0,
         devices=devices,
-        urgency=urgency,
-        event_until=current_event_end(agenda, now),
+        urgency=context.urgency,
+        event_until=current_event_end(context.agenda, now),
     )
 
 
