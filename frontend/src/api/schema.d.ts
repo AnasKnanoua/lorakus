@@ -1869,6 +1869,8 @@ export interface components {
             description: string;
             /** Enabled */
             enabled: boolean;
+            /** Essential */
+            essential: string | null;
             frontend: components["schemas"]["FrontendResponse"] | null;
             /** Id */
             id: string;

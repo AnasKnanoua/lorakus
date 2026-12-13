@@ -20,6 +20,8 @@ from lorakus.core.identity.service import (
     InvalidCredentialsError,
     OwnerAlreadyExistsError,
 )
+from lorakus.core.modules.registry import ModuleRegistry
+from lorakus.core.modules.service import ModuleService
 from lorakus.db.database import Database
 from lorakus.settings import get_settings
 
@@ -37,9 +39,16 @@ async def _create_owner(email: str, password: str) -> None:
     database = Database.connect(settings)
     try:
         user_id = await IdentityService(database, settings).create_owner(email, password)
+        # Modules indispensables actives des la creation (PR 59) : sans le Sergent, aucun
+        # rappel d'echeance ne partirait jamais (recette du 2026-12-13).
+        enabled = await ModuleService(
+            database, ModuleRegistry.from_entry_points()
+        ).enable_essentials(user_id)
     finally:
         await database.close()
     print(f"Proprietaire cree : {user_id}")
+    if enabled:
+        print(f"Modules actives : {', '.join(enabled)}")
 
 
 async def _recover(email: str) -> bool:

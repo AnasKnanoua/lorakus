@@ -1433,6 +1433,17 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "essential": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Essential"
+          },
           "frontend": {
             "anyOf": [
               {
@@ -1473,7 +1484,8 @@
           "config_schema",
           "permissions",
           "depends_on",
-          "frontend"
+          "frontend",
+          "essential"
         ],
         "title": "ModuleResponse",
         "type": "object"

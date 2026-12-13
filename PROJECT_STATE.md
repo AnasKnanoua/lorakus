@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-13 (recette : P5 non close, gel levé)
+- **Dernière mise à jour** : 2026-12-13 (PR 59 : Sergent toujours disponible)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -78,7 +78,7 @@
 
 ## En cours (P6, en parallèle de la recette de la P5)
 
-- Découpage validé le 2026-11-22 (`ROADMAP.md`, P6) : PR 56 (sonde externe, livrée), 57 (ZAP baseline, livrée), 58 (relecture des runbooks et exercice d'incident), 59 (usage réel, recette, v0.5.0). **Gel des fonctionnalités** jusqu'à la v0.5.0. Décisions dans `DECISIONS.md` (ligne du 2026-11-22).
+- Découpage validé le 2026-11-22 (`ROADMAP.md`, P6) : PR 56 (sonde externe, livrée), 57 (ZAP baseline, livrée), 58 (relecture des runbooks et exercice d'incident, livrée) ; redécoupé le 2026-12-13 en PR 59 à 64 puis recette et v0.5.0 (D-N, gel levé). Décisions dans `DECISIONS.md` (ligne du 2026-11-22).
 - PR 56 — Sonde externe de l'adresse publique (amendement des ADR 0037 et 0038), **livrée le 2026-11-22**, sans déploiement (workflow et documentation seulement) ; à faire par le propriétaire : check healthchecks.io `lorakus-public` et secret `HEALTHCHECKS_PUBLIC_PING_URL` (`DEPLOYMENT.md` §4.7) :
   - **Sonde** (`infra/probe/external_probe.py`, bibliothèque standard seulement) : redirection HTTP vers HTTPS, certificat (autorité, nom, au moins un sixième de sa durée de vie), `/api/health/ready` (200 et `{"status": "ok"}`), HSTS ; trois essais à 20 secondes ; compte rendu d'une ligne sans secret.
   - **Workflow** `external-probe.yml` (quatre fois par jour demandées et à la demande, voir la correction ci-dessous) : signal de réussite ou d'échec au second check healthchecks.io, avec le compte rendu ; un échec prévient Discord tout de suite, une sonde muette après 1 heure de tolérance. Runbook `docs/runbooks/external-probe.md`.
@@ -98,6 +98,15 @@
   - **D-L** : UptimeRobot documenté (ADR 0037, `external-probe.md`, `DEPLOYMENT.md` §4.7).
   - **Exercice du 2026-11-27** (`docs/incidents/2026-11-27-exercice-web-arrete.md`) : `web` arrêté 5 min 45 s en production ; `LorakusWebDown` sur Discord en 2 min 44 s, UptimeRobot en 5 min 10 s ; « Résolu » 1 min 58 s et retour d'UptimeRobot 4 min 29 s après la remise en service (3 s). `web.md` suivi à la lettre : journal d'accès de Caddy illisible (filtré désormais), `web` invisible sans `dc ps -a`, cas « arrêté proprement » absent du tableau des causes : corrigés.
   - **Scénario 9** (2026-11-28, depuis le Dell en partage de connexion) : la sauvegarde de 03:46 UTC téléchargée, déchiffrée et restaurée (41 tables, pgvector, propriétaire du schéma, moins de 26 h) ; seule la vérification de version a échoué, parce qu'elle attendait une ligne dans `alembic_version` alors qu'il y en a une par branche de migrations (5). Vérification corrigée (une version du Core, toutes connues du dépôt), testée sur des versions simulées ; à relancer après cette PR.
+
+- PR 59 — Sergent toujours disponible (`fix`, **déploiement**), faite le 2026-12-13, nouveau découpage du 2026-12-13 (D-N) :
+  - **Cause** (recette du 2026-12-13) : un module sans ligne dans `core_user_modules` est désactivé, et rien dans l'interface n'activait le Sergent ; aucun signal en trois semaines.
+  - **Manifeste** : champ `essential` (la phrase de ce qu'on perd sans le module) ; un module indispensable ne dépend que de modules indispensables (vérifié au chargement) ; `GET /api/v1/modules` le renvoie. Seul le Sergent l'est.
+  - **Nouveaux comptes** : `create-owner` active les modules indispensables (`ModuleService.enable_essentials`, audité, sans jamais écraser un réglage existant).
+  - **Comptes existants** : migration de données `focus_0001` (branche Alembic du module, sans table) : active le Sergent pour chaque compte, ligne « désactivé » comprise (aucun moyen de la créer depuis l'interface), configuration gardée, chaque activation au journal d'audit ; descente sans effet (couper les rappels sans demande serait pire).
+  - **Interface** : bandeau sur toutes les pages, écran d'activation de l'assistant compris, tant qu'un module indispensable est désactivé : ce qu'on perd et un bouton « Activer » ; pas de bouton de fermeture. L'utilisateur peut toujours désactiver le module.
+  - Vérifié : 1 569 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (10 nouveaux, dont la migration rejouée pour de vrai : compte sans ligne, ligne désactivée, ligne active, autre module), 162 tests frontend (9 nouveaux) ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 5 côté backend et 4 côté frontend, toutes détectées (une survivante au premier passage : le test « aucun bandeau » concluait avant d'avoir reçu la réponse). Pile équivalente sans conteneurs (API par uvicorn, interface compilée, Caddy 2.11.7 avec le vrai `Caddyfile` à deux lignes près, Chrome headless) : compte créé par `create-owner` avec le Sergent actif ; bandeau sur Ma journée, activation en un clic, base et journal d'audit vérifiés. Ce passage a trouvé un défaut corrigé dans la PR : l'écran d'activation de l'assistant cachait le bandeau.
+  - **Reste** : vérifier en production après le déploiement (Sergent actif sur le compte, cartes de Ma journée) ; les notifications sur le téléphone attendent la PR 60 (D1 tient jusque-là).
 
 ## Détail de la P4 (close le 2026-11-21, v0.4.0)
 
@@ -231,7 +240,7 @@
 
 ## Problèmes connus
 
-- **Aucun rappel envoyé depuis la P5** (vu le 2026-12-13, données de production) : le module Sergent (`focus`) n'a pas de bouton d'activation dans l'interface et n'a jamais été activé ; aucun signal émis (seule la notification de test du 2026-11-22), aucun cadre du jour donné. À corriger par la PR 59 (Sergent par défaut) et la PR 60 (rappels sans plage). La P5 ne peut pas être close avant.
+- **Aucun rappel envoyé depuis la P5** (vu le 2026-12-13, données de production) : le module Sergent (`focus`) n'a pas de bouton d'activation dans l'interface et n'a jamais été activé ; aucun signal émis (seule la notification de test du 2026-11-22), aucun cadre du jour donné. Activation corrigée par la PR 59 (Sergent par défaut, à vérifier en production après le déploiement) ; les notifications sur le téléphone attendent la PR 60 (rappels sans plage : D1 tient jusque-là, seules les cartes de Ma journée arrivent). La P5 ne peut pas être close avant.
 - **Cours en double selon l'écriture du code** (vu le 2026-12-13) : « csec504 » et « CSEC 504 » créent deux cours, donc deux devoirs pour la même échéance. À traiter (normaliser le code du cours).
 - **Telegram : « rappelle-moi de… » devient une idée** (2026-11-22), le bot ne crée pas de rappel. Prévu par la PR 64.
 - **Bouton « Pourquoi ? » trop discret** dans le chat et sur les cartes de rappel (retour du propriétaire, 2026-12-13).

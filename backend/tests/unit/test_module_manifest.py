@@ -121,3 +121,43 @@ def test_inconsistent_module_sets_prevent_startup(
 ) -> None:
     with pytest.raises(ModuleRegistryError, match=message):
         ModuleRegistry(manifests, core_version="0.2.0")
+
+
+# ----------------------------------------------------------------- modules indispensables
+def test_an_essential_module_says_what_is_lost() -> None:
+    assert make().essential is None
+    assert make(essential="Sans lui, aucun rappel.").essential == "Sans lui, aucun rappel."
+    with pytest.raises(ValidationError):
+        make(essential="")
+
+
+def test_essentials_come_dependencies_first() -> None:
+    registry = ModuleRegistry(
+        [
+            make("gamma"),
+            make("beta", depends_on=["alpha"], essential="b"),
+            make("alpha", essential="a"),
+        ],
+        core_version="0.2.0",
+    )
+    assert [m.id for m in registry.essentials()] == ["alpha", "beta"]
+
+
+def test_an_essential_module_cannot_depend_on_an_optional_one() -> None:
+    # Active a la creation du compte, il exigerait un module que rien n'active.
+    with pytest.raises(ModuleRegistryError, match=r"non indispensable.*alpha"):
+        ModuleRegistry(
+            [make("alpha"), make("beta", depends_on=["alpha"], essential="b")],
+            core_version="0.2.0",
+        )
+
+
+def test_the_sergent_is_essential() -> None:
+    # Recette du 2026-12-13 : jamais active, aucun rappel en trois semaines.
+    registry = ModuleRegistry.from_entry_points()
+    assert [m.id for m in registry.essentials()] == ["focus"]
+    focus = registry.get("focus")
+    assert focus is not None
+    assert focus.essential is not None
+    assert "aucun rappel" in focus.essential
+    assert focus.migrations == "focus"
