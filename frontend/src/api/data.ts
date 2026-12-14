@@ -1,6 +1,7 @@
 /**
  * Mes donnees (PR 41) : export complet et suppression de toutes les conversations.
- * Les deux exigent une preuve d'identite recente : "reauth" demande de la redonner.
+ * L'export exige une preuve d'identite recente ("reauth" demande de la redonner) ; la
+ * suppression se confirme dans la page, sans mot de passe (PR 62).
  */
 import { ApiError, api } from "./client";
 
@@ -29,12 +30,9 @@ export async function exportMyData(): Promise<ExportFile | "reauth"> {
   return { blob: data, filename: filenameFrom(response.headers.get("content-disposition")) };
 }
 
-/** Supprime toutes les conversations ; renvoie leur nombre, ou "reauth". */
-export async function deleteAllConversations(): Promise<number | "reauth"> {
+/** Supprime toutes les conversations ; renvoie leur nombre. */
+export async function deleteAllConversations(): Promise<number> {
   const { data, response, error } = await api.DELETE("/api/v1/assistant/conversations");
-  if (response.status === 403) {
-    return "reauth";
-  }
   if (data === undefined) {
     throw new ApiError(response.status, error);
   }

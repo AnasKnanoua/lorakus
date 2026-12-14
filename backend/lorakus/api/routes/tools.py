@@ -109,10 +109,12 @@ async def call_tool(
 async def confirm_tool(
     confirmation_id: UUID, request: Request, tools: Tools, identity: Identity, user: User
 ) -> ToolCallResponse:
-    """Execute une action en attente. Une action sensible exige une re-authentification recente."""
+    """Execute une action en attente. Une action sensible exige une re-authentification recente,
+    sauf une suppression que le clic sur la carte suffit a confirmer (PR 62, `proof_exempt`)."""
     try:
-        risk = await tools.risk_of_confirmation(user.id, confirmation_id)
-        if risk == "sensitive" and not identity.recently_authenticated(user):
+        if await tools.needs_identity_proof(
+            user.id, confirmation_id
+        ) and not identity.recently_authenticated(user):
             raise REAUTH_REQUIRED
         return _response(await tools.confirm(user.id, confirmation_id, client_ip(request)))
     except ToolError as error:

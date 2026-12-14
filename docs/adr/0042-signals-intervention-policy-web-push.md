@@ -56,3 +56,7 @@ Le briefing du lendemain est une préparation (ADR 0028) montrée en tête de Ma
 ## Amendement du 2026-12-13 : D1 remplacée (rappels intelligents)
 
 La recette du 2026-12-13 a montré que D1 (aucune notification sans cadre du jour donné par l'utilisateur) ne marche pas en usage réel : le propriétaire ne donne pas de plage de travail, et ses horaires vont de la nuit blanche au coucher à 22 h. D1 est remplacée par D-M (`DECISIONS.md`) : quand prévenir est décidé par des règles, d'après l'agenda, l'activité récente et l'urgence calculée ; la réponse à un rappel est comprise et formulée par le modèle, le verdict reste calculé par des règles. La règle « aucun modèle de langage dans les rappels » devient : aucun modèle de langage dans la décision de prévenir ni dans le verdict. Détail dans l'ADR 0044 (PR 60).
+
+## Amendement du 2026-12-14 (PR 62) : le bouton de capture
+
+Le port `Capture` sert un second canal : le bouton « Noter une idée », toujours visible en bas à droite de l'application, envoie son texte à `POST /api/v1/capture`. Le Core retrouve le module de capture et vérifie qu'il est activé (`lorakus.core.capture.capture_text`, partagé avec le bot Telegram), puis lui confie le texte avec le canal `app`. La décision D6 tient : aucune carte, aucun modèle, c'est l'utilisateur qui écrit. L'interface ne connaît aucun module ; la dictée (PR 63) passera par la même route.

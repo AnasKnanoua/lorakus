@@ -244,7 +244,7 @@ export interface paths {
         post: operations["create_conversation_api_v1_assistant_conversations_post"];
         /**
          * Delete All Conversations
-         * @description Supprime toutes les conversations (preuve d'identite de moins de 10 minutes).
+         * @description Supprime toutes les conversations, apres la confirmation de la page (sans mot de passe).
          *
          *     Les souvenirs ne sont pas touches : « Tout oublier » est sur la page Memoire.
          */
@@ -628,6 +628,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Capture */
+        post: operations["capture_api_v1_capture_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data/export": {
         parameters: {
             query?: never;
@@ -747,7 +764,7 @@ export interface paths {
         put?: never;
         /**
          * Forget All
-         * @description Efface toute la memoire (re-authentification de moins de 10 minutes exigee).
+         * @description Efface toute la memoire, apres la confirmation de la page (sans mot de passe, PR 62).
          */
         post: operations["forget_all_api_v1_memory_forget_all_post"];
         delete?: never;
@@ -1273,7 +1290,8 @@ export interface paths {
         put?: never;
         /**
          * Confirm Tool
-         * @description Execute une action en attente. Une action sensible exige une re-authentification recente.
+         * @description Execute une action en attente. Une action sensible exige une re-authentification recente,
+         *     sauf une suppression que le clic sur la carte suffit a confirmer (PR 62, `proof_exempt`).
          */
         post: operations["confirm_tool_api_v1_tools_confirmations__confirmation_id__post"];
         delete?: never;
@@ -1595,6 +1613,16 @@ export interface components {
              * Format: date-time
              */
             starts_at: string;
+        };
+        /** CaptureIn */
+        CaptureIn: {
+            /** Text */
+            text: string;
+        };
+        /** CaptureOut */
+        CaptureOut: {
+            /** Message */
+            message: string;
         };
         /** Confidence */
         Confidence: {
@@ -3683,6 +3711,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    capture_api_v1_capture_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureOut"];
+                };
+            };
+            /** @description Aucun module de capture active. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refusee par le module (raison lisible dans `detail`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

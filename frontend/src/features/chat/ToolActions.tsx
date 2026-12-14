@@ -1,16 +1,18 @@
 /**
  * Outils d'une reponse (PR 38) : une ligne discrete quand Lorakus a consulte quelque chose,
  * et une carte pour chaque action qu'il propose. Rien ne change tant que l'utilisateur n'a
- * pas confirme la carte ; une action sensible demande en plus sa preuve d'identite.
+ * pas confirme la carte. Une action sensible (definitive) a un bouton rouge ; si le serveur
+ * l'exige, elle demande en plus la preuve d'identite. Une suppression de souvenir ou de tache
+ * n'en demande plus (PR 62) : la carte est le « Es-tu sur ? ».
  *
  * Le texte de la carte vient du serveur, ecrit par l'outil (jamais par le modele) ; il est
  * affiche en texte brut, sans Markdown ni lien.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, CircleAlert, Clock, Search, ShieldCheck, X } from "lucide-react";
+import { Check, CircleAlert, Clock, Search, TriangleAlert, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
-import { reauthenticate } from "@/api/memory";
+import { reauthenticate } from "@/api/auth";
 import { cancelCard, confirmCard, type CardOutcome, type CardStatus, type ToolAction } from "@/api/tools";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -175,8 +177,8 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
   return (
     <section aria-labelledby={titleId} className="rounded-2xl bg-raised p-4">
       <h2 id={titleId} className="flex items-center gap-2 text-sm font-medium text-ink-faint">
-        {sensitive && <ShieldCheck aria-hidden="true" className="size-4" />}
-        {sensitive ? "Action sensible à confirmer" : "Action à confirmer"}
+        {sensitive && <TriangleAlert aria-hidden="true" className="size-4 text-danger" />}
+        {sensitive ? "Action définitive à confirmer" : "Action à confirmer"}
       </h2>
       <p className="mt-2 text-md whitespace-pre-line [overflow-wrap:anywhere]">{action.summary}</p>
 
@@ -223,7 +225,7 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
             </p>
           )}
           <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={busy}>
+            <Button type="submit" variant={sensitive ? "danger" : "primary"} size="sm" disabled={busy}>
               <Check aria-hidden="true" />
               {needsProof ? "Confirmer mon identité" : "Confirmer"}
             </Button>

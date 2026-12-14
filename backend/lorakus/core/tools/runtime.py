@@ -6,7 +6,8 @@ Toute action passe par ici, qu'elle vienne de l'API ou d'un modele dans le chat 
 - write et sensitive : mises en attente d'une confirmation a usage unique, valable
   10 minutes, aux arguments figes. La carte affiche le texte calcule par l'outil (summary).
   La confirmation n'arrive que par l'API, avec la session de l'utilisateur ; une action
-  sensitive exige en plus une preuve d'identite recente (verifiee par la route).
+  sensitive exige en plus une preuve d'identite recente (verifiee par la route), sauf un
+  outil `proof_exempt` (une suppression confirmee par la carte seule, PR 62).
 
 Confirmer reserve la ligne, execute l'outil et l'audite dans UNE transaction : si l'outil
 echoue, rien n'est consomme (la carte reste en attente) ; deux clics simultanes n'executent
@@ -180,14 +181,16 @@ class ToolRuntime:
             expires_at=expires_at,
         )
 
-    async def risk_of_confirmation(self, user_id: uuid.UUID, confirmation_id: uuid.UUID) -> str:
+    async def needs_identity_proof(self, user_id: uuid.UUID, confirmation_id: uuid.UUID) -> bool:
+        """Vrai si confirmer cette action demande une preuve d'identite recente."""
         async with self._db.transaction(user_id) as session:
             name = await session.scalar(
                 select(ToolConfirmation.tool).where(ToolConfirmation.id == confirmation_id)
             )
         if name is None or name not in self._tools:
             raise ToolError("confirmation inconnue")
-        return self._tools[name][1].risk
+        tool = self._tools[name][1]
+        return tool.risk == "sensitive" and not tool.proof_exempt
 
     async def confirm(
         self, user_id: uuid.UUID, confirmation_id: uuid.UUID, ip: str | None = None

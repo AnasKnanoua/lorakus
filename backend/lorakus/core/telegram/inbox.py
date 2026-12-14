@@ -30,11 +30,9 @@ from typing import Final, Protocol
 
 import structlog
 from prometheus_client import Counter, Gauge
-from sqlalchemy import select
 
 from lorakus.core.account.service import user_timezone
-from lorakus.core.capture import Capture, CaptureRefusedError, CaptureRequest
-from lorakus.core.modules.models import UserModule
+from lorakus.core.capture import capture_text
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.outbound import OutboundError
 from lorakus.core.presence.rules import Declared
@@ -86,7 +84,6 @@ NOT_LINKED: Final = (
 )
 TEXT_ONLY: Final = "Je ne garde que le texte pour l'instant : envoie ton idée en un message."
 UNKNOWN_COMMAND: Final = "Commande inconnue. Envoie /aide."
-NO_BOX: Final = "La boîte à idées est désactivée (module Projets) : rien n'a été noté."
 FAILED: Final = "Je n'ai pas pu noter ton idée. Réessaie dans un instant."
 
 UPDATES = Counter(
@@ -129,21 +126,9 @@ class Attempts:
 async def _capture(
     database: Database, registry: ModuleRegistry, user: uuid.UUID, text: str, now: datetime
 ) -> str:
-    manifest = registry.capturing()
     async with database.transaction(user) as session:
-        await touch(session, now)
-        capture: Capture | None = manifest.capture if manifest is not None else None
-        if manifest is None or capture is None:
-            return NO_BOX
-        enabled = await session.scalar(
-            select(UserModule.enabled).where(UserModule.module_id == manifest.id)
-        )
-        if not enabled:
-            return NO_BOX
-        try:  # un refus arrive avant toute ecriture : la releve (touch) reste enregistree
-            return await capture(CaptureRequest(session, user, text, "telegram"))
-        except CaptureRefusedError as refused:
-            return str(refused)
+        await touch(session, now)  # un refus arrive avant toute ecriture : la releve reste
+        return (await capture_text(session, registry, user, text, "telegram")).message
 
 
 async def handle(

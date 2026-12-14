@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from lorakus.api.auth import current_user, recent_user
+from lorakus.api.auth import current_user
 from lorakus.api.memory import get_memory
 from lorakus.core.identity.service import CurrentUser
 from lorakus.core.memory.service import (
@@ -28,7 +28,6 @@ from lorakus.core.memory.service import (
 router = APIRouter(prefix="/v1/memory", tags=["memoire"])
 
 User = Annotated[CurrentUser, Depends(current_user)]
-RecentUser = Annotated[CurrentUser, Depends(recent_user)]
 Memory = Annotated[MemoryService, Depends(get_memory)]
 
 NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, "Fait introuvable.")
@@ -190,8 +189,8 @@ async def delete_fact(fact_id: uuid.UUID, user: User, memory: Memory) -> Respons
 
 
 @router.post("/forget-all")
-async def forget_all(user: RecentUser, memory: Memory) -> ForgetOut:
-    """Efface toute la memoire (re-authentification de moins de 10 minutes exigee)."""
+async def forget_all(user: User, memory: Memory) -> ForgetOut:
+    """Efface toute la memoire, apres la confirmation de la page (sans mot de passe, PR 62)."""
     return ForgetOut(deleted=await memory.forget_all(user.id))
 
 

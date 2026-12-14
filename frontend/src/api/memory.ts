@@ -90,20 +90,8 @@ export async function setProposalsEnabled(enabled: boolean): Promise<void> {
   check(response, error);
 }
 
-/** Tout oublier. "reauth" : preuve d'identite trop ancienne, a redonner avant de reessayer. */
-export async function forgetAll(): Promise<"ok" | "reauth"> {
+/** Tout oublier, après le « Tout oublier ? » de la page (sans mot de passe depuis la PR 62). */
+export async function forgetAll(): Promise<void> {
   const { response, error } = await api.POST("/api/v1/memory/forget-all");
-  if (response.status === 403) {
-    return "reauth";
-  }
   check(response, error);
-  return "ok";
-}
-
-/** Re-authentification (mot de passe, et code si la double authentification est active). */
-export async function reauthenticate(password: string, secondFactor: string): Promise<boolean> {
-  const { response } = await api.POST("/api/v1/auth/reauth", {
-    body: { password, second_factor: secondFactor.trim() || null },
-  });
-  return response.ok;
 }

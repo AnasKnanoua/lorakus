@@ -17,6 +17,7 @@ from lorakus.api.origin import OriginCheckMiddleware
 from lorakus.api.routes import (
     account,
     auth,
+    capture,
     data,
     health,
     memory,
@@ -142,6 +143,7 @@ def create_app(registry: ModuleRegistry | None = None) -> FastAPI:
     app.include_router(notifications.router, prefix="/api")
     app.include_router(preparations.router, prefix="/api")
     app.include_router(telegram.router, prefix="/api")
+    app.include_router(capture.router, prefix="/api")
     app.include_router(modules.router, prefix="/api")
     app.include_router(tools.router, prefix="/api")
     app.include_router(memory.router, prefix="/api")

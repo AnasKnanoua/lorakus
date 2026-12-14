@@ -52,7 +52,7 @@ export function ProjectsScreen() {
     <>
       <TopBar />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-16 sm:px-6">
+        <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-24 sm:px-6">
           <header className="pt-2 pb-6">
             <h1 className="text-2xl font-semibold">Projets</h1>
             <p className="mt-1 text-sm text-ink-faint">

@@ -299,14 +299,15 @@ def test_manual_fact_edit_delete_and_validation(owner: TestClient) -> None:
     assert all("METU" not in str(details) for _, details in audit)
 
 
-def test_forget_all_requires_a_recent_proof_of_identity(owner: TestClient) -> None:
+def test_forget_all_needs_no_proof_of_identity(owner: TestClient) -> None:
+    """PR 62 : la page demande « Tout oublier ? », sans mot de passe (session ancienne)."""
     owner.post(f"{MEMORY}/facts", json={"content": "Joue aux échecs", "category": "habit"})
     sql("UPDATE lorakus.core_sessions SET reauthenticated_at = now() - interval '11 minutes'")
-    assert owner.post(f"{MEMORY}/forget-all").status_code == 403
-
-    assert owner.post("/api/v1/auth/reauth", json={"password": OWNER_PASSWORD}).status_code == 204
     assert owner.post(f"{MEMORY}/forget-all").json() == {"deleted": 1}
     assert facts(owner) == []
+    actions = [a for (a,) in sql("SELECT action FROM lorakus.core_audit_events")]
+    assert "memory.forget_all" in actions
+    assert "auth.reauth" not in actions
 
 
 def test_sensitive_fact_never_reaches_the_model(owner: TestClient) -> None:

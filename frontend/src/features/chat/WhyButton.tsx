@@ -5,7 +5,7 @@
  */
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { CircleHelp, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { getReplyTrace, type ReplyTrace } from "@/api/assistant";
@@ -168,8 +168,10 @@ export function WhyButton({ conversationId, messageId }: { conversationId: strin
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        {/* Un mot plutot qu'un « ? » isole : l'icone seule ne disait pas ce qu'elle ouvrait. */}
-        <Button variant="quiet" size="sm" aria-label="Pourquoi cette réponse ?" className="h-7 px-2 text-xs text-ink-faint">
+        {/* Un mot plutot qu'un « ? » isole : l'icone seule ne disait pas ce qu'elle ouvrait.
+            PR 62 : icone et texte du corps (retour d'usage : trop discret en gris pale). */}
+        <Button variant="quiet" size="sm" aria-label="Pourquoi cette réponse ?" className="h-7 gap-1.5 px-2 text-sm">
+          <CircleHelp aria-hidden="true" />
           Pourquoi ?
         </Button>
       </Dialog.Trigger>

@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { AssistantDisabledError } from "@/api/assistant";
 import { Orb } from "@/components/Orb";
 import { TimezoneBanner } from "@/features/account/TimezoneBanner";
+import { CaptureButton } from "@/features/capture/CaptureButton";
 import { EssentialModulesBanner } from "@/features/modules/EssentialModulesBanner";
 import { cn } from "@/lib/cn";
 import { conversationsQuery } from "@/lib/queries";
@@ -113,6 +114,8 @@ export function ChatLayout() {
             <>
               {/* Au-dessus de tout, ecran d'activation de l'assistant compris (PR 59). */}
               <EssentialModulesBanner />
+              {/* Noter une idée depuis n'importe quelle page, assistant désactivé compris (PR 62). */}
+              <CaptureButton />
               {disabled ? (
                 <EnableAssistant />
               ) : (
