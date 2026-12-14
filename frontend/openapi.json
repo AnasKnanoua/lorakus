@@ -727,6 +727,35 @@
         "title": "BreakOut",
         "type": "object"
       },
+      "CaptureIn": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "CaptureIn",
+        "type": "object"
+      },
+      "CaptureOut": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "CaptureOut",
+        "type": "object"
+      },
       "Confidence": {
         "properties": {
           "level": {
@@ -3943,7 +3972,7 @@
     },
     "/api/v1/assistant/conversations": {
       "delete": {
-        "description": "Supprime toutes les conversations (preuve d'identite de moins de 10 minutes).\n\nLes souvenirs ne sont pas touches : « Tout oublier » est sur la page Memoire.",
+        "description": "Supprime toutes les conversations, apres la confirmation de la page (sans mot de passe).\n\nLes souvenirs ne sont pas touches : « Tout oublier » est sur la page Memoire.",
         "operationId": "delete_all_conversations_api_v1_assistant_conversations_delete",
         "responses": {
           "200": {
@@ -4733,6 +4762,43 @@
         ]
       }
     },
+    "/api/v1/capture": {
+      "post": {
+        "operationId": "capture_api_v1_capture_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Aucun module de capture active."
+          },
+          "422": {
+            "description": "Refusee par le module (raison lisible dans `detail`)."
+          }
+        },
+        "summary": "Capture",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
     "/api/v1/data/export": {
       "get": {
         "description": "Telecharge l'export complet (jamais d'empreinte, de secret ni de vecteur).",
@@ -5013,7 +5079,7 @@
     },
     "/api/v1/memory/forget-all": {
       "post": {
-        "description": "Efface toute la memoire (re-authentification de moins de 10 minutes exigee).",
+        "description": "Efface toute la memoire, apres la confirmation de la page (sans mot de passe, PR 62).",
         "operationId": "forget_all_api_v1_memory_forget_all_post",
         "responses": {
           "200": {
@@ -6210,7 +6276,7 @@
     },
     "/api/v1/tools/confirmations/{confirmation_id}": {
       "post": {
-        "description": "Execute une action en attente. Une action sensible exige une re-authentification recente.",
+        "description": "Execute une action en attente. Une action sensible exige une re-authentification recente,\nsauf une suppression que le clic sur la carte suffit a confirmer (PR 62, `proof_exempt`).",
         "operationId": "confirm_tool_api_v1_tools_confirmations__confirmation_id__post",
         "parameters": [
           {

@@ -34,6 +34,7 @@ from test_signals import (
 
 from lorakus.api.routes import notifications as notifications_route
 from lorakus.api.routes import telegram as telegram_route
+from lorakus.core import capture
 from lorakus.core.identity.passwords import HASHER
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.signals.dispatch import TelegramChannel, dispatch_due
@@ -265,7 +266,7 @@ def test_unlinking_from_the_app(projects: TestClient, available: None) -> None:
 def test_without_the_idea_box_nothing_is_noted(owner: TestClient, available: None) -> None:
     bot, state = FakeBot(), PollState()
     link(owner, bot, state, NOW)  # projects jamais active
-    assert say(bot, state, "Une idée", NOW) == inbox.NO_BOX
+    assert say(bot, state, "Une idée", NOW) == capture.NO_BOX
     assert ideas() == []
 
 

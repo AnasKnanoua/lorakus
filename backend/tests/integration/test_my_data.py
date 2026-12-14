@@ -248,15 +248,11 @@ def test_deleting_every_conversation_keeps_memories_and_retires_cards(
     assert details == {"count": 2}
 
 
-def test_deleting_every_conversation_needs_a_recent_proof_and_spares_others(
+def test_deleting_every_conversation_needs_no_proof_and_spares_others(
     owner: TestClient,
 ) -> None:
+    """PR 62 : la page confirme (« Supprimer toutes les conversations ? »), sans mot de passe."""
     owner.post(CONVERSATIONS)
-    _stale_proof()
-    refused = owner.delete(CONVERSATIONS)
-    assert refused.status_code == 403
-    assert refused.json()["detail"]["code"] == "reauth_required"
-    assert len(owner.get(CONVERSATIONS).json()) == 1
 
     _sql(
         "INSERT INTO lorakus.core_users (id, email, password_hash, role) "
@@ -269,3 +265,7 @@ def test_deleting_every_conversation_needs_a_recent_proof_and_spares_others(
     assert other.put("/api/v1/modules/assistant", json={"enabled": True}).status_code == 200
     assert other.delete(CONVERSATIONS).json() == {"deleted": 0}
     assert len(owner.get(CONVERSATIONS).json()) == 1  # celles du proprietaire restent
+
+    _stale_proof()  # derniere preuve d'identite ancienne : la suppression passe quand meme
+    assert owner.delete(CONVERSATIONS).json() == {"deleted": 1}
+    assert owner.get(CONVERSATIONS).json() == []

@@ -266,7 +266,7 @@ describe("mémoire", () => {
     });
   });
 
-  it("demande le mot de passe avant de tout oublier quand la preuve d'identité est ancienne", async () => {
+  it("tout oublie après un simple « Tout oublier ? », sans mot de passe (PR 62)", async () => {
     const state = installFakeApi({
       loggedIn: true,
       reauthStale: true,
@@ -277,14 +277,30 @@ describe("mémoire", () => {
 
     await user.click(await screen.findByRole("button", { name: "Réglages de la mémoire" }));
     await user.click(screen.getByRole("button", { name: "Tout oublier" }));
-    const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Tout oublier" }));
-    await user.type(await within(dialog).findByLabelText("Mot de passe"), state.password);
+    const dialog = await screen.findByRole("alertdialog", { name: "Tout oublier ?" });
+    expect(state.facts).toHaveLength(1); // rien avant la confirmation
+    expect(within(dialog).queryByLabelText("Mot de passe")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Tout oublier" }));
 
     await waitFor(() => {
       expect(state.facts).toEqual([]);
     });
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+  });
+
+  it("annuler « Tout oublier ? » ne touche à rien", async () => {
+    const state = installFakeApi({ loggedIn: true, facts: [known("f1", "Joue aux échecs")] });
+    renderApp("/memoire");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Réglages de la mémoire" }));
+    await user.click(screen.getByRole("button", { name: "Tout oublier" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Annuler" }));
+
+    expect(state.facts).toHaveLength(1);
+    expect(screen.getByText("Joue aux échecs")).toBeInTheDocument();
   });
 
   it("n'a pas de défaut d'accessibilité détectable", async () => {

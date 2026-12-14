@@ -103,21 +103,19 @@ describe("mes données", () => {
     expect(state.requests.some((r) => r.path.startsWith("/api/v1/memory/") && r.method !== "GET")).toBe(false);
   });
 
-  it("demande une preuve d'identité avant de supprimer si la dernière est trop ancienne", async () => {
+  it("supprime toutes les conversations après « Supprimer », sans mot de passe (PR 62)", async () => {
     const state = installFakeApi({ loggedIn: true, reauthStale: true, conversations: conversations(1) });
     renderApp("/donnees");
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "Tout supprimer" }));
     const dialog = await screen.findByRole("alertdialog");
+    expect(state.conversations.size).toBe(1); // rien avant la confirmation
     await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
-    const proof = await screen.findByRole("form", { name: "Confirme ton identité" });
-    expect(state.conversations.size).toBe(1);
-    await user.type(within(proof).getByLabelText("Mot de passe"), state.password);
-    await user.click(within(proof).getByRole("button", { name: "Confirmer" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("1 conversation supprimée.");
     expect(state.conversations.size).toBe(0);
+    expect(screen.queryByRole("form", { name: "Confirme ton identité" })).toBeNull();
   });
 
   it("s'ouvre depuis l'icône du pied de la barre latérale", async () => {

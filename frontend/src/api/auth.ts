@@ -46,3 +46,14 @@ export async function login(
 export async function logout(): Promise<void> {
   await api.POST("/api/v1/auth/logout");
 }
+
+/**
+ * Preuve d'identité (mot de passe, et code si la double authentification est active). Exigée
+ * seulement pour l'export des données et les changements du compte (PR 62).
+ */
+export async function reauthenticate(password: string, secondFactor: string): Promise<boolean> {
+  const { response } = await api.POST("/api/v1/auth/reauth", {
+    body: { password, second_factor: secondFactor.trim() || null },
+  });
+  return response.ok;
+}

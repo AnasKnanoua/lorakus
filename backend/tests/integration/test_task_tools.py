@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import pytest
 import test_chat_tools
-from conftest import OWNER_PASSWORD, migrator_sql
+from conftest import migrator_sql
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_chat_tools import of, requests, send, use_model
@@ -289,7 +289,8 @@ def test_complete_card_then_task_is_done(owner: TestClient, conversation: str) -
     assert {t["title"] for t in tasks(owner, "done")} == {"Projet", "Étape"}
 
 
-def test_delete_needs_a_recent_proof_of_identity(owner: TestClient, conversation: str) -> None:
+def test_delete_is_confirmed_by_the_card_alone(owner: TestClient, conversation: str) -> None:
+    """PR 62 : supprimer une tache se confirme par la carte, sans preuve d'identite."""
     fix_clock(owner)
 
     async def _make(session: Any, user: uuid.UUID) -> str:
@@ -305,9 +306,7 @@ def test_delete_needs_a_recent_proof_of_identity(owner: TestClient, conversation
             "UPDATE lorakus.core_sessions SET reauthenticated_at = now() - interval '1 hour'"
         )
     )
-    assert confirm(owner, card) == 403
-    assert [t["title"] for t in tasks(owner)] == ["À supprimer"]
-    assert owner.post("/api/v1/auth/reauth", json={"password": OWNER_PASSWORD}).status_code == 204
+    assert [t["title"] for t in tasks(owner)] == ["À supprimer"]  # rien sans le clic
     assert confirm(owner, card) == 200
     assert tasks(owner) == []
 

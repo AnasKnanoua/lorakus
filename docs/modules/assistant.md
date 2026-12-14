@@ -16,7 +16,7 @@ Le Majordome de l'ADR 0025 : une conversation avec l'assistant, réponse affich�
 | `assistant.search_memory` | `read` | Cherche dans les souvenirs confirmés (8 au plus) ; donne leurs identifiants |
 | `assistant.remember` | `write` | Carte « Retenir : « … » » ; le clic crée un souvenir confirmé (provenance `conversation:<id>`) |
 | `assistant.update_memory` | `write` | Carte « Avant / Après » ; le clic corrige le souvenir |
-| `assistant.forget_memory` | `sensitive` | Carte « Oublier : « … » » ; le clic, avec une preuve d'identité récente, efface le souvenir |
+| `assistant.forget_memory` | `sensitive` | Carte « Action définitive à confirmer » / « Oublier : « … » » ; le clic sur « Confirmer » (rouge) efface le souvenir, sans mot de passe (`proof_exempt`, PR 62) |
 | `assistant.list_agenda` | `read` | Créneaux de 1 à 14 jours (60 au plus), heures locales dans le fuseau du compte ; titres et lieux venus de calendriers externes passés par `inert()` (PR 45) |
 | `assistant.plan_today` | `read` | La journée en cours (PR 49) : cadre ou son absence, agenda, plan calculé par le planificateur, tâches à estimer, ce qui ne tient pas ; titres passés par `inert()` |
 | `assistant.set_day` | `write` | Carte « Ta journée du mercredi 18 novembre 2026 / Travail : de 15 h à 3 h (le lendemain) (12 h) / Repas : de 22 h à 22 h 45 » ; aujourd'hui ou demain ; bornes du Core (ADR 0018) |
@@ -66,7 +66,7 @@ event: done
 data: {"message_id": "…", "status": "ok", "budget_warning": false}
 ```
 
-Une carte se confirme par `POST /api/v1/tools/confirmations/{id}` (403 `reauth_required` pour une action sensible sans preuve d'identité récente, puis `POST /api/v1/auth/reauth`) et se refuse par `POST /api/v1/tools/confirmations/{id}/cancel`. `GET /conversations/{id}` renvoie, pour chaque réponse, ses `actions` avec l'état actuel des cartes (`pending`, `confirmed`, `cancelled`, `expired`).
+Une carte se confirme par `POST /api/v1/tools/confirmations/{id}` (403 `reauth_required` pour une action sensible sans preuve d'identité récente, puis `POST /api/v1/auth/reauth` ; jamais pour `forget_memory` ni `delete_task`, exemptés depuis la PR 62) et se refuse par `POST /api/v1/tools/confirmations/{id}/cancel`. `GET /conversations/{id}` renvoie, pour chaque réponse, ses `actions` avec l'état actuel des cartes (`pending`, `confirmed`, `cancelled`, `expired`).
 
 `status` vaut `ok`, `interrupted` ou `fallback`. `budget_warning` passe à `true` quand le plafond mensuel est consommé à 80 %.
 

@@ -205,9 +205,13 @@ def _source(source_ref: str | None) -> dict[str, str | None]:
 
 
 def _idea_source(source_ref: str | None, channel: str | None) -> dict[str, str | None]:
-    """Provenance d'une idee : la conversation, un canal externe (Telegram), ou la page."""
-    if channel is not None:
-        return {"source_kind": channel, "source_ref": None}
+    """Provenance d'une idee : la conversation, Telegram, ou l'utilisateur dans l'application.
+
+    Le bouton de capture (`app`, PR 62) est l'utilisateur qui ecrit dans l'application, comme
+    la page Projets : meme provenance `user` ; seul le journal d'audit garde le canal.
+    """
+    if channel == "telegram":
+        return {"source_kind": "telegram", "source_ref": None}
     return _source(source_ref)
 
 
@@ -240,7 +244,7 @@ async def add_idea(
     text: str,
     *,
     source_ref: str | None = None,
-    channel: Literal["telegram"] | None = None,
+    channel: Literal["telegram", "app"] | None = None,
     ip: str | None = None,
 ) -> IdeaView:
     clean = clean_idea(text)

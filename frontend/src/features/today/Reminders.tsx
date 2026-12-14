@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { CircleHelp, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { answerReminder, explainReminder, type CardAction, type Reminder, type ReminderWhy } from "@/api/notifications";
@@ -126,6 +126,7 @@ function WhyDialog({ reminder, timeZone }: { reminder: Reminder; timeZone: strin
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
         <Button variant="quiet" size="sm" aria-label={`Pourquoi ce rappel : ${reminder.title} ?`}>
+          <CircleHelp aria-hidden="true" />
           Pourquoi ?
         </Button>
       </Dialog.Trigger>

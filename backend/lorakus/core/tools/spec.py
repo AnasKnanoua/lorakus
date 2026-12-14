@@ -6,7 +6,9 @@
   l'utilisateur (tache, souvenir, agenda...) : ce serait write.
 - write : modifie les donnees de l'utilisateur ; exige sa confirmation.
 - sensitive : argent, sante, suppression, envoi a un tiers... ; confirmation ET preuve
-  d'identite recente (re-authentification de moins de 10 minutes).
+  d'identite recente (re-authentification de moins de 10 minutes), sauf pour un outil
+  declare `proof_exempt` : une suppression qui se confirme par la carte seule (PR 62, ADR 0040).
+  Par defaut, un nouvel outil sensitive exige la preuve : l'exemption est une decision ecrite.
 Les arguments sont valides par un schema avant toute execution.
 
 Un outil write ou sensitive fournit `summary` : le texte de la carte de confirmation, ecrit
@@ -73,6 +75,8 @@ class ToolSpec:
 
     activity : courte phrase affichee quand un outil read a servi (ex. « A consulté ta
     mémoire ») ; par defaut, la description.
+    proof_exempt : outil sensitive confirme par le seul clic sur sa carte, sans preuve
+    d'identite recente (PR 62 : les suppressions de souvenirs et de taches).
     """
 
     name: str
@@ -82,6 +86,7 @@ class ToolSpec:
     handler: ToolHandler
     summary: ToolSummary | None = None
     activity: str | None = None
+    proof_exempt: bool = False
 
     def __post_init__(self) -> None:
         if not TOOL_NAME.fullmatch(self.name):
@@ -92,6 +97,8 @@ class ToolSpec:
             raise ValueError(
                 f"outil {self.name} : une action {self.risk} decrit sa carte (summary)"
             )
+        if self.proof_exempt and self.risk != "sensitive":
+            raise ValueError(f"outil {self.name} : seule une action sensitive peut etre exemptee")
 
 
 class ToolError(Exception):
