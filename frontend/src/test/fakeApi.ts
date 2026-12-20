@@ -96,6 +96,12 @@ export interface FakeState {
   ideas: FakeIdea[];
   /** Textes recus par POST /api/v1/capture, dans l'ordre (PR 62). */
   captures: string[];
+  /** Dictee (PR 63) : disponible ou non, et ce que rend chaque transcription, dans l'ordre
+   * (un texte : 200 ; { status, detail } : refus). Enregistrements recus : type et taille. */
+  speechAvailable: boolean;
+  speechMaxSeconds: number;
+  transcripts: (string | { status: number; detail: string })[];
+  dictations: { type: string; size: number }[];
   projects: FakeProject[];
   /** Rappels « À noter » (P5) : ce que rend GET /notifications/cards ; une réponse les retire
    * (close) ou les cache (later). Explications par identifiant ; absente : 404. */
@@ -274,6 +280,10 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     projectsEnabled: true,
     ideas: [],
     captures: [],
+    speechAvailable: true,
+    speechMaxSeconds: 120,
+    transcripts: [],
+    dictations: [],
     projects: [],
     reminders: [],
     focusEnabled: true,
@@ -293,6 +303,14 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
   const handler = async (input: RequestInfo | URL): Promise<Response> => {
     const request = input instanceof Request ? input : new Request(input);
     const url = new URL(request.url, "http://localhost");
+    // Dictee (PR 63) : le corps est de l'audio brut, jamais du JSON.
+    if (url.pathname === "/api/v1/speech/transcriptions" && request.method === "POST") {
+      const audio = await request.blob();
+      state.dictations.push({ type: request.headers.get("content-type") ?? "", size: audio.size });
+      state.requests.push({ method: "POST", path: url.pathname, body: undefined });
+      const next = state.transcripts.shift() ?? "Texte dicté";
+      return typeof next === "string" ? json(200, { text: next }) : json(next.status, { detail: next.detail });
+    }
     const text = request.method === "GET" || request.method === "DELETE" ? "" : await request.text();
     const body: unknown = text ? JSON.parse(text) : undefined;
     state.requests.push({ method: request.method, path: url.pathname, body });
@@ -609,6 +627,9 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     }
     if (path.startsWith("/api/v1/projects/")) {
       return projects(request.method, path, url.searchParams, body);
+    }
+    if (path === "/api/v1/speech" && request.method === "GET") {
+      return json(200, { available: state.speechAvailable, max_seconds: state.speechMaxSeconds });
     }
     // Capture rapide (PR 62) : le Core range l'idee dans la boite du module projects.
     if (path === "/api/v1/capture" && request.method === "POST") {

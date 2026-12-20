@@ -7,8 +7,15 @@ from typing import Any, cast
 import pytest
 from structlog.testing import capture_logs
 
-from lorakus.core.outbound import OutboundError, OutboundHttp, PostResult
-from lorakus.core.telegram.bot import TOKEN, TelegramBot, TelegramError, Update, read_updates
+from lorakus.core.outbound import FetchLimits, FetchResult, OutboundError, OutboundHttp, PostResult
+from lorakus.core.telegram.bot import (
+    TOKEN,
+    TelegramBot,
+    TelegramError,
+    Update,
+    Voice,
+    read_updates,
+)
 from lorakus.core.telegram.inbox import CODE, MAX_CODE_ATTEMPTS, Attempts, PollState, poll_round
 from lorakus.core.telegram.service import ALPHABET, code_hash, display
 
@@ -174,6 +181,9 @@ class RecordingBot:
         self.offsets: list[int | None] = []
         self.waits: list[int] = []
 
+    async def download(self, file_id: str, max_bytes: int) -> bytes:
+        raise AssertionError("aucun message vocal ici")
+
     async def updates(self, offset: int | None, wait_s: int) -> list[Update]:
         self.offsets.append(offset)
         self.waits.append(wait_s)
@@ -227,3 +237,87 @@ async def test_the_poll_job_says_whether_a_bot_is_configured(
     monkeypatch.setattr(jobs, "bot", lambda: RecordingBot([]))
     await jobs.poll(ctx, {})
     assert configured() == 1
+
+
+# ------------------------------------------------------------------ messages vocaux (PR 63)
+def test_a_voice_message_is_read_with_its_file_and_duration() -> None:
+    voice = {"file_id": "AwAC-1", "duration": 7, "mime_type": "audio/ogg", "file_size": 21000}
+    [update] = read_updates(body(private(20, None, voice=voice)))
+    assert update.text is None
+    assert update.voice == Voice("AwAC-1", 7, "audio/ogg", 21000)
+    # Type absent : de l'Ogg, comme toujours chez Telegram. Taille inconnue : None.
+    [update] = read_updates(body(private(21, None, voice={"file_id": "b", "duration": 2})))
+    assert update.voice == Voice("b", 2, "audio/ogg", None)
+
+
+def test_a_malformed_voice_makes_the_message_unreadable_but_acknowledged() -> None:
+    for voice in (
+        {"duration": 3},
+        {"file_id": "", "duration": 3},
+        {"file_id": "a", "duration": -1},
+    ):
+        [update] = read_updates(body(private(30, None, voice=voice)))
+        assert update == Update(30)
+
+
+class FileHttp(FakeHttp):
+    """getFile (POST) puis le fichier (GET), avec les reponses choisies."""
+
+    def __init__(
+        self,
+        path: str = "voice/file_12.oga",
+        status: int = 200,
+        content: bytes = b"OggS-audio",
+        fail: OutboundError | None = None,
+    ) -> None:
+        super().__init__(answer=json.dumps({"ok": True, "result": {"file_path": path}}).encode())
+        self.file_status, self.content, self.get_fail = status, content, fail
+        self.gets: list[tuple[str, FetchLimits]] = []
+
+    async def get(self, url: str, *, limits: FetchLimits, **kwargs: Any) -> FetchResult:
+        self.gets.append((url, limits))
+        if self.get_fail is not None:
+            raise self.get_fail
+        return FetchResult(self.content, self.file_status, "audio/ogg", "api.telegram.org", 0)
+
+
+@pytest.mark.anyio
+async def test_a_voice_file_is_fetched_by_its_identifier_within_a_size_bound() -> None:
+    http = FileHttp()
+    assert await bot(http).download("AwAC-1", 1000) == b"OggS-audio"
+    [(url, payload)] = http.calls
+    assert url.endswith("/getFile") and payload == {"file_id": "AwAC-1"}
+    [(file_url, limits)] = http.gets
+    assert file_url == f"https://api.telegram.org/file/bot{CANARY}/voice/file_12.oga"
+    assert limits.max_bytes == 1000 and limits.max_redirects == 0
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "path", ["../bot/getMe", "voice/../../x", "/etc/passwd", "https://evil.example/x", "", "a b"]
+)
+async def test_a_strange_file_path_is_never_fetched(path: str) -> None:
+    http = FileHttp(path=path)
+    with pytest.raises(TelegramError) as error:
+        await bot(http).download("a", 1000)
+    assert error.value.reason == "unreadable" and http.gets == []
+
+
+@pytest.mark.anyio
+async def test_an_unreadable_get_file_answer_is_an_error() -> None:
+    http = FileHttp()
+    http.answer = b'{"ok": true, "result": {}}'
+    with pytest.raises(TelegramError):
+        await bot(http).download("a", 1000)
+
+
+@pytest.mark.anyio
+async def test_file_failures_never_carry_the_token() -> None:
+    with pytest.raises(TelegramError) as refused:
+        await bot(FileHttp(status=404)).download("a", 1000)
+    assert refused.value.reason == "rejected" and "CANARY" not in str(refused.value)
+    leak = OutboundError("too_large", f"https://api.telegram.org/file/bot{CANARY}/x")
+    with pytest.raises(OutboundError) as error:
+        await bot(FileHttp(fail=leak)).download("a", 1000)
+    assert error.value.reason == "too_large"
+    assert "CANARY" not in str(error.value) and error.value.__cause__ is None

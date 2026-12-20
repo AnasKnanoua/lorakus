@@ -8,8 +8,9 @@ from importlib.metadata import version
 from fastapi import FastAPI
 
 from lorakus.ai.catalog import Catalog
-from lorakus.ai.providers import build_embedder, build_providers
+from lorakus.ai.providers import build_embedder, build_providers, build_speech
 from lorakus.ai.router import ModelRouter
+from lorakus.ai.speech import Transcriber
 from lorakus.ai.usage import UsageStore
 from lorakus.api.auth import RequestLimits
 from lorakus.api.modules import mount_module_routes
@@ -25,6 +26,7 @@ from lorakus.api.routes import (
     notifications,
     planning,
     preparations,
+    speech,
     telegram,
     tools,
 )
@@ -38,7 +40,7 @@ from lorakus.core.identity.service import IdentityService
 from lorakus.core.memory.service import MemoryService
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.modules.service import ModuleService
-from lorakus.core.ratelimit.service import AICallQuota, Limit, RateLimiter
+from lorakus.core.ratelimit.service import AICallQuota, Limit, RateLimiter, SpeechCallQuota
 from lorakus.core.tools.runtime import ToolRuntime
 from lorakus.core.tools.spec import ToolPorts
 from lorakus.db.database import Database
@@ -86,6 +88,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             per_day=settings.ai_calls_per_day,
         ),
         max_concurrent_per_user=settings.ai_concurrent_calls,
+    )
+    # Dictee (PR 63, ADR 0045) : meme coupure que le modele, rythme compte a part.
+    app.state.transcriber = Transcriber(
+        build_speech(settings),
+        SpeechCallQuota(
+            app.state.rate_limiter,
+            per_minute=settings.speech_calls_per_minute,
+            per_day=settings.speech_calls_per_day,
+        ),
+        kill_switch=settings.ai_kill_switch,
     )
     # Modele d'embeddings local, charge une fois (quelques secondes, hors boucle d'evenements).
     # Absent en staging ou en production : EmbeddingError, l'API ne demarre pas.
@@ -144,6 +156,7 @@ def create_app(registry: ModuleRegistry | None = None) -> FastAPI:
     app.include_router(preparations.router, prefix="/api")
     app.include_router(telegram.router, prefix="/api")
     app.include_router(capture.router, prefix="/api")
+    app.include_router(speech.router, prefix="/api")
     app.include_router(modules.router, prefix="/api")
     app.include_router(tools.router, prefix="/api")
     app.include_router(memory.router, prefix="/api")

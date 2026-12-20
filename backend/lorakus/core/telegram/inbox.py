@@ -18,6 +18,12 @@ Core (signals.replies) puis formulee ; tout le reste reste une idee, rangee tell
 modele ne decide de rien : il choisit une intention dans une liste fermee, et l'effet se
 limite au rappel (vu, repousse) ou a l'eveil. Sans modele (coupe, budget, erreur) : une idee,
 comme avant.
+
+Messages vocaux (PR 63, ADR 0045) : un message vocal d'une discussion liee est telecharge puis
+transcrit (meme moteur que la dictee de l'application), et le texte suit exactement le chemin
+d'un message ecrit (compris par le modele, ou range comme idee). La reponse commence par ce qui
+a ete entendu, pour qu'une erreur de transcription se voie. Ni l'audio ni le texte ne sont
+gardes en dehors de ce chemin. Sans transcription (cle absente, IA coupee) : une explication.
 """
 
 import re
@@ -31,6 +37,7 @@ from typing import Final, Protocol
 import structlog
 from prometheus_client import Counter, Gauge
 
+from lorakus.ai.speech import MAX_AUDIO_BYTES, MAX_SECONDS, SpeechRefusedError, Transcriber
 from lorakus.core.account.service import user_timezone
 from lorakus.core.capture import capture_text
 from lorakus.core.modules.registry import ModuleRegistry
@@ -47,7 +54,7 @@ from lorakus.core.signals.replies import (
 )
 from lorakus.core.signals.urgency import Level
 from lorakus.core.signals.verdict import Intent
-from lorakus.core.telegram.bot import TelegramError, Update
+from lorakus.core.telegram.bot import TelegramError, Update, Voice
 from lorakus.core.telegram.service import link_chat, touch, user_for_chat
 from lorakus.core.telegram.understand import Understanding
 from lorakus.db.database import Database
@@ -63,7 +70,8 @@ MAX_CODE_ATTEMPTS: Final = 5
 ATTEMPT_WINDOW_S: Final = 3600
 
 HELP: Final = (
-    "Envoie-moi une idée, en un message : je la range dans ta boîte à idées de Lorakus. "
+    "Envoie-moi une idée, en un message écrit ou vocal : je la range dans ta boîte à idées "
+    "de Lorakus. "
     "Les rappels peuvent aussi arriver ici, sans aucun détail, si tu l'as choisi dans "
     "Lorakus (page Notifications). /dodo : tu vas dormir, Lorakus ne te dérange plus sauf "
     "urgence critique. /debout : tu es réveillé."
@@ -82,7 +90,16 @@ NOT_LINKED: Final = (
     "Ce compte Telegram n'est lié à aucun compte Lorakus. Pour le lier : page Notifications, "
     "« Lier Telegram », puis envoie-moi le code."
 )
-TEXT_ONLY: Final = "Je ne garde que le texte pour l'instant : envoie ton idée en un message."
+TEXT_ONLY: Final = (
+    "Je ne garde que le texte et les messages vocaux : envoie ton idée en un message."
+)
+VOICE_OFF: Final = (
+    "Je ne sais pas encore écouter les messages vocaux sur ce compte : envoie ton idée par écrit."
+)
+VOICE_TOO_LONG: Final = (
+    "Ce message vocal dure plus de deux minutes : envoie-le en plusieurs fois, ou par écrit."
+)
+VOICE_FAILED: Final = "Je n'ai pas pu récupérer ton message vocal. Réessaie dans un instant."
 UNKNOWN_COMMAND: Final = "Commande inconnue. Envoie /aide."
 FAILED: Final = "Je n'ai pas pu noter ton idée. Réessaie dans un instant."
 
@@ -101,7 +118,11 @@ class Sender(Protocol):
     async def send(self, chat_id: int, message: str) -> None: ...
 
 
-class Poller(Sender, Protocol):
+class Downloader(Protocol):
+    async def download(self, file_id: str, max_bytes: int) -> bytes: ...
+
+
+class Poller(Sender, Downloader, Protocol):
     async def updates(self, offset: int | None, wait_s: int) -> list[Update]: ...
 
 
@@ -138,6 +159,9 @@ async def handle(
     update: Update,
     now: datetime,
     understanding: Understanding | None = None,
+    *,
+    downloader: Downloader | None = None,
+    transcriber: Transcriber | None = None,
 ) -> tuple[str, str | None]:
     """(issue, reponse a envoyer ou None)."""
     if update.chat_id is None or not update.private or update.from_bot:
@@ -158,6 +182,12 @@ async def handle(
         if code is not None:
             return "blocked", None  # trop de codes faux : plus de reponse
         return "not_linked", NOT_LINKED
+    if update.voice is not None and not text:
+        heard = await _hear(user, update.voice, downloader, transcriber)
+        if isinstance(heard, tuple):
+            return heard
+        outcome, reply = await _free_text(database, registry, user, heard, now, understanding)
+        return f"voice_{outcome}", f"J'ai entendu : « {heard} »\n\n{reply}"
     if not text:
         return "not_text", TEXT_ONLY
     command = COMMAND.match(text)
@@ -172,6 +202,19 @@ async def handle(
                 await declare(session, user, state, "telegram", now)
             return f"presence_{state}", reply
         return "unknown_command", UNKNOWN_COMMAND
+    return await _free_text(database, registry, user, text, now, understanding)
+
+
+async def _free_text(
+    database: Database,
+    registry: ModuleRegistry,
+    user: uuid.UUID,
+    text: str,
+    now: datetime,
+    understanding: Understanding | None,
+) -> tuple[str, str]:
+    """Un texte libre (ecrit, ou entendu dans un message vocal) : compris par le modele s'il
+    est la, sinon range comme idee."""
     if understanding is not None:
         try:
             understood = await _understood(database, understanding, user, text, now)
@@ -185,6 +228,35 @@ async def handle(
     except Exception:
         log.exception("telegram_capture_crashed")
         return "crashed", FAILED
+
+
+async def _hear(
+    user: uuid.UUID,
+    voice: Voice,
+    downloader: Downloader | None,
+    transcriber: Transcriber | None,
+) -> str | tuple[str, str]:
+    """Le texte d'un message vocal, ou (issue, reponse) s'il ne peut pas etre entendu.
+    Aucune transaction n'est ouverte pendant le telechargement ni la transcription."""
+    if downloader is None or transcriber is None or not transcriber.available:
+        return "voice_off", VOICE_OFF
+    # Duree et taille annoncees par Telegram : refusees avant tout telechargement.
+    if voice.duration > MAX_SECONDS or (voice.file_size or 0) > MAX_AUDIO_BYTES:
+        return "voice_too_long", VOICE_TOO_LONG
+    try:
+        audio = await downloader.download(voice.file_id, MAX_AUDIO_BYTES)
+    except OutboundError as error:
+        log.warning("telegram_voice_download_failed", reason=error.reason)
+        if error.reason == "too_large":
+            return "voice_too_long", VOICE_TOO_LONG
+        return "voice_failed", VOICE_FAILED
+    except TelegramError as error:
+        log.warning("telegram_voice_download_failed", reason=error.reason)
+        return "voice_failed", VOICE_FAILED
+    try:
+        return await transcriber.transcribe(user, audio, voice.mime_type, "telegram")
+    except SpeechRefusedError as refused:
+        return f"voice_{refused.reason}", refused.message
 
 
 REMINDER_INTENTS: Final[dict[str, Intent]] = {
@@ -250,6 +322,7 @@ async def poll_round(
     budget_s: float = 45.0,
     clock: Callable[[], float] = time.monotonic,
     understanding: Understanding | None = None,
+    transcriber: Transcriber | None = None,
 ) -> dict[str, int]:
     """Releve et traite les messages pendant `budget_s` secondes au plus (le job tourne chaque
     minute : jamais deux releves en meme temps, sinon Telegram refuse le second)."""
@@ -273,7 +346,14 @@ async def poll_round(
             # dans ta boite ».
             state.offset = update.update_id + 1
             outcome, reply = await handle(
-                database, registry, state.attempts, update, now(), understanding
+                database,
+                registry,
+                state.attempts,
+                update,
+                now(),
+                understanding,
+                downloader=bot,
+                transcriber=transcriber,
             )
             UPDATES.labels(outcome=outcome).inc()
             counts[outcome] = counts.get(outcome, 0) + 1

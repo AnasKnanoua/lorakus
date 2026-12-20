@@ -106,3 +106,18 @@ class AICallQuota:
         # seul appel par minute, mais chaque appel compte dans la limite du jour.
         limits = (self._day,) if continuation else (self._minute, self._day)
         return (await self._limiter.hit(user_id, limits)).allowed
+
+
+class SpeechCallQuota:
+    """Rythme des transcriptions d'un utilisateur (PR 63), pour le Transcriber (port
+    SpeechQuota). Compteurs a part de ceux du modele : dicter ne prive pas du chat."""
+
+    def __init__(self, limiter: RateLimiter, *, per_minute: int, per_day: int) -> None:
+        self._limiter = limiter
+        self._limits = (
+            Limit("speech.minute", 60, per_minute),
+            Limit("speech.day", 86_400, per_day),
+        )
+
+    async def allow(self, user_id: uuid.UUID) -> bool:
+        return (await self._limiter.hit(user_id, self._limits)).allowed

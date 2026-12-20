@@ -32,14 +32,16 @@ from test_signals import (
     watch,
 )
 
+from lorakus.ai.speech import MAX_AUDIO_BYTES, FakeSpeech, Transcriber
 from lorakus.api.routes import notifications as notifications_route
 from lorakus.api.routes import telegram as telegram_route
 from lorakus.core import capture
 from lorakus.core.identity.passwords import HASHER
 from lorakus.core.modules.registry import ModuleRegistry
+from lorakus.core.outbound import OutboundError
 from lorakus.core.signals.dispatch import TelegramChannel, dispatch_due
 from lorakus.core.telegram import inbox
-from lorakus.core.telegram.bot import Update
+from lorakus.core.telegram.bot import TelegramError, Update, Voice
 from lorakus.core.telegram.inbox import PollState, poll_round
 from lorakus.core.tools.spec import ToolCall
 from lorakus.settings import get_settings
@@ -63,12 +65,29 @@ class FakeBot:
         self.pending: list[Update] = []
         self.sent: list[tuple[int, str]] = []
         self.next_id = 1
+        self.files: dict[str, bytes | None] = {}
+        self.downloads: list[str] = []
 
     def receive(
         self, text: str | None, chat: int = CHAT, private: bool = True, bot: bool = False
     ) -> None:
         self.pending.append(Update(self.next_id, chat, private, bot, text))
         self.next_id += 1
+
+    def receive_voice(self, voice: Voice, audio: bytes | None, chat: int = CHAT) -> None:
+        """Un message vocal ; `audio` None : le telechargement echoue."""
+        self.files[voice.file_id] = audio
+        self.pending.append(Update(self.next_id, chat, True, False, None, voice))
+        self.next_id += 1
+
+    async def download(self, file_id: str, max_bytes: int) -> bytes:
+        self.downloads.append(file_id)
+        audio = self.files[file_id]
+        if audio is None:
+            raise TelegramError("rejected", 404)
+        if len(audio) > max_bytes:
+            raise OutboundError("too_large")
+        return audio
 
     async def updates(self, offset: int | None, wait_s: int) -> list[Update]:
         ready = [u for u in self.pending if offset is None or u.update_id >= offset]
@@ -95,7 +114,9 @@ def fix_now(client: TestClient, now: datetime) -> None:
     cast(FastAPI, client.app).dependency_overrides[telegram_route.get_now] = lambda: now
 
 
-def poll(bot: FakeBot, state: PollState, now: datetime) -> dict[str, int]:
+def poll(
+    bot: FakeBot, state: PollState, now: datetime, transcriber: Transcriber | None = None
+) -> dict[str, int]:
     """Un releve ; le temps du releve est simule : deux tours, le second vide."""
     ticks = iter([0.0, 0.0, 30.0, 60.0])
     return run(
@@ -106,6 +127,7 @@ def poll(bot: FakeBot, state: PollState, now: datetime) -> dict[str, int]:
             state,
             lambda: now,
             clock=lambda: next(ticks),
+            transcriber=transcriber,
         )
     )
 
@@ -411,3 +433,113 @@ def test_dodo_and_debout_set_the_presence_and_are_never_ideas(
         {"state": "awake", "source": "telegram"},
     ]
     assert "/dodo" in inbox.HELP and "/debout" in inbox.HELP
+
+
+# ------------------------------------------------------------------ messages vocaux (PR 63)
+OGG = b"OggS" + b"\x00" * 5000
+
+
+class Allowed:
+    async def allow(self, user_id: uuid.UUID) -> bool:
+        return True
+
+
+def speak(
+    bot: FakeBot,
+    state: PollState,
+    voice: Voice,
+    audio: bytes | None,
+    transcriber: Transcriber | None,
+    now: datetime = NOW,
+    chat: int = CHAT,
+) -> str | None:
+    before = len(bot.sent)
+    bot.receive_voice(voice, audio, chat)
+    poll(bot, state, now, transcriber)
+    replies = bot.sent[before:]
+    assert len(replies) <= 1
+    return replies[0][1] if replies else None
+
+
+def hearing(*replies: str, calls: list[tuple[int, str, str]] | None = None) -> Transcriber:
+    return Transcriber(FakeSpeech(list(replies), calls=calls), Allowed())
+
+
+def test_a_voice_message_becomes_an_idea_and_says_what_was_heard(
+    projects: TestClient, available: None
+) -> None:
+    bot, state = FakeBot(), PollState()
+    link(projects, bot, state, NOW)
+    calls: list[tuple[int, str, str]] = []
+
+    reply = speak(
+        bot, state, Voice("v1", 6, "audio/ogg"), OGG, hearing("Une appli pour réviser", calls=calls)
+    )
+
+    assert reply == (
+        "J'ai entendu : « Une appli pour réviser »\n\n"
+        "Idée notée dans ta boîte : « Une appli pour réviser »"
+    )
+    assert calls == [(len(OGG), "ogg", "fr")]
+    assert bot.downloads == ["v1"]
+    assert ideas() == [("Une appli pour réviser", "telegram", None)]
+    status = projects.get(BASE).json()
+    assert datetime.fromisoformat(status["last_message_at"]) == NOW  # compte comme une activite
+
+
+def test_voice_without_transcription_gets_an_explanation(
+    projects: TestClient, available: None
+) -> None:
+    bot, state = FakeBot(), PollState()
+    link(projects, bot, state, NOW)
+    assert speak(bot, state, Voice("v1", 5), OGG, None) == inbox.VOICE_OFF
+    cut = Transcriber(FakeSpeech(), Allowed(), kill_switch=True)
+    assert speak(bot, state, Voice("v2", 5), OGG, cut) == inbox.VOICE_OFF
+    assert bot.downloads == [] and ideas() == []
+
+
+def test_a_long_voice_message_is_refused_before_download(
+    projects: TestClient, available: None
+) -> None:
+    bot, state = FakeBot(), PollState()
+    link(projects, bot, state, NOW)
+    transcriber = hearing("jamais entendu")
+    assert speak(bot, state, Voice("v1", 121), OGG, transcriber) == inbox.VOICE_TOO_LONG
+    big = Voice("v2", 30, "audio/ogg", MAX_AUDIO_BYTES + 1)
+    assert speak(bot, state, big, OGG, transcriber) == inbox.VOICE_TOO_LONG
+    assert bot.downloads == []
+    # Taille non annoncee mais fichier trop gros : arrete pendant le telechargement.
+    huge = Voice("v3", 30)
+    assert speak(bot, state, huge, b"x" * (MAX_AUDIO_BYTES + 1), transcriber) == (
+        inbox.VOICE_TOO_LONG
+    )
+    # Exactement deux minutes : accepte.
+    assert speak(bot, state, Voice("v4", 120), OGG, transcriber) is not None
+    assert ideas() == [("jamais entendu", "telegram", None)]
+
+
+def test_failed_download_and_silence_store_nothing(projects: TestClient, available: None) -> None:
+    bot, state = FakeBot(), PollState()
+    link(projects, bot, state, NOW)
+    assert speak(bot, state, Voice("v1", 4), None, hearing("x")) == inbox.VOICE_FAILED
+    silent = speak(bot, state, Voice("v2", 4), OGG, hearing("Merci d'avoir regardé cette vidéo !"))
+    assert silent is not None and silent.startswith("Je n'ai rien entendu")
+    assert ideas() == []
+
+
+def test_a_voice_from_an_unlinked_chat_is_never_downloaded(
+    projects: TestClient, available: None
+) -> None:
+    bot, state = FakeBot(), PollState()
+    assert speak(bot, state, Voice("v1", 4), OGG, hearing("x")) == inbox.NOT_LINKED
+    assert bot.downloads == [] and ideas() == []
+
+
+def test_a_spoken_command_is_only_text(projects: TestClient, available: None) -> None:
+    """« /dodo » prononce n'est pas une commande, ni un code de liaison : du texte."""
+    bot, state = FakeBot(), PollState()
+    link(projects, bot, state, NOW)
+    reply = speak(bot, state, Voice("v1", 3), OGG, hearing("/dodo"))
+    assert reply is not None and reply.startswith("J'ai entendu : « /dodo »")
+    assert ideas() == [("/dodo", "telegram", None)]
+    assert asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.core_presence")) == [(0,)]

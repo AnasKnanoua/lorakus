@@ -11,6 +11,7 @@ from typing import Any, Final
 
 import structlog
 
+from lorakus.ai.speech import Transcriber
 from lorakus.core.jobs.port import JobContext, periodic
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.telegram.inbox import CONFIGURED, PollState, poll_round
@@ -23,6 +24,9 @@ STATE = PollState()
 # Le modele pour comprendre les messages (PR 61), pose par le worker a son demarrage ; None :
 # tout texte reste une idee.
 UNDERSTANDING: Understanding | None = None
+# La transcription des messages vocaux (PR 63), posee aussi par le worker ; None : un message
+# vocal recoit une explication.
+TRANSCRIBER: Transcriber | None = None
 DEFAULT_APP_URL: Final = "https://app.lorakus.app"
 
 
@@ -44,6 +48,7 @@ async def poll(ctx: JobContext, payload: dict[str, Any]) -> None:
         STATE,
         lambda: datetime.now(UTC),
         understanding=UNDERSTANDING,
+        transcriber=TRANSCRIBER,
     )
     if counts:
         log.info("telegram_poll_round", **counts)
