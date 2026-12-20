@@ -5,6 +5,7 @@ import { useEffect, useId, useState, type KeyboardEvent } from "react";
 
 import { CaptureRefusedError, captureText } from "@/api/capture";
 import { Button } from "@/components/ui/button";
+import { DictationButton } from "@/features/speech/DictationButton";
 
 /** Propriété CSS posée par le champ de la conversation : le bouton flotte au-dessus. */
 export const COMPOSER_CLEARANCE_VAR = "--composer-clearance";
@@ -13,7 +14,8 @@ const NOTED_MS = 2500;
 
 /**
  * Bouton « Noter une idée » (PR 62), toujours visible en bas à droite de chaque page : un
- * appui, la phrase, Entrée. Le texte va au Core (/api/v1/capture), qui le range dans la boîte
+ * appui, la phrase, Entrée. Ou le micro (PR 63) : le texte entendu arrive dans le champ, on
+ * le relit, puis Entrée. Le texte va au Core (/api/v1/capture), qui le range dans la boîte
  * à idées ; aucune carte de confirmation, c'est l'utilisateur lui-même qui écrit (D6).
  * Dans une conversation, il se pose au-dessus du champ de saisie (COMPOSER_CLEARANCE_VAR) ;
  * ailleurs, le bas des pages qui défilent (pb-24) laisse passer leur dernière ligne au-dessus.
@@ -136,7 +138,15 @@ export function CaptureButton() {
                     {error}
                   </p>
                 )}
-                <div className="flex justify-end gap-2">
+                <div className="flex items-center justify-end gap-2">
+                  <DictationButton
+                    className="mr-auto"
+                    disabled={busy}
+                    onText={(heard) => {
+                      setText((current) => (current.trim() === "" ? heard : `${current.trimEnd()} ${heard}`));
+                    }}
+                    onError={setError}
+                  />
                   <Dialog.Close asChild>
                     <Button variant="outline">Annuler</Button>
                   </Dialog.Close>

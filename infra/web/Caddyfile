@@ -44,7 +44,9 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=()"
+		# Micro : cette origine seulement, pour la dictee (PR 63, ADR 0045) ; le navigateur demande
+		# toujours l'accord de la personne. Jamais une page integree d'ailleurs.
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), bluetooth=()"
 		Cross-Origin-Opener-Policy "same-origin"
 		Cross-Origin-Resource-Policy "same-origin"
 		-Server
@@ -57,9 +59,15 @@
 	import security_headers
 	log
 
-	# Corps de requete limite (l'API valide aussi chaque champ). Les envois de fichiers
-	# (phase 9) auront leur propre route et leur propre limite.
-	request_body {
+	# Corps de requete limite (l'API valide aussi chaque champ). Seule la dictee (PR 63)
+	# envoie plus : un enregistrement de deux minutes au plus (3 Mio, verifies aussi par
+	# l'API). Les envois de fichiers (phase 9) auront leur propre route et leur propre limite.
+	@dictation path /api/v1/speech/transcriptions
+	request_body @dictation {
+		max_size 4MB
+	}
+	@other_requests not path /api/v1/speech/transcriptions
+	request_body @other_requests {
 		max_size 1MB
 	}
 

@@ -2412,6 +2412,24 @@
         "title": "SpecialistReport",
         "type": "object"
       },
+      "SpeechStatus": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "max_seconds": {
+            "title": "Max Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "max_seconds"
+        ],
+        "title": "SpeechStatus",
+        "type": "object"
+      },
       "SubscriptionIn": {
         "additionalProperties": false,
         "properties": {
@@ -3287,6 +3305,19 @@
           "text"
         ],
         "title": "TraceTool",
+        "type": "object"
+      },
+      "TranscriptOut": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TranscriptOut",
         "type": "object"
       },
       "ValidationError": {
@@ -6152,6 +6183,74 @@
         "summary": "Finish Task",
         "tags": [
           "Projets"
+        ]
+      }
+    },
+    "/api/v1/speech": {
+      "get": {
+        "operationId": "speech_status_api_v1_speech_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeechStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Speech Status",
+        "tags": [
+          "speech"
+        ]
+      }
+    },
+    "/api/v1/speech/transcriptions": {
+      "post": {
+        "operationId": "transcribe_api_v1_speech_transcriptions_post",
+        "requestBody": {
+          "content": {
+            "audio/*": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "Enregistrement trop gros."
+          },
+          "415": {
+            "description": "Format audio inconnu."
+          },
+          "422": {
+            "description": "Enregistrement vide, ou rien d'intelligible."
+          },
+          "429": {
+            "description": "Trop de dictees (Retry-After)."
+          },
+          "503": {
+            "description": "Dictee indisponible (fournisseur absent, coupe ou en panne)."
+          }
+        },
+        "summary": "Transcribe",
+        "tags": [
+          "speech"
         ]
       }
     },

@@ -65,7 +65,7 @@ Diagnostic du 2026-11-13, comparé à Gemini et Claude : textes de liste trop pe
 
 ## Champ de saisie
 
-`features/chat/Composer.tsx`, deux variantes (`hero` au centre, `docked` en bas). Entrée envoie et Maj+Entrée va à la ligne sur ordinateur ; sur écran tactile, Entrée va à la ligne et l'envoi passe par le bouton. Pendant qu'une réponse s'écrit, on peut préparer la suite sans l'envoyer. Les emplacements `leading` et `trailing` accueilleront les futurs outils (pièce jointe, micro, choix du modèle) : rien n'y est affiché tant que la fonction n'existe pas. Sur Android, `interactive-widget=resizes-content` garde le champ au-dessus du clavier.
+`features/chat/Composer.tsx`, deux variantes (`hero` au centre, `docked` en bas). Entrée envoie et Maj+Entrée va à la ligne sur ordinateur ; sur écran tactile, Entrée va à la ligne et l'envoi passe par le bouton. Pendant qu'une réponse s'écrit, on peut préparer la suite sans l'envoyer. Le micro (PR 63, `features/speech/DictationButton.tsx`) est à gauche du bouton d'envoi, et aussi dans la fenêtre « Noter une idée » : un appui enregistre (compteur, bouton rouge), un second arrête ; le texte entendu s'ajoute au champ sans être envoyé. Deux minutes au plus, puis arrêt seul ; micro coupé dès la fin, ou en quittant la fenêtre (rien n'est envoyé) ; absent si le navigateur ne sait pas enregistrer ou si `GET /api/v1/speech` dit la dictée indisponible. Les emplacements `leading` et `trailing` accueilleront les futurs outils (pièce jointe, choix du modèle) : rien n'y est affiché tant que la fonction n'existe pas. Sur Android, `interactive-widget=resizes-content` garde le champ au-dessus du clavier.
 
 ## Noter une idée (PR 62)
 

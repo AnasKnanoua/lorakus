@@ -7,6 +7,9 @@
   un journal ni dans une erreur (seul le nom d'hote est journalise).
 - Les reponses de Telegram sont des donnees externes : lues par un schema strict, ce qui n'y
   correspond pas est ignore.
+- Messages vocaux (PR 63) : seul leur identifiant arrive avec le message ; le fichier est
+  telecharge a la demande (getFile, puis GET sur le serveur de fichiers de Telegram), borne
+  en taille, jamais ecrit sur disque.
 """
 
 import json
@@ -21,6 +24,8 @@ from lorakus.core.outbound import FetchLimits, OutboundError, OutboundHttp
 API: Final = "https://api.telegram.org"
 TOKEN: Final = re.compile(r"^[0-9]{5,15}:[A-Za-z0-9_-]{30,60}$")
 MAX_TEXT: Final = 4096  # limite de Telegram pour un message
+# Chemin d'un fichier rendu par getFile (« voice/file_12.oga ») : jamais de « .. » ni d'adresse.
+FILE_PATH: Final = re.compile(r"^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]{0,255}$")
 BATCH: Final = 20
 SEND_LIMITS: Final = FetchLimits(
     max_bytes=64 * 1024, connect_timeout_s=5.0, read_timeout_s=10.0, total_timeout_s=15.0
@@ -52,10 +57,28 @@ class _From(_Strict):
     is_bot: bool = False
 
 
+class _Voice(_Strict):
+    file_id: str = Field(min_length=1, max_length=256)
+    duration: int = Field(ge=0)
+    mime_type: str | None = None
+    file_size: int | None = Field(default=None, ge=0)
+
+
 class _Message(_Strict):
     chat: _Chat
     text: str | None = None
+    voice: _Voice | None = None
     sender: _From | None = Field(default=None, alias="from")
+
+
+@dataclass(frozen=True)
+class Voice:
+    """Un message vocal : son identifiant chez Telegram, sa duree annoncee (secondes)."""
+
+    file_id: str
+    duration: int
+    mime_type: str = "audio/ogg"
+    file_size: int | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +90,16 @@ class Update:
     private: bool = False
     from_bot: bool = False
     text: str | None = None
+    voice: Voice | None = None
+
+
+class _File(_Strict):
+    file_path: str
+
+
+class _FileEnvelope(_Strict):
+    ok: bool
+    result: _File
 
 
 class _Envelope(_Strict):
@@ -106,6 +139,14 @@ def read_updates(body: bytes) -> list[Update]:
                 private=message.chat.type == "private",
                 from_bot=message.sender is not None and message.sender.is_bot,
                 text=message.text,
+                voice=None
+                if message.voice is None
+                else Voice(
+                    message.voice.file_id,
+                    message.voice.duration,
+                    message.voice.mime_type or "audio/ogg",
+                    message.voice.file_size,
+                ),
             )
         )
     return updates
@@ -118,6 +159,7 @@ class TelegramBot:
         if not TOKEN.fullmatch(token):
             raise ValueError("jeton Telegram invalide (format de BotFather attendu)")
         self._base = f"{API}/bot{token}/"
+        self._files = f"{API}/file/bot{token}/"
         self._http = http
 
     async def _call(self, method: str, payload: dict[str, Any], limits: FetchLimits) -> bytes:
@@ -168,3 +210,28 @@ class TelegramBot:
             },
             SEND_LIMITS,
         )
+
+    async def download(self, file_id: str, max_bytes: int) -> bytes:
+        """Contenu d'un fichier recu (message vocal), `max_bytes` au plus ; au-dela,
+        OutboundError("too_large"). Ni le jeton ni l'adresse n'apparaissent dans une erreur."""
+        body = await self._call("getFile", {"file_id": file_id}, SEND_LIMITS)
+        try:
+            path = _FileEnvelope.model_validate_json(body).result.file_path
+        except ValidationError:
+            raise TelegramError("unreadable") from None
+        if not FILE_PATH.fullmatch(path):
+            raise TelegramError("unreadable")
+        limits = FetchLimits(
+            max_bytes=max_bytes,
+            connect_timeout_s=5.0,
+            read_timeout_s=10.0,
+            total_timeout_s=20.0,
+            max_redirects=0,
+        )
+        try:
+            result = await self._http.get(self._files + path, limits=limits)
+        except OutboundError as error:
+            raise OutboundError(error.reason) from None  # sans detail : il contiendrait l'adresse
+        if result.status != 200:
+            raise TelegramError("rejected", result.status)
+        return result.body

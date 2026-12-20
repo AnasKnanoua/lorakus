@@ -2,6 +2,7 @@ import { ArrowUp } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { COMPOSER_CLEARANCE_VAR } from "@/features/capture/CaptureButton";
+import { DictationButton } from "@/features/speech/DictationButton";
 import { cn } from "@/lib/cn";
 
 export const MAX_MESSAGE_CHARS = 8000;
@@ -18,8 +19,9 @@ function enterSends(): boolean {
  *   fondu qui laisse deviner les messages qui defilent derriere (aucune ligne de separation).
  * - Les deux portent le nom de transition « composer » : en passant de l'accueil a la
  *   conversation, le navigateur fait glisser le champ du centre vers le bas.
- * - leading / trailing : emplacements reserves aux futurs outils (piece jointe, micro, choix
- *   du modele). Rien n'y est affiche tant que la fonction n'existe pas.
+ * - Micro (PR 63) : la dictee ajoute le texte entendu au champ, sans l'envoyer ; on le relit.
+ * - leading / trailing : emplacements reserves aux futurs outils (piece jointe, choix du
+ *   modele). Rien n'y est affiche tant que la fonction n'existe pas.
  */
 export function Composer({
   onSend,
@@ -42,6 +44,7 @@ export function Composer({
   footer?: ReactNode;
 }) {
   const [text, setText] = useState("");
+  const [dictationError, setDictationError] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const docked = useRef<HTMLDivElement>(null);
   const labelId = useId();
@@ -85,6 +88,11 @@ export function Composer({
     }
   }
 
+  function dictated(heard: string) {
+    setText((current) => (current.trim() === "" ? heard : `${current.trimEnd()} ${heard}`));
+    area.current?.focus();
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && enterSends()) {
       event.preventDefault();
@@ -125,6 +133,7 @@ export function Composer({
         className="max-h-56 min-h-10 flex-1 resize-none bg-transparent py-2 text-reading leading-6 text-ink outline-none placeholder:text-ink-faint disabled:opacity-60"
       />
       {trailing}
+      <DictationButton onText={dictated} onError={setDictationError} disabled={disabled} />
       <button
         type="button"
         aria-label="Envoyer"
@@ -141,10 +150,19 @@ export function Composer({
     </div>
   );
 
-  const error = tooLong && (
-    <p id={errorId} role="alert" className="mt-2 px-4 text-sm text-danger">
-      Message trop long : {text.length} caractères sur {MAX_MESSAGE_CHARS} au maximum.
-    </p>
+  const error = (
+    <>
+      {tooLong && (
+        <p id={errorId} role="alert" className="mt-2 px-4 text-sm text-danger">
+          Message trop long : {text.length} caractères sur {MAX_MESSAGE_CHARS} au maximum.
+        </p>
+      )}
+      {dictationError !== null && (
+        <p role="alert" className="mt-2 px-4 text-sm text-danger">
+          {dictationError}
+        </p>
+      )}
+    </>
   );
 
   if (variant === "hero") {
