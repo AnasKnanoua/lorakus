@@ -1,29 +1,47 @@
-"""Transcription de la voix (PR 63, ADR 0045) : bornes du Transcriber, silence, adaptateur Groq."""
+"""Transcription de la voix (PR 63 et 63b, ADR 0045) : bornes du Transcriber, silence, choix du
+moteur, adaptateurs Mistral et Groq."""
 
+import asyncio
 import json
+import time
 import uuid
+from collections.abc import AsyncIterator
 from email.parser import BytesParser
 from email.policy import HTTP
-from typing import Any
+from typing import Any, get_args
 
 import httpx2
 import pytest
 from prometheus_client import REGISTRY
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
+from structlog.testing import capture_logs
 
-from lorakus.ai.providers import build_speech
-from lorakus.ai.providers.groq_speech import MODEL, URL, GroqSpeech
+from lorakus.ai.providers import (
+    DEFAULT_SPEECH_ORDER,
+    build_speech,
+    groq_speech,
+    mistral_speech,
+    speech_http,
+)
+from lorakus.ai.providers.groq_speech import GroqSpeech
+from lorakus.ai.providers.mistral_speech import MistralSpeech
 from lorakus.ai.speech import (
+    AUDIO_TYPES,
     MAX_AUDIO_BYTES,
     MAX_TEXT_CHARS,
+    MESSAGES,
     MIN_AUDIO_BYTES,
+    VOCABULARY,
     FakeSpeech,
+    RefusalReason,
     SpeechError,
     SpeechRefusedError,
+    SpeechToText,
     Transcriber,
     base_type,
     is_silence,
 )
+from lorakus.api.routes.speech import STATUS
 from lorakus.settings import Settings
 
 USER = uuid.UUID(int=7)
@@ -133,6 +151,16 @@ async def test_a_provider_failure_is_one_readable_refusal(kind: Any) -> None:
 
 
 @pytest.mark.anyio
+async def test_an_exhausted_credit_has_its_own_message() -> None:
+    before = counted("app", "exhausted")
+    empty = Transcriber(FakeSpeech(fail=SpeechError("exhausted", "x")), Quota())
+    assert await refused(empty) == "exhausted"
+    assert counted("app", "exhausted") == before + 1
+    message = SpeechRefusedError("exhausted").message
+    assert "crédit" in message and "Réessaie" not in message  # reessayer ne sert a rien
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(
     "heard",
     [
@@ -142,6 +170,9 @@ async def test_a_provider_failure_is_one_readable_refusal(kind: Any) -> None:
         "Merci d'avoir regardé cette vidéo !",
         "Merci.",
         "...",
+        # Le moteur recopie son vocabulaire, en entier ou en partie.
+        ", ".join(VOCABULARY) + ".",
+        "Lorakus, Majordome, Sergent, Telegram",
     ],
 )
 async def test_silence_and_whisper_inventions_are_not_text(heard: str) -> None:
@@ -151,6 +182,10 @@ async def test_silence_and_whisper_inventions_are_not_text(heard: str) -> None:
 def test_a_real_sentence_is_never_taken_for_silence() -> None:
     assert not is_silence("Merci de me rappeler le devoir demain")
     assert not is_silence("Je vais dormir")
+    # Des mots du vocabulaire dans une vraie phrase, ou trop peu pour etre la liste recopiee.
+    assert not is_silence("Lorakus, le Sergent sur Telegram")
+    assert not is_silence("Emploi du temps")
+    assert not is_silence("Lorakus, Majordome, Sergent, Telegram, écris au Sergent")
     assert is_silence("SOUS-TITRES RÉALISÉS PAR LA COMMUNAUTÉ D'AMARA.ORG")
 
 
@@ -163,138 +198,364 @@ async def test_a_very_long_transcript_is_cut() -> None:
 
 
 def test_the_refusal_messages_are_for_people() -> None:
+    # Chaque raison a son message et son statut HTTP (sinon : erreur 500 au premier refus).
+    assert set(MESSAGES) == set(STATUS) == set(get_args(RefusalReason))
     assert SpeechRefusedError("too_large").message.startswith("L'enregistrement est trop long")
     assert str(SpeechRefusedError("silence")) == SpeechRefusedError("silence").message
     assert base_type(" Audio/WebM ; codecs=opus") == "audio/webm"
 
 
 # ------------------------------------------------------------------ choix du fournisseur
+MISTRAL_KEY = "mistral-" + "s3cr3t" * 6
+GROQ_KEY = "gsk_" + "s3cr3t" * 8
+
+
+def configured(environment: str = "production", **values: Any) -> Settings:
+    options: dict[str, Any] = {"environment": environment, **values}
+    return Settings(**options)
+
+
+BOTH: dict[str, Any] = {
+    "mistral_api_key": SecretStr(MISTRAL_KEY),
+    "groq_api_key": SecretStr(GROQ_KEY),
+}
+ONLY_MISTRAL: dict[str, Any] = {"mistral_api_key": SecretStr(MISTRAL_KEY)}
+ONLY_GROQ: dict[str, Any] = {"groq_api_key": SecretStr(GROQ_KEY)}
+
+
+def test_the_default_engine_is_voxtral_then_groq() -> None:
+    """D-P. Un changement de moteur par defaut est une decision : il passe par ce test."""
+    assert DEFAULT_SPEECH_ORDER == ("mistral", "groq")
+
+
+@pytest.mark.parametrize(
+    ("named", "keys", "engine", "choice"),
+    [
+        ("", BOTH, "mistral", "default"),
+        ("", ONLY_MISTRAL, "mistral", "default"),
+        ("", ONLY_GROQ, "groq", "fallback"),
+        ("mistral", BOTH, "mistral", "explicit"),
+        ("groq", BOTH, "groq", "explicit"),
+    ],
+)
+def test_the_engine_is_chosen_at_start_and_logged(
+    named: str, keys: dict[str, Any], engine: str, choice: str
+) -> None:
+    with capture_logs() as logs:
+        provider = build_speech(configured(speech_provider=named, **keys))
+    assert provider is not None and provider.name == engine
+    [entry] = [e for e in logs if e["event"] == "speech_provider_selected"]
+    assert (entry["provider"], entry["choice"]) == (engine, choice)
+    assert "s3cr3t" not in str(logs)
+
+
+@pytest.mark.parametrize("environment", ["development", "test", "staging", "production"])
+@pytest.mark.parametrize(("named", "keys"), [("mistral", ONLY_GROQ), ("groq", ONLY_MISTRAL)])
+def test_a_named_engine_without_its_key_is_never_replaced(
+    environment: str, named: str, keys: dict[str, Any]
+) -> None:
+    with capture_logs() as logs:
+        assert build_speech(configured(environment, speech_provider=named, **keys)) is None
+    [entry] = logs
+    assert entry["event"] == "speech_provider_key_missing"
+    assert (entry["provider"], entry["log_level"]) == (named, "error")
+
+
+def test_an_unknown_engine_is_refused_at_start() -> None:
+    with pytest.raises(ValidationError):
+        configured(speech_provider="whisper")
+
+
 @pytest.mark.parametrize("environment", ["staging", "production"])
 def test_no_fake_transcription_outside_development(environment: str) -> None:
-    settings = Settings(environment=environment)  # pyright: ignore[reportArgumentType]
-    assert build_speech(settings) is None
-    with_key = Settings(environment=environment, groq_api_key=SecretStr("gsk_test"))  # pyright: ignore[reportArgumentType]
-    assert isinstance(build_speech(with_key), GroqSpeech)
+    assert build_speech(configured(environment)) is None
 
 
 @pytest.mark.parametrize("environment", ["development", "test"])
 def test_development_without_key_gets_the_fake(environment: str) -> None:
-    settings = Settings(environment=environment)  # pyright: ignore[reportArgumentType]
-    assert isinstance(build_speech(settings), FakeSpeech)
+    assert isinstance(build_speech(configured(environment)), FakeSpeech)
 
 
-# ------------------------------------------------------------------ adaptateur Groq
-KEY = "gsk_" + "s3cr3t" * 8
+@pytest.mark.anyio
+@pytest.mark.parametrize("named", ["", "mistral", "groq"])
+@pytest.mark.parametrize("failure", [401, 402, 429, 500, 503, "timeout", "network"])
+async def test_a_failing_engine_never_hands_the_voice_to_the_other(
+    monkeypatch: pytest.MonkeyPatch, named: str, failure: int | str
+) -> None:
+    """Les deux cles sont la et le moteur choisi tombe en panne : une seule requete, chez lui."""
+    hosts: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        hosts.append(request.url.host)
+        if failure == "timeout":
+            raise httpx2.ReadTimeout("lent")
+        if failure == "network":
+            raise httpx2.ConnectError("refus")
+        assert isinstance(failure, int)
+        return httpx2.Response(failure)
+
+    real = httpx2.AsyncClient
+
+    def client(**options: Any) -> httpx2.AsyncClient:
+        return real(**{**options, "transport": httpx2.MockTransport(handler)})
+
+    monkeypatch.setattr(speech_http.httpx2, "AsyncClient", client)
+    transcriber = Transcriber(build_speech(configured(speech_provider=named, **BOTH)), Quota())
+
+    expected = "exhausted" if failure == 402 else "unavailable"
+    assert await refused(transcriber) == expected
+    assert hosts == ["api.groq.com" if named == "groq" else "api.mistral.ai"]
 
 
-def groq(handler: Any) -> GroqSpeech:
-    return GroqSpeech(KEY, transport=httpx2.MockTransport(handler))
+# ------------------------------------------------------------------ formats de chaque moteur
+@pytest.mark.anyio
+@pytest.mark.parametrize("mime", ["audio/mp4", "audio/x-m4a"])
+async def test_a_format_the_engine_does_not_read_is_refused_before_sending(mime: str) -> None:
+    sent: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200, json={"text": "Bonjour"})
+
+    quota = Quota()
+    transport = httpx2.MockTransport(handler)
+    assert await refused(Transcriber(mistral(handler), quota), mime=mime) == "unsupported"
+    assert sent == [] and quota.asked == []
+    # Groq lit le MP4 : le refus depend du moteur, pas de l'application.
+    groq = Transcriber(GroqSpeech(GROQ_KEY, transport), quota)
+    assert await groq.transcribe(USER, AUDIO, mime, "app") == "Bonjour"
 
 
-def form(request: httpx2.Request) -> dict[str, tuple[str | None, str | None, bytes]]:
-    """Champs du formulaire multipart : nom -> (nom de fichier, type, contenu)."""
+@pytest.mark.parametrize("engine", [MistralSpeech, GroqSpeech])
+def test_every_engine_reads_what_chrome_firefox_and_telegram_record(engine: Any) -> None:
+    extensions = engine(GROQ_KEY).extensions
+    assert {"webm", "ogg"} <= extensions <= set(AUDIO_TYPES.values())
+
+
+# ------------------------------------------------------------------ vocabulaire
+def test_the_vocabulary_is_short_and_fixed() -> None:
+    """Depot public : ajouter un terme passe par ce test (jamais un nom de personne, un cours
+    reel ni une donnee d'un compte)."""
+    assert VOCABULARY == (
+        "Lorakus",
+        "Majordome",
+        "Sergent",
+        "Telegram",
+        "TP",
+        "TD",
+        "partiels",
+        "contrôle continu",
+        "emploi du temps",
+    )
+    assert len(groq_speech.PROMPT) < 224  # 224 jetons au plus : un jeton fait au moins un signe
+
+
+# ------------------------------------------------------------------ adaptateurs
+def mistral(handler: Any) -> MistralSpeech:
+    return MistralSpeech(MISTRAL_KEY, transport=httpx2.MockTransport(handler))
+
+
+# Les deux adaptateurs partagent speech_http : chaque regle est verifiee sur les deux.
+both_engines = pytest.mark.parametrize(
+    ("adapter", "key"), [(MistralSpeech, MISTRAL_KEY), (GroqSpeech, GROQ_KEY)]
+)
+
+
+def engine(adapter: Any, key: str, handler: Any) -> SpeechToText:
+    return adapter(key, transport=httpx2.MockTransport(handler))
+
+
+def form(request: httpx2.Request) -> dict[str, list[tuple[str | None, str | None, bytes]]]:
+    """Champs du formulaire multipart : nom -> toutes ses valeurs (fichier, type, contenu)."""
     head = f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode()
     message = BytesParser(policy=HTTP).parsebytes(head + request.content)
-    fields: dict[str, tuple[str | None, str | None, bytes]] = {}
+    fields: dict[str, list[tuple[str | None, str | None, bytes]]] = {}
     for part in message.iter_parts():
         name = part.get_param("name", header="content-disposition")
         payload = part.get_payload(decode=True)
         assert isinstance(name, str) and isinstance(payload, bytes)
-        fields[name] = (part.get_filename(), part.get_content_type(), payload)
+        fields.setdefault(name, []).append((part.get_filename(), part.get_content_type(), payload))
     return fields
 
 
+def values(request: httpx2.Request) -> dict[str, list[str]]:
+    return {
+        name: [content.decode() for _, _, content in parts]
+        for name, parts in form(request).items()
+        if name != "file"
+    }
+
+
 @pytest.mark.anyio
-async def test_groq_receives_the_audio_the_model_and_the_language() -> None:
+async def test_mistral_receives_the_audio_the_model_the_language_and_each_word() -> None:
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json={"text": " Bonjour Lorakus ", "language": None})
+
+    text = await mistral(handler).transcribe(AUDIO, "webm", "audio/webm", "fr")
+
+    assert text == " Bonjour Lorakus "
+    [request] = seen
+    assert str(request.url) == mistral_speech.URL and request.method == "POST"
+    assert request.url.host == "api.mistral.ai" and request.url.scheme == "https"
+    assert request.headers["authorization"] == f"Bearer {MISTRAL_KEY}"
+    assert form(request)["file"] == [("voice.webm", "audio/webm", AUDIO)]
+    # Un champ context_bias par terme ; rien d'autre que ce qui est documente.
+    assert values(request) == {
+        "model": ["voxtral-mini-transcribe-3-0"],
+        "language": ["fr"],
+        "context_bias": list(VOCABULARY),
+    }
+
+
+@pytest.mark.anyio
+async def test_groq_receives_the_audio_the_full_model_and_the_vocabulary() -> None:
     seen: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
         return httpx2.Response(200, json={"text": " Bonjour Lorakus ", "x_groq": {"id": "r"}})
 
-    text = await groq(handler).transcribe(AUDIO, "ogg", "audio/ogg", "fr")
+    text = await engine(GroqSpeech, GROQ_KEY, handler).transcribe(AUDIO, "ogg", "audio/ogg", "fr")
 
     assert text == " Bonjour Lorakus "
     [request] = seen
-    assert str(request.url) == URL and request.method == "POST"
-    assert request.headers["authorization"] == f"Bearer {KEY}"
-    fields = form(request)
-    assert fields["file"] == ("voice.ogg", "audio/ogg", AUDIO)
-    assert fields["model"][2] == MODEL.encode()
-    assert fields["language"][2] == b"fr"
-    assert fields["temperature"][2] == b"0"
-    assert fields["response_format"][2] == b"json"
+    assert str(request.url) == groq_speech.URL and request.method == "POST"
+    assert request.url.host == "api.groq.com" and request.url.scheme == "https"
+    assert request.headers["authorization"] == f"Bearer {GROQ_KEY}"
+    assert form(request)["file"] == [("voice.ogg", "audio/ogg", AUDIO)]
+    assert values(request) == {
+        "model": ["whisper-large-v3"],
+        "language": ["fr"],
+        "temperature": ["0"],
+        "response_format": ["json"],
+        "prompt": [", ".join(VOCABULARY) + "."],
+    }
 
 
 @pytest.mark.anyio
+@both_engines
 @pytest.mark.parametrize(
     ("status", "kind"),
     [
         (401, "misconfigured"),
+        (402, "exhausted"),
         (403, "misconfigured"),
         (429, "rate_limited"),
         (400, "rejected"),
         (413, "rejected"),
         (415, "rejected"),
+        (422, "rejected"),
         (500, "unavailable"),
         (503, "unavailable"),
-        (302, "unavailable"),
     ],
 )
-async def test_groq_refusals_are_translated_without_the_key(status: int, kind: str) -> None:
-    provider = groq(lambda request: httpx2.Response(status, text=f"echo {KEY}"))
+async def test_refusals_are_translated_without_the_key(
+    adapter: Any, key: str, status: int, kind: str
+) -> None:
+    provider = engine(adapter, key, lambda _: httpx2.Response(status, text=f"echo {key}"))
     with pytest.raises(SpeechError) as error:
         await provider.transcribe(AUDIO, "ogg", "audio/ogg", "fr")
     assert error.value.kind == kind
-    assert KEY not in str(error.value)
+    assert key not in str(error.value) and "echo" not in str(error.value)
 
 
 @pytest.mark.anyio
+@both_engines
 @pytest.mark.parametrize(
     "answer",
     [b"pas du json", json.dumps({"texte": "x"}).encode(), json.dumps({"text": 3}).encode()],
 )
-async def test_an_unreadable_groq_answer_is_a_failure(answer: bytes) -> None:
-    provider = groq(lambda request: httpx2.Response(200, content=answer))
+async def test_an_unreadable_answer_is_a_failure(adapter: Any, key: str, answer: bytes) -> None:
+    provider = engine(adapter, key, lambda _: httpx2.Response(200, content=answer))
+    with pytest.raises(SpeechError) as error:
+        await provider.transcribe(AUDIO, "ogg", "audio/ogg", "fr")
+    assert error.value.kind == "unavailable" and error.value.__cause__ is None
+
+
+@pytest.mark.anyio
+@both_engines
+async def test_an_endless_answer_is_abandoned_at_the_limit(adapter: Any, key: str) -> None:
+    """La lecture s'arrete a la limite : la suite n'est jamais lue ni gardee en memoire."""
+    read = 0
+
+    async def endless() -> AsyncIterator[bytes]:
+        nonlocal read
+        while read < 100:
+            read += 1
+            yield b"x" * 16 * 1024
+
+    provider = engine(adapter, key, lambda _: httpx2.Response(200, content=endless()))
     with pytest.raises(SpeechError) as error:
         await provider.transcribe(AUDIO, "ogg", "audio/ogg", "fr")
     assert error.value.kind == "unavailable"
+    assert read <= speech_http.MAX_RESPONSE_BYTES // (16 * 1024) + 1
 
 
 @pytest.mark.anyio
-async def test_an_oversized_groq_answer_is_a_failure() -> None:
-    provider = groq(lambda request: httpx2.Response(200, json={"text": "x" * 70_000}))
-    with pytest.raises(SpeechError):
+@both_engines
+async def test_the_whole_exchange_is_bounded_in_time(
+    monkeypatch: pytest.MonkeyPatch, adapter: Any, key: str
+) -> None:
+    """Un fournisseur qui envoie un octet de temps en temps ne tient pas la personne en attente."""
+    monkeypatch.setattr(speech_http, "TIMEOUT_S", 0.05)
+
+    async def drip() -> AsyncIterator[bytes]:
+        for _ in range(200):
+            await asyncio.sleep(0.02)
+            yield b" "
+
+    provider = engine(adapter, key, lambda _: httpx2.Response(200, content=drip()))
+    started = time.perf_counter()
+    with pytest.raises(SpeechError) as error:
         await provider.transcribe(AUDIO, "ogg", "audio/ogg", "fr")
+    assert error.value.kind == "unavailable"
+    assert time.perf_counter() - started < 2
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    "failure", [httpx2.ConnectTimeout("lent"), httpx2.ConnectError(f"refus {KEY}")]
-)
-async def test_network_failures_never_carry_the_key(failure: Exception) -> None:
+@both_engines
+@pytest.mark.parametrize("failure", [httpx2.ConnectTimeout, httpx2.ConnectError])
+async def test_network_failures_never_carry_the_key(
+    adapter: Any, key: str, failure: type[httpx2.TransportError]
+) -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        raise failure
+        raise failure(f"refus {key}")
 
     with pytest.raises(SpeechError) as error:
-        await groq(handler).transcribe(AUDIO, "ogg", "audio/ogg", "fr")
+        await engine(adapter, key, handler).transcribe(AUDIO, "ogg", "audio/ogg", "fr")
     assert error.value.kind == "unavailable"
-    assert KEY not in str(error.value) and error.value.__cause__ is None
+    assert key not in str(error.value) and error.value.__cause__ is None
+    assert error.value.__suppress_context__  # la trace affichee ne montre pas l'erreur d'origine
 
 
-def test_an_empty_key_is_refused_at_start() -> None:
+@pytest.mark.parametrize("adapter", [MistralSpeech, GroqSpeech])
+def test_an_empty_key_is_refused_at_start(adapter: Any) -> None:
     with pytest.raises(ValueError):
-        GroqSpeech("")
+        adapter("")
 
 
 @pytest.mark.anyio
+@both_engines
 @pytest.mark.parametrize("status", [201, 301, 302, 307])
-async def test_only_a_200_is_a_transcript_even_if_it_looks_like_one(status: int) -> None:
-    """Une redirection ou un autre statut n'est jamais lu comme un texte."""
-    provider = groq(lambda request: httpx2.Response(status, json={"text": "piège"}))
+async def test_only_a_200_is_a_transcript_even_if_it_looks_like_one(
+    adapter: Any, key: str, status: int
+) -> None:
+    """Une redirection n'est pas suivie, et aucun autre statut n'est lu comme un texte."""
+    calls: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request.url.host)
+        return httpx2.Response(
+            status, json={"text": "piège"}, headers={"Location": "https://ailleurs.test/"}
+        )
+
     with pytest.raises(SpeechError) as error:
-        await provider.transcribe(AUDIO, "ogg", "audio/ogg", "fr")
+        await engine(adapter, key, handler).transcribe(AUDIO, "ogg", "audio/ogg", "fr")
     assert error.value.kind == "unavailable"
+    assert len(calls) == 1 and calls != ["ailleurs.test"]
 
 
 # ------------------------------------------------------------------ racines de composition

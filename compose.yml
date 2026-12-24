@@ -85,7 +85,10 @@ services:
       LORAKUS_ANTHROPIC_API_KEY: ${LORAKUS_ANTHROPIC_API_KEY:-}
       LORAKUS_AI_KILL_SWITCH: ${LORAKUS_AI_KILL_SWITCH:-false}
       LORAKUS_AI_MONTHLY_BUDGET_USD: ${LORAKUS_AI_MONTHLY_BUDGET_USD:-3.00}
-      # Dictee (PR 63, ADR 0045) : transcription Groq du bouton micro ; vide = pas de micro.
+      # Dictee (PR 63 et 63b, ADR 0045) : transcription du bouton micro. Moteur vide = Mistral si
+      # sa cle existe, sinon Groq ; aucune cle = pas de micro.
+      LORAKUS_SPEECH_PROVIDER: ${LORAKUS_SPEECH_PROVIDER:-}
+      LORAKUS_MISTRAL_API_KEY: ${LORAKUS_MISTRAL_API_KEY:-}
       LORAKUS_GROQ_API_KEY: ${LORAKUS_GROQ_API_KEY:-}
       # Notifications (ADR 0042) : l'API ne recoit que la cle VAPID PUBLIQUE (abonnements).
       LORAKUS_VAPID_PUBLIC_KEY: ${LORAKUS_VAPID_PUBLIC_KEY:-}
@@ -130,6 +133,8 @@ services:
       LORAKUS_AI_MONTHLY_BUDGET_USD: ${LORAKUS_AI_MONTHLY_BUDGET_USD:-3.00}
       # Messages vocaux Telegram (PR 63, ADR 0045) : meme transcription que la dictee ; sans
       # cle, un message vocal recoit une explication.
+      LORAKUS_SPEECH_PROVIDER: ${LORAKUS_SPEECH_PROVIDER:-}
+      LORAKUS_MISTRAL_API_KEY: ${LORAKUS_MISTRAL_API_KEY:-}
       LORAKUS_GROQ_API_KEY: ${LORAKUS_GROQ_API_KEY:-}
     healthcheck:
       # Battement de coeur ecrit a chaque tour de boucle : un worker bloque est detecte.

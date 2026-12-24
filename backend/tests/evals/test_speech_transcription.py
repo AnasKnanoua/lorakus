@@ -1,4 +1,7 @@
-"""Banc : transcrire la voix (PR 63, ADR 0045), avec le vrai fournisseur a la demande.
+"""Banc : transcrire la voix (PR 63 et 63b, ADR 0045), avec les vrais moteurs a la demande.
+
+Un passage et un rapport par moteur dont la cle d'evaluation existe ; un moteur sans cle est
+saute, et le resume du job le dit « non mesure ».
 
 Clips en voix synthetique (espeak-ng, fr), generes pour ce banc : aucune voix reelle dans le
 depot. Ils sont plus difficiles qu'une vraie voix (prononciation robotique) ; la recette avec
@@ -10,6 +13,9 @@ invente des phrases sur un silence ; le Transcriber doit les refuser).
 
 Avec le faux fournisseur, a chaque CI : le chemin complet (Transcriber, rapport) est rejoue.
 Le rapport garde le texte brut de chaque reponse, ratee ou non.
+
+Le vocabulaire fourni aux moteurs contient des mots courants (« TP », « partiels ») presents
+dans deux clips : le banc mesure le reglage de la production, vocabulaire compris.
 """
 
 import json
@@ -17,22 +23,34 @@ import os
 import time
 import unicodedata
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from lorakus.ai.providers.groq_speech import MODEL, GroqSpeech
+from lorakus.ai.providers import groq_speech, mistral_speech
+from lorakus.ai.providers.groq_speech import GroqSpeech
+from lorakus.ai.providers.mistral_speech import MistralSpeech
 from lorakus.ai.speech import FakeSpeech, SpeechRefusedError, SpeechToText, Transcriber
 
 pytestmark = pytest.mark.anyio
 
-API_KEY = os.environ.get("LORAKUS_EVAL_GROQ_API_KEY", "")
+# Moteur -> (cle d'evaluation, modele, adaptateur). Memes noms que LORAKUS_SPEECH_PROVIDER.
+ENGINES: dict[str, tuple[str, str, Callable[[str], SpeechToText]]] = {
+    "mistral": (
+        os.environ.get("LORAKUS_EVAL_MISTRAL_API_KEY", ""),
+        mistral_speech.MODEL,
+        MistralSpeech,
+    ),
+    "groq": (os.environ.get("LORAKUS_EVAL_GROQ_API_KEY", ""), groq_speech.MODEL, GroqSpeech),
+}
 WER_OBJECTIVE = 0.20  # fixe avant mesure
 CLIPS = Path(__file__).parent / "speech"
 CASES: list[dict[str, Any]] = json.loads((CLIPS / "cases.json").read_text("utf-8"))["cases"]
-REPORT = os.environ.get("LORAKUS_SPEECH_EVAL_REPORT", "")
+# Dossier des rapports : un fichier <moteur>.json par moteur mesure.
+REPORTS = os.environ.get("LORAKUS_SPEECH_EVAL_REPORTS", "")
 
 
 class Unlimited:
@@ -64,18 +82,8 @@ def test_word_error_rate_counts_words_not_accents() -> None:
     assert wer("un deux", "un deux trois quatre") == 1.0
 
 
-def provider() -> tuple[str, SpeechToText]:
-    if API_KEY:
-        return f"groq:{MODEL}", GroqSpeech(API_KEY)
-    # Faux fournisseur : il rend le texte attendu, et une phrase inventee pour le silence.
-    replies = [
-        case["expected"] or "Sous-titres réalisés par la communauté d'Amara.org" for case in CASES
-    ]
-    return "fake", FakeSpeech(replies)
-
-
-async def test_transcription_bench() -> None:
-    name, speech = provider()
+async def evaluate(name: str, speech: SpeechToText) -> dict[str, Any]:
+    """Passage complet du banc pour un moteur : WER moyen, silence, detail de chaque clip."""
     transcriber = Transcriber(speech, Unlimited())
     results: list[dict[str, Any]] = []
     for case in CASES:
@@ -109,17 +117,45 @@ async def test_transcription_bench() -> None:
     scored = [r["wer"] for r in results if r["wer"] is not None]
     mean = sum(scored) / len(scored)
     silence_ok = all(r["passed"] for r in results if r["expected"] is None)
-    report = {
+    return {
         "model": name,
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
         "mean_wer": round(mean, 3),
         "objective_wer": WER_OBJECTIVE,
         "silence_refused": silence_ok,
+        "passed": mean <= WER_OBJECTIVE and silence_ok,
         "cases": results,
     }
-    if REPORT:
-        Path(REPORT).write_text(  # noqa: ASYNC240 (fin du banc, rien ne tourne en parallele)
+
+
+def failures(report: dict[str, Any]) -> str:
+    failed = [r for r in report["cases"] if not r["passed"]]
+    return json.dumps(failed, ensure_ascii=False, indent=2)
+
+
+async def test_the_bench_itself_with_a_fake_engine() -> None:
+    """A chaque CI : le texte attendu passe, une phrase inventee sur le silence est refusee."""
+    invented = "Sous-titres réalisés par la communauté d'Amara.org"
+    report = await evaluate("fake", FakeSpeech([c["expected"] or invented for c in CASES]))
+    assert report["passed"], failures(report)
+    assert report["mean_wer"] == 0
+
+    # Un moteur qui entend autre chose, ou du texte dans le silence, rate le banc.
+    wrong = await evaluate("fake", FakeSpeech(["tout autre chose"] * len(CASES)))
+    assert not wrong["passed"] and not wrong["silence_refused"]
+    assert wrong["cases"][0]["heard"] == "tout autre chose"  # texte brut garde
+    talkative = [c["expected"] or "Je vous écoute." for c in CASES]
+    assert not (await evaluate("fake", FakeSpeech(talkative)))["passed"]
+
+
+@pytest.mark.parametrize("engine", sorted(ENGINES))
+async def test_a_real_engine_meets_the_objectives(engine: str) -> None:
+    key, model, adapter = ENGINES[engine]
+    if not key:
+        pytest.skip(f"{engine} non mesure : cle d'evaluation absente (model-eval.yml)")
+    report = await evaluate(f"{engine}:{model}", adapter(key))
+    if REPORTS:
+        (Path(REPORTS) / f"{engine}.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2), "utf-8"
         )
-    failed = [r for r in results if not r["passed"]]
-    assert mean <= WER_OBJECTIVE and silence_ok, json.dumps(failed, ensure_ascii=False, indent=2)
+    assert report["passed"], failures(report)
