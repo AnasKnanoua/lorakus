@@ -342,7 +342,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Rappel quotidien de révision (page « Révisions », lien privé réglé dans l'application), puis PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
-3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h dans `docs/maquettes/pr65/README.md`, à relire par le propriétaire ; aucun code avant la fusion de la PR du rappel de révision.
+3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; aucun code avant la fusion de la PR du rappel de révision.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

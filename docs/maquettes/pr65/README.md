@@ -2,7 +2,7 @@
 
 Le 2026-12-24, le propriétaire a choisi **La feuille** parmi trois maquettes (décision D-U). Les trois restent dans [index.html](index.html), à ouvrir dans un navigateur ; `index.html#feuille` ouvre directement la maquette retenue. Tout ce qu'on y voit est inventé. L'inventaire des 46 blocs actuels (où va chacun, et pourquoi) est en bas de la même page.
 
-**Statut : découpage proposé, à relire par le propriétaire. Aucun code de production n'est écrit.**
+**Statut : découpage et ajouts validés par le propriétaire le 2026-12-24. Aucun code de production n'est écrit ; 65a commence après la fusion de la PR du rappel de révision.**
 
 ## Ce qui est décidé
 
@@ -12,13 +12,13 @@ Le 2026-12-24, le propriétaire a choisi **La feuille** parmi trois maquettes (d
 - **Tri par des règles, sans IA** : quelques mots et une date suffisent, le résultat est immédiat et corrigeable. Une phrase notée ne part chez aucun fournisseur d'IA. Un modèle de langage serait plus lent, et le ML n'a pas de données ici.
 - **Écarts** : 4, 8, 12, 20, 32, 52 (Fibonacci × 4), soit les crans Tailwind 1, 2, 3, 5, 8, 13. Pour les écarts seulement ; une cible tactile fait 44 px au minimum.
 
-## Trois points à valider par le propriétaire
+## Trois ajouts à la maquette, validés par le propriétaire
 
 La maquette ne les montrait pas, ou les montrait autrement.
 
-1. **Poser une question.** Sur la maquette, tout ce qu'on écrit est noté. Il faut un quatrième choix, **« Demander »**, choisi tout seul si la phrase finit par « ? » ou commence par « Rappelle-moi » : elle ouvre alors une conversation, comme aujourd'hui. Sans lui, le chat serait perdu.
-2. **Un devoir sans date.** La maquette l'acceptait. Proposition : demander la date avant de noter (demain, vendredi, dans une semaine, autre), car sans date aucun rappel ne peut partir. Le texte reste dans le champ en attendant.
-3. **Un projet avec une date.** La maquette ignorait la date. Proposition : si la phrase en contient une, créer une première étape datée, « Finir le projet ». Aujourd'hui un projet sans étape datée ne déclenche jamais de rappel.
+1. **Poser une question.** Sur la maquette, tout ce qu'on écrit est noté. Un quatrième choix s'ajoute, **« Demander »**, choisi tout seul si la phrase finit par « ? » ou commence par « Rappelle-moi » : elle ouvre alors une conversation, comme aujourd'hui. Sans lui, le chat serait perdu.
+2. **Un devoir sans date.** La maquette l'acceptait. Lorakus demande la date avant de noter (demain, vendredi, dans une semaine, autre), car sans date aucun rappel ne peut partir. Le texte reste dans le champ en attendant.
+3. **Un projet avec une date.** La maquette ignorait la date. Si la phrase en contient une, Lorakus crée une première étape datée, « Finir le projet ». Aujourd'hui un projet sans étape datée ne déclenche jamais de rappel.
 
 ## Les PR
 
