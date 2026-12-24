@@ -1,6 +1,8 @@
 """Derniere declaration « je vais dormir » / « je suis debout » (migration 0020). RLS forcee.
 
-Une seule ligne par utilisateur, remplacee a chaque declaration : aucun historique (ADR 0044).
+Plus rien ne l'ecrit ni ne s'en sert depuis que le sommeil ne retient plus les notifications
+(D-T, 2026-12-24, ADR 0044 amende). La table reste une version de plus (ADR 0011 : supprimer en
+deux temps) ; tant qu'elle existe, elle est dans l'export « Mes donnees ».
 """
 
 import uuid

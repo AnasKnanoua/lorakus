@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -104,3 +104,21 @@ Le worker reçoit donc la clé du fournisseur d'IA (racine de composition comme 
 **Écarté** : un verdict décidé par le modèle (D-M) ; des boutons sous chaque message Telegram sans modèle (fiable, mais « non je sors avec des potes » n'aurait pas été compris : choix du propriétaire) ; les messages vocaux Telegram, reportés à la PR 63 (un seul moteur de transcription, une seule décision de confidentialité).
 
 **Limite connue** : un modèle manipulé par un texte piégé (agenda, titre de tâche) peut au pire marquer vu ou repousser un rappel non critique, ou déclarer le sommeil, comme deux gestes de l'utilisateur ; une urgence critique passe toujours. Corpus : position 10 ; banc : 5 cas de chat et un banc de 13 messages Telegram (objectifs fixés avant mesure : 90 % d'intentions justes, 100 % des pièges sans effet).
+
+## Amendement du 2026-12-24 (D-T) : le sommeil ne retient plus rien
+
+Décision du propriétaire : deviner quand il dort marche mal, et recevoir une notification en dormant ne le dérange pas. Ce qui compte pour lui, c'est qu'un rappel parte.
+
+**Supprimé** : la règle « `asleep` ou `silent` : attendre » de l'ordre du niveau 2, pour tous les niveaux d'urgence. Une notification peut partir à toute heure, la nuit comprise, et même si l'application n'a pas été ouverte depuis des jours.
+
+**Inchangé** : la carte d'abord, les délais de `LEVEL1_IGNORED_AFTER` (24 h, 3 h, aucun), l'attente de la fin d'un créneau de l'agenda, 3 notifications par jour (sauf urgence critique), le plafond de 10 sans exception, une seule notification par cause.
+
+L'ordre du niveau 2 devient : délai selon l'urgence ; créneau de l'agenda en cours ; plafond, puis budget ; envoyer. La politique ne reçoit plus rien sur l'activité ni sur l'heure de la journée ; un test fige la liste de ce qu'elle sait.
+
+**Retiré, faute de consommateur** : l'estimation de l'éveil (`lorakus/core/presence/`, règles et service), les routes `GET` et `PUT /api/v1/account/presence`, le bloc « Je vais dormir » de Ma journée, l'outil du chat `assistant.declare_presence`, les commandes `/dodo` et `/debout` du bot, et l'éveil dans la décision enregistrée (il ne justifie plus rien).
+
+**Gardé** :
+- la table `core_presence` et sa ligne dans l'export « Mes données » : plus rien ne l'écrit ni ne la lit. Elle sera supprimée une version plus tard (ADR 0011) ;
+- les intentions `dormir` et `debout` du modèle sur Telegram, sans effet : « bon je dors » reçoit une politesse au lieu de finir dans la boîte à idées. La consigne du modèle ne change pas, donc la mesure du banc Telegram reste valable.
+
+**Conséquences** : une notification peut réveiller ; c'est voulu. Le budget se renouvelle à minuit, donc un rappel retenu par le budget de la veille part juste après minuit, et une nuit à cheval sur deux jours peut en compter jusqu'à 6 (3 avant minuit, 3 après), plus les rappels critiques. Les cartes déjà en base gardent dans « Pourquoi ? » l'ancien texte de leur règle, jusqu'à leur échéance. Pour une nuit calme, le mode « Ne pas déranger » du téléphone reste le bon outil. L'exception envisagée pour le seul rappel de révision (partir malgré l'inactivité) n'a plus lieu d'être.

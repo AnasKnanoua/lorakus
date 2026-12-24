@@ -347,7 +347,8 @@ class DataExportService:
             )
         return {
             "telegram": [dict(row) for row in telegram],
-            # Derniere declaration « je vais dormir » / « je suis debout » (PR 60, ADR 0044).
+            # Ancienne declaration « je vais dormir » : plus utilisee (D-T), exportee tant que
+            # la table existe.
             "presence": [dict(row) for row in presence],
             "preparations": [dict(row) for row in preparations],
             "signals": [dict(row) for row in signals],

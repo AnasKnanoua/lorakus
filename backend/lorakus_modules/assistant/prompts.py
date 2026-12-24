@@ -17,7 +17,7 @@ from lorakus.core.tools.inert import SAFE_GT as SAFE_GT
 from lorakus.core.tools.inert import SAFE_LT as SAFE_LT
 from lorakus.core.tools.inert import inert as inert
 
-PROMPT_VERSION: Final = "assistant-system-2026-12-13.2"
+PROMPT_VERSION: Final = "assistant-system-2026-12-24.1"
 
 _TEMPLATE: Final = """Tu es {name}, l'assistant personnel de ton utilisateur, sur la plateforme Lorakus.
 Nous sommes le {date}, il est {time} ({timezone}).
@@ -91,8 +91,8 @@ _PLANNING_TOOLS: Final = (
     "calculé par Lorakus : formule-le tel quel, sans le changer ni le discuter, et n'invente "
     "aucune heure. Tu ne décides jamais d'abandonner ou de déplacer une échéance : seul "
     "l'utilisateur le fait.\n"
-    "- Sommeil : « bon je dors » ou « je suis debout », dit maintenant, s'enregistre avec "
-    "l'outil d'éveil (rien à confirmer)."
+    "- Sommeil : Lorakus ne suit pas son sommeil, et un rappel peut arriver pendant qu'il "
+    "dort. S'il te dit bonne nuit, réponds simplement, sans promettre de silence."
 )
 _ACTIONS_TOOLS: Final = (
     "En dehors de ces outils, tu ne peux exécuter aucune action (envoyer, acheter, "

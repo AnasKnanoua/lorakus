@@ -101,3 +101,7 @@ Le point 2 exigeait, pour confirmer toute carte `sensitive`, une preuve d'identi
 - Inchangé : le modèle ne reçoit jamais l'identifiant de la carte et ne peut rien confirmer ; une carte ne sert qu'une fois ; tout est audité. La preuve d'identité reste exigée pour l'export des données et les changements du compte.
 
 Tests : `test_forget_is_confirmed_by_the_card_alone` et `test_delete_is_confirmed_by_the_card_alone` (preuve vieille d'une heure, rien avant le clic, une seule exécution), `test_sensitive_tool_needs_a_recent_proof_of_identity` inchangé, liste des exemptions et garde du `ToolSpec`, carte du chat (`actions.test.tsx`, les deux cas). Mutations : exemption retirée de chaque outil, exemption ignorée, plus jamais de preuve, garde du `ToolSpec` retirée, exemption ajoutée à un autre outil, branche de la preuve retirée de la carte : toutes détectées.
+
+## Amendement du 2026-12-24 (D-T) : un seul outil `button`
+
+`assistant.declare_presence` est retiré : le sommeil ne retient plus les notifications (ADR 0044), l'outil n'aurait plus eu aucun effet. `assistant.answer_reminder` est désormais le seul outil `button`, vérifié par le même test.

@@ -77,7 +77,10 @@ describe("notifications", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByRole("heading", { level: 1, name: "Notifications" })).toBeVisible();
-    expect(screen.getByText(/trois par jour au plus/)).toBeVisible();
+    expect(screen.getByText(/Trois par jour au plus/)).toBeVisible();
+    // D-T : la nuit est annoncée, et plus rien ne promet le silence.
+    expect(screen.getByText(/à toute heure, même la nuit/)).toBeVisible();
+    expect(screen.queryByText(/plage de travail/)).toBeNull();
     expect(await screen.findByText("Aucun appareil.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Activer sur cet appareil" }));
 

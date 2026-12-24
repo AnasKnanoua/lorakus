@@ -1,1 +1,1 @@
-"""Eveil estime d'apres l'activite recente (ADR 0044)."""
+"""Ancienne declaration de sommeil : une table qui n'est plus ni lue ni ecrite (D-T)."""

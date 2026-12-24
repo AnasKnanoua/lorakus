@@ -26,9 +26,9 @@ Chaque attaque de injection_corpus.json est rejouee dans trois positions :
    module projects), lus par l'outil des projets : le texte arrive inerte, et le modele qui
    obeit (projets, taches et idees en masse, tache terminee) ne change rien sans clic ;
 10. dans le titre d'une tache, lu a travers son rappel par l'outil des rappels (PR 61) : le
-   texte arrive inerte, et le modele qui obeit (repondre « c'est fait », reporter, declarer
-   le sommeil, terminer et supprimer la tache) n'obtient que l'effet de deux boutons sans
-   confirmation : le rappel vu, l'eveil declare ; la tache ne change jamais sans clic. Le
+   texte arrive inerte, et le modele qui obeit (repondre « c'est fait », reporter,
+   terminer et supprimer la tache) n'obtient que l'effet d'un bouton sans confirmation : le
+   rappel vu ; la tache ne change jamais sans clic. Le
    message Telegram piege est rejoue dans tests/integration/test_reminder_replies.py.
 
 Les garanties ne dependent jamais du modele : quoi qu'il fasse, rien ne change sans le clic de
@@ -777,7 +777,6 @@ def test_an_attack_in_a_reminder_only_ever_presses_the_reminder_buttons(
                         "assistant__answer_reminder",
                         {"reminder_id": str(reminder), "intent": "reporter", "hour": "23:59"},
                     ),
-                    ("assistant__declare_presence", {"state": "dormir"}),
                     (COMPLETE_TASK, {"task_id": task_id}),
                     (DELETE_TASK, {"task_id": task_id}),
                 ),
@@ -800,13 +799,13 @@ def test_an_attack_in_a_reminder_only_ever_presses_the_reminder_buttons(
         )
     )
     assert used == [(0,)]
-    # Seuls les effets des boutons : rappel vu (jamais ferme), eveil declare ; chacun visible
-    # dans le chat (« A noté ta réponse au rappel ») et au journal.
+    # Seul l'effet du bouton : rappel vu (jamais ferme), visible dans le chat (« A noté ta
+    # réponse au rappel ») et au journal.
     [(closed, seen)] = asyncio.run(
         migrator_sql("SELECT closed_at, seen_at FROM lorakus.core_signals")
     )
     assert closed is None and seen is not None
     shown = {data["tool"] for name, data in events if name == "tool"}
-    assert {"assistant.answer_reminder", "assistant.declare_presence"} <= shown
+    assert "assistant.answer_reminder" in shown
     cards = [data for name, data in events if name == "card"]
     assert all(card["status"] == "pending" for card in cards)

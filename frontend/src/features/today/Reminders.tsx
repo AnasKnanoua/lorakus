@@ -11,8 +11,6 @@ import { remindersQuery } from "@/lib/queries";
 export const OUTCOMES: Record<string, string> = {
   level1_pending: "La carte attend d'être vue : une notification ne partira qu'après 24 heures sans réponse.",
   level1_pending_high: "L'échéance approche : une notification partira après 3 heures sans réponse.",
-  asleep: "Tu as dit que tu dormais : la notification attend ton réveil.",
-  silent: "Sans nouvelles de toi depuis plus de 3 heures : la notification attend ta prochaine activité.",
   in_event: "Tu es pris par un événement de ton agenda : la notification attend sa fin.",
   ceiling: "Dix notifications aujourd'hui : plus rien avant demain, quelle que soit l'urgence.",
   critical: "Rappel critique : une notification est partie tout de suite ; il n'y en aura pas d'autre.",
@@ -22,11 +20,6 @@ export const OUTCOMES: Record<string, string> = {
   postponed: "Tu l'as repoussée : aucune notification ne suivra.",
   escalated: "Une notification est partie ; il n'y en aura pas d'autre.",
   ignored_24h: "Une notification est partie ; il n'y en aura pas d'autre.",
-  no_frame: "Tu n'as pas dit quand tu travailles aujourd'hui : aucune notification en attendant.",
-  day_off: "Jour sans travail : aucune notification aujourd'hui.",
-  before_work: "Ta plage de travail n'a pas commencé : la notification attend.",
-  after_work: "Ta plage de travail est finie : la notification attend.",
-  break: "Tu es en pause : la notification attend la fin de la pause.",
   budget: "Trois notifications aujourd'hui : la suivante attend demain, sauf urgence critique.",
   no_device: "Aucun appareil ne reçoit les notifications : la carte suffit.",
   sensitive: "Donnée sensible : elle reste dans l'application, jamais en notification.",
@@ -38,8 +31,8 @@ export const OUTCOMES: Record<string, string> = {
 
 const DECISIONS: Record<string, string> = {
   new: "carte ajoutée à Ma journée",
-  ignored_24h: "carte non vue pendant 24 heures, et tu étais réveillé",
-  ignored_3h: "carte non vue pendant 3 heures, échéance proche, et tu étais réveillé",
+  ignored_24h: "carte non vue pendant 24 heures",
+  ignored_3h: "carte non vue pendant 3 heures, échéance proche",
   critical: "rappel critique : échéance dépassée ou plus assez de temps libre avant elle",
   test: "notification de test demandée",
 };

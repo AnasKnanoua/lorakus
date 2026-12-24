@@ -3,7 +3,7 @@
 Regle (scenario 4) : une tache ouverte a rendre dans 3 jours ou moins, dont aucune etape n'est
 terminee, donne UN signal `focus.deadline_soon`. Le Sergent ne notifie jamais lui-meme : la
 politique d'intervention du Core montre d'abord une carte (niveau 1), puis, seulement si elle
-n'a pas ete vue en 24 h, une notification pendant ta plage de travail (niveau 2).
+n'a pas ete vue dans le delai de son urgence, une notification (niveau 2, ADR 0044).
 
 - Un seul job (`focus.deadline_watch`, toutes les 10 minutes) pour tous les utilisateurs qui
   ont le Sergent active (MODULE_SYSTEM.md §11) ; chacun est traite sous sa propre RLS.
@@ -49,7 +49,7 @@ OVERDUE_DAYS: Final = 5
 RULE: Final = (
     "Sergent : une tâche à rendre dans 3 jours ou moins, sans étape terminée, donne un seul "
     "rappel. Notification si la carte n'est pas vue : après 24 h, 3 h si l'échéance approche, "
-    "tout de suite si le temps manque ; ni pendant ton sommeil ni en cours, sauf urgence."
+    "tout de suite si le temps manque ; jamais pendant un cours, sauf urgence."
 )
 OVERDUE_RULE: Final = (
     "Sergent : une tâche dont l'échéance est passée depuis 5 jours au plus donne un seul "
