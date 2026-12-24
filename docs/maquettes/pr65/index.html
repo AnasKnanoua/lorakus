@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquettes Lorakus</title>
+<meta name="claude:search" content="Trois maquettes cliquables d'un assistant personnel sur téléphone et ordinateur : l'orbe, la feuille et le fil. On y essaie l'accueil, la prise de note, l'arrivée depuis une notification, « quoi faire » et les réglages, puis on lit une comparaison, une recommandation et l'inventaire des écrans actuels. Fond bleu nuit, accents jade.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..600&display=swap">
+<style>
+/* Jetons repris de frontend/src/styles.css (« encre de nuit et aurore »). */
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#f6f7f9,#0b0e13);--surface:light-dark(#eef0f4,#0e1218);--raised:light-dark(#fff,#161b23);
+  --hover:light-dark(#e6e9ee,#1a2029);--line:light-dark(#dce0e7,#232a35);
+  --ink:light-dark(#121722,#eceef2);--muted:light-dark(#3f4855,#b6bdc8);--faint:light-dark(#5f6978,#8b94a3);
+  --accent:light-dark(#0e7563,#4fd9bd);--on-accent:light-dark(#fff,#04201a);--soft:light-dark(#ddf1ec,#10302a);
+  --violet:light-dark(#6e5ce6,#8b7bf7);--danger:light-dark(#b3261e,#f2a49b);
+  --glow-a:light-dark(rgb(14 117 99/.2),rgb(79 217 189/.26));--glow-b:light-dark(rgb(110 92 230/.13),rgb(139 123 247/.2));
+  --float:0 14px 44px -18px light-dark(rgb(18 23 34/.28),rgb(0 0 0/.75));
+  /* Fibonacci x 4 : 1 2 3 5 8 13 */
+  --s1:4px;--s2:8px;--s3:12px;--s5:20px;--s8:32px;--s13:52px;
+  --out:cubic-bezier(.2,.8,.2,1);
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Inter,system-ui,sans-serif;font-optical-sizing:auto;-webkit-font-smoothing:antialiased;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3,p,ul,ol,dl,dd{margin:0;padding:0}ul,ol{list-style:none}
+h1,h2,h3{font-weight:600;letter-spacing:-.02em;text-wrap:balance}
+button,input,textarea,select{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;text-align:inherit;touch-action:manipulation}
+svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+::selection{background:color-mix(in srgb,var(--accent) 30%,transparent)}
+textarea,input{caret-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* ---------------------------------------------------------------- pièces communes */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:52px;padding:0 var(--s5);border-radius:26px;font-weight:500;transition:transform 140ms var(--out),background-color 140ms}
+.btn:active,.icon:active,.orb-btn:active{transform:scale(.97)}
+.btn.main{background:var(--accent);color:var(--on-accent)}
+.btn.soft{background:var(--raised)}
+.btn.quiet{color:var(--muted)}
+.btn.small{min-height:44px;padding:0 var(--s3);font-size:15px}
+.btn.red{color:var(--danger)}
+.icon{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;color:var(--muted);transition:transform 140ms var(--out),background-color 140ms}
+@media(hover:hover){.btn.soft:hover,.btn.quiet:hover,.icon:hover,.row:hover{background:var(--hover)}.btn.main:hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}}
+.orb{--accent:#4fd9bd;--violet:#8b7bf7;display:block;position:relative;border-radius:50%;width:100%;aspect-ratio:1;background:
+  radial-gradient(circle at 34% 28%,rgb(255 255 255/.85) 0 5%,transparent 30%),
+  radial-gradient(circle at 70% 75%,var(--violet) 0,transparent 62%),
+  radial-gradient(circle at 40% 40%,var(--accent) 0,color-mix(in srgb,var(--accent) 55%,var(--violet)) 70%);
+  box-shadow:inset 0 -3px 10px rgb(0 0 0/.25)}
+
+/* ---------------------------------------------------------------- l'application */
+.app{container:app/size;position:relative;width:100%;height:100%;overflow:clip;background:var(--bg);isolation:isolate}
+.stage,.page,.lock{position:absolute;inset:0}
+.app *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}.shot *{scrollbar-width:none}
+.top{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);padding:var(--s2) var(--s3);min-height:64px}
+.page{background:var(--bg);overflow-y:auto;overscroll-behavior:contain;z-index:3;animation:in 260ms var(--out)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+.col{max-width:640px;margin:auto;padding:0 var(--s5) var(--s13)}
+.page h1{font-size:28px;line-height:34px;margin:var(--s3) 0 var(--s8)}
+.group{margin-bottom:var(--s8)}
+.group h2{font-size:14px;font-weight:500;letter-spacing:0;color:var(--faint);margin-bottom:var(--s2)}
+.row{display:flex;align-items:center;gap:var(--s3);width:calc(100% + 24px);min-height:52px;margin:0 -12px;padding:var(--s2) var(--s3);border-radius:12px;transition:background-color 140ms}
+.row>span{flex:1}.row b{display:block;font-weight:400;line-height:22px}
+.row small{display:block;font-size:14px;line-height:20px;color:var(--faint)}
+.row>svg{color:var(--faint)}
+.lead{color:var(--muted);max-width:56ch}
+.acts{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.toast{position:absolute;z-index:5;left:50%;top:var(--s3);translate:-50% 0;width:max-content;max-width:calc(100% - 40px);padding:var(--s3) var(--s5);border-radius:26px;background:var(--soft);font-size:15px;line-height:20px;opacity:0;transform:translateY(-16px);transition:opacity 240ms,transform 240ms var(--out);pointer-events:none}
+.toast.on{opacity:1;transform:none}
+
+/* une seule chose à faire */
+.one h1{font-size:32px;line-height:38px;font-weight:500;letter-spacing:-.025em}
+.one .meta{margin:var(--s3) 0 var(--s8);color:var(--muted)}
+.one .why{margin-top:var(--s5);color:var(--muted);font-size:15px;max-width:44ch}
+.one .acts{align-items:center}
+.one .ask-why{flex-basis:100%;justify-content:flex-start;padding:0;min-height:44px;border-radius:12px}.a .one .ask-why{justify-content:center}
+@media(hover:hover){.one .ask-why:hover{background:none;color:var(--ink)}}
+
+/* puces avant l'envoi */
+.kinds,.facts{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.facts:not(:empty){margin-top:var(--s2)}
+.chip{position:relative;display:inline-flex;align-items:center;gap:var(--s2);min-height:44px;padding:0 var(--s3);border-radius:22px;background:var(--raised);font-size:15px;color:var(--muted);transition:background-color 160ms,color 160ms}
+.chip svg{width:18px;height:18px}
+.chip[aria-checked=true]{background:var(--soft);color:var(--ink)}.chip[aria-checked=true] svg{color:var(--accent)}
+.chip input,.chip select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.chip input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.chip:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.chip.ask{color:var(--ink);background:none;box-shadow:inset 0 0 0 1px var(--line)}
+
+/* champ */
+.field{display:flex;align-items:flex-end;gap:var(--s1);background:var(--raised);border-radius:28px;padding:var(--s1) var(--s1) var(--s1) var(--s5);box-shadow:var(--float)}
+.field textarea{flex:1;border:0;outline:0;background:none;resize:none;padding:var(--s3) 0;font-size:17px;line-height:24px;height:48px;max-height:168px}
+textarea::placeholder{color:var(--faint);opacity:1}
+.go{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--accent);color:var(--on-accent);transition:transform 140ms var(--out),opacity 140ms}
+.go:active{transform:scale(.95)}.go[disabled]{opacity:.35;cursor:default}
+
+/* écran verrouillé, commun aux trois : c'est Android qui l'affiche */
+.lock{z-index:6;background:linear-gradient(#1a2233,#0a0d13 70%);color:#eceef2;display:flex;flex-direction:column;align-items:center;padding:var(--s13) var(--s5);animation:in 260ms var(--out)}
+.lock time{font-size:76px;line-height:1;font-weight:400;letter-spacing:-.04em;margin-top:var(--s8)}
+.lock p{color:#b6bdc8}
+.notif{margin-top:var(--s13);width:100%;max-width:400px;display:flex;gap:var(--s3);padding:var(--s5);border-radius:26px;background:#232a35;text-align:left;transition:transform 140ms var(--out)}
+.notif:active{transform:scale(.98)}
+.notif .orb{width:32px;height:32px;flex:none;--accent:#4fd9bd;--violet:#8b7bf7}.notif b{display:block;font-weight:500;line-height:22px}.notif small{font-size:15px;color:#b6bdc8;display:block;margin-top:var(--s1)}
+.lock .hint{margin-top:auto;font-size:14px}
+
+/* ---------------------------------------------------------------- A. l'orbe */
+.a .stage{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.a .mid{overflow-y:auto;padding:0 var(--s5) var(--s5);display:flex;flex-direction:column;align-items:center}
+.a .sphere{flex:none;width:260px;height:260px;margin:auto 0 0;transition:width 420ms var(--out),height 420ms var(--out),margin 420ms}
+.a .sphere canvas{width:100%;height:100%;display:block}
+.a .say{width:100%;max-width:560px;text-align:center;margin:var(--s5) auto auto}
+.a .say>p.big{font-size:28px;line-height:36px;letter-spacing:-.022em;font-weight:500;text-wrap:balance}
+.a .say .meta,.a .say .why{margin-left:auto;margin-right:auto}
+.a .say .acts,.a .say .kinds{justify-content:center}
+.a .say>.acts{margin-top:var(--s5)}
+.a .busy .sphere{width:132px;height:132px;margin-top:0}
+.a .busy .say{margin-bottom:0}
+.a .panel{text-align:left;margin-top:var(--s5);padding:0 var(--s3)}
+.a .bar{padding:var(--s2) var(--s3) max(var(--s3),env(safe-area-inset-bottom));width:100%;max-width:640px;margin:auto}
+.shim{color:var(--muted)}
+@container app (max-height:560px){.a .sphere{width:104px;height:104px}.a .busy .sphere{width:76px;height:76px}.a .say>p.big{font-size:22px;line-height:28px}.a .say>.acts{display:none}.a .busy .say>.acts{display:flex}}
+@container app (min-width:860px){
+  .a .sphere{width:320px;height:320px}
+  .a .mid.busy{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:center;gap:var(--s13);max-width:1100px;width:100%;margin:auto;height:100%}
+  .a .busy .sphere{width:320px;height:320px;margin:0 0 0 auto}
+  .a .busy .say{text-align:left;margin:0}
+  .a .busy .say .acts,.a .busy .say .kinds{justify-content:flex-start}.a .busy .meta,.a .busy .why{margin-left:0}
+  .a .panel{padding:0 var(--s3)}
+}
+
+/* ---------------------------------------------------------------- B. la feuille */
+.b .write{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.b .glow{position:absolute;z-index:-1;left:50%;bottom:-30%;width:150%;height:80%;translate:-50% 0;background:radial-gradient(closest-side,var(--glow-a),transparent),radial-gradient(closest-side at 50% 66%,var(--glow-b),transparent);opacity:.75;transform:scale(.9);transition:opacity 600ms,transform 600ms var(--out)}
+.b .typing .glow,.b .doing .glow{opacity:1;transform:none}
+.b .sheet{padding:var(--s3) var(--s5) var(--s5);width:100%;max-width:720px;margin:0 auto;display:flex;flex-direction:column}
+.b .sheet textarea{flex:1;width:100%;border:0;outline:0;background:none;resize:none;padding:0;font-size:28px;line-height:38px;letter-spacing:-.02em;font-weight:500}
+.b .typing .sheet textarea.long{font-size:20px;line-height:30px;letter-spacing:-.01em;font-weight:400}
+.b .foot{padding:0 var(--s5) max(var(--s5),env(safe-area-inset-bottom));width:100%;max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:var(--s5);align-items:center}
+.b .sorter{width:100%}
+.b .orb-btn{display:grid;justify-items:center;gap:var(--s2);font-weight:500;border-radius:26px;transition:transform 140ms var(--out)}
+.b .orb-btn .o{position:relative;width:76px}
+.b .orb-btn svg{position:absolute;inset:0;margin:auto;width:28px;height:28px;color:#04201a;stroke-width:2.5;opacity:0;transform:translateY(8px);transition:opacity 180ms,transform 180ms var(--out)}
+.b .typing .orb-btn svg{opacity:1;transform:none}
+.b .result{text-align:center}.b .result p{font-size:17px}.b .result .acts{justify-content:center}
+.b .one{padding:var(--s13) var(--s5) var(--s5);width:100%;max-width:720px;margin:0 auto;overflow-y:auto;align-content:end}
+.b .side{position:absolute;inset:0;background:var(--bg);z-index:2;overflow-y:auto;transform:translateX(100%);visibility:hidden;transition:transform 280ms var(--out),visibility 0s 280ms}
+.b .side.on{transform:none;visibility:visible;transition:transform 280ms var(--out)}
+.b .side h1{font-size:28px;line-height:34px}
+@container app (max-height:560px){
+  .b .foot{flex-direction:row;align-items:flex-end;justify-content:space-between;padding-bottom:var(--s3)}
+  .b .orb-btn .o{width:56px}.b .orb-btn{font-size:14px}.b .foot .orb-btn{margin-left:auto}.b .typing .orb-btn b{display:none}
+  .b .sheet textarea{font-size:24px;line-height:32px}
+}
+@container app (min-width:860px){
+  .b .stage{display:grid;grid-template-columns:minmax(0,1fr) 400px}
+  .b .write{position:relative;overflow:hidden}
+  .b .side{position:relative;transform:none;visibility:visible;background:var(--surface);z-index:0}
+  .b .to-side,.b .side .back{display:none}
+  .b .sheet{padding-top:var(--s13)}.b .sheet textarea{font-size:36px;line-height:48px}
+}
+
+/* mes choses */
+.tabs{display:flex;gap:var(--s1);margin:var(--s3) 0 var(--s5);padding:var(--s1);background:var(--raised);border-radius:26px}
+.tabs button{flex:1;min-height:44px;border-radius:22px;text-align:center;font-size:15px;color:var(--muted);transition:background-color 160ms,color 160ms}
+.tabs button[aria-selected=true]{background:var(--soft);color:var(--ink);font-weight:500}
+.late{color:var(--danger)!important}
+.track{display:block;height:4px;border-radius:2px;background:var(--line);margin-top:var(--s2);overflow:hidden}.track i{display:block;height:100%;background:var(--accent);border-radius:2px}
+.revrow{background:var(--raised);margin:0 0 var(--s5);width:100%;border-radius:16px;padding:var(--s3) var(--s5)}
+
+/* ---------------------------------------------------------------- C. le fil */
+.c .stage{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.c .scroll{overflow:auto;padding:0 var(--s5)}
+.thread{position:relative;max-width:640px;margin:0 auto;padding-bottom:var(--s8)}
+.thread::before{content:"";position:absolute;left:25px;top:26px;bottom:0;width:2px;background:linear-gradient(var(--accent),var(--violet) 40%,var(--line) 70%,transparent)}
+.node{position:relative;padding-left:72px;margin-top:calc(var(--s8) + var(--d,0)*7px)}
+.node::before{content:"";position:absolute;left:20px;top:8px;width:12px;height:12px;border-radius:50%;background:var(--bg);box-shadow:inset 0 0 0 2px var(--violet)}
+.node.now{margin-top:0;padding-bottom:var(--s3)}.node.now::before{display:none}
+.node.now>.orb{position:absolute;left:0;top:0;width:52px}
+.node>.when{display:block;font-size:14px;line-height:28px;color:var(--faint)}
+.node.now>.when{line-height:52px;color:var(--accent);font-size:16px;font-weight:500}
+.node .row{min-height:44px;padding-block:var(--s1)}
+.node.free::before{box-shadow:inset 0 0 0 2px var(--line)}
+.thread.focus .node:not(.now){opacity:.35}
+.c .one h1{font-size:28px;line-height:34px}.c .one .meta{margin-bottom:var(--s5)}
+.c .dock{padding:var(--s3) var(--s3) max(var(--s3),env(safe-area-inset-bottom));width:100%;max-width:680px;margin:auto}
+.c .dock .sorter:not(:empty){padding:0 var(--s2) var(--s3)}
+.node.new{animation:flash 1.6s var(--out)}
+@keyframes flash{from{background:var(--soft);border-radius:16px}}
+@container app (min-width:860px){
+  .c .scroll{display:flex;align-items:center;padding:0 var(--s13)}
+  .thread{display:flex;gap:var(--s8);max-width:none;margin:0;padding:0 var(--s13) var(--s8) 0;align-items:flex-start}
+  .thread::before{left:26px;right:0;top:25px;bottom:auto;width:auto;height:2px;background:linear-gradient(90deg,var(--accent),var(--violet) 40%,var(--line) 75%,transparent)}
+  .node{flex:none;width:220px;padding:64px 0 0;margin:0 0 0 calc(var(--d,0)*7px)}
+  .node.now{width:440px;padding-top:var(--s13)}.node::before{left:0;top:20px}.node .row{margin-left:-12px;width:calc(100% + 12px)}
+  .c .dock{padding-bottom:var(--s8)}
+}
+
+/* révisions */
+.rev-open{width:100%;min-height:76px;border-radius:38px;font-size:18px;justify-content:center}
+.days{display:flex;gap:var(--s1);justify-content:space-between}
+.days button{width:44px;height:44px;border-radius:50%;text-align:center;font-size:15px;background:var(--raised);color:var(--muted)}
+.days button[aria-pressed=true]{background:var(--soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+.set{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:52px}
+.set input,.edit input,.edit select{min-height:48px;padding:0 var(--s3);border:1px solid var(--line);border-radius:12px;background:var(--raised);font-size:16px}
+.edit{display:grid;gap:var(--s5);margin-bottom:var(--s8)}.edit label{display:grid;gap:var(--s2);font-size:14px;color:var(--faint)}.edit label>*{color:var(--ink);width:100%}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
+.tick{width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--faint);display:grid;place-items:center;flex:none}
+.tick.on{background:var(--accent);box-shadow:none;color:var(--on-accent)}.tick svg{width:16px;height:16px;color:inherit}
+
+/* ---------------------------------------------------------------- la page autour */
+.wrap{max-width:1160px;margin:0 auto;padding:0 max(20px,env(safe-area-inset-right)) 0 max(20px,env(safe-area-inset-left))}
+.intro{padding-block:var(--s8) var(--s5)}
+.intro h1{font-size:clamp(32px,5vw,48px);line-height:1.08;letter-spacing:-.03em}
+.intro p{margin-top:var(--s3);color:var(--muted);max-width:60ch}
+.pc{display:none}@media(min-width:760px){.pc{display:inline}}
+.picks{display:flex;gap:var(--s5);overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:20px;margin-inline:-20px;padding:var(--s1) 20px var(--s5);scrollbar-width:none}
+.pick{position:relative;flex:0 0 min(78%,320px);scroll-snap-align:start}
+.shot{display:block;cursor:pointer;position:relative;width:100%;aspect-ratio:412/800;border-radius:32px;overflow:hidden;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 20%,transparent),var(--float);transition:transform 200ms var(--out)}
+.shot:active{transform:scale(.985)}
+.shot .in{position:absolute;left:0;top:0;width:412px;height:800px;transform-origin:0 0;pointer-events:none}
+.pick h2{font-size:22px;line-height:28px;margin-top:var(--s5)}
+.pick p{color:var(--muted);margin:var(--s1) 0 var(--s3);font-size:15px;line-height:22px}
+section.part{padding-block:var(--s13)}
+section.part h2{font-size:28px;line-height:34px;margin-bottom:var(--s5);max-width:24ch}
+section.part p{max-width:62ch}
+section.part p+p{margin-top:var(--s3)}
+.reco{background:var(--soft)}
+@media(min-width:800px){.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);column-gap:var(--s13)}.duo h2{grid-row:1/9}}
+.reco p{font-size:17px;line-height:28px}
+table{border-collapse:collapse;width:100%;max-width:860px;font-variant-numeric:tabular-nums}
+th,td{padding:var(--s3) var(--s2);text-align:center;font-weight:400;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+thead th{color:var(--faint);font-size:14px}td.win{color:var(--accent);font-weight:600}
+.note{font-size:14px;line-height:20px;color:var(--faint);margin-top:var(--s3)}
+.space{display:grid;gap:var(--s8);align-items:start}
+@media(min-width:800px){.space{grid-template-columns:minmax(0,1fr) 380px;gap:var(--s13)}.picks{overflow:visible}.pick{flex:1}}
+.seg{display:flex;gap:var(--s1);background:var(--raised);border-radius:26px;padding:var(--s1);margin-bottom:var(--s3)}
+.seg button{flex:1;min-height:44px;border-radius:22px;text-align:center;font-size:14px;line-height:18px;color:var(--muted);padding:0 var(--s1)}
+.seg button[aria-pressed=true]{background:var(--soft);color:var(--ink);font-weight:500}
+.demo{border-radius:26px;box-shadow:0 0 0 1px var(--line);background:var(--bg);overflow:hidden}
+.demo .band{display:flex;align-items:center;justify-content:flex-end;background:color-mix(in srgb,var(--violet) 22%,transparent);font-size:11px;line-height:1;color:var(--ink);padding-right:6px;transition:height 260ms var(--out)}
+.demo .band.t{font-size:0}
+.demo .in{border-inline:solid color-mix(in srgb,var(--accent) 22%,transparent);transition:border-width 260ms var(--out)}
+.demo b{display:block;font-weight:600;font-size:28px;line-height:34px;letter-spacing:-.02em}.demo em{display:block;font-style:normal;font-size:13px;line-height:18px;color:var(--faint)}.demo span{display:block;font-size:15px;line-height:22px}
+.filters{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s5) 0}
+.filters button{min-height:44px;padding:0 var(--s3);border-radius:22px;background:var(--raised);font-size:15px;color:var(--muted)}
+.filters button[aria-pressed=true]{background:var(--soft);color:var(--ink)}
+.inv{border-top:1px solid var(--line)}
+.inv summary,.tech summary{display:flex;align-items:center;gap:var(--s3);min-height:52px;cursor:pointer;font-weight:500;list-style:none}
+.inv summary::-webkit-details-marker,.tech summary::-webkit-details-marker{display:none}
+.inv summary svg,.tech summary svg{transition:transform 180ms var(--out);color:var(--faint)}details[open]>summary svg{transform:rotate(90deg)}
+.inv summary span{margin-left:auto;font-weight:400;font-size:14px;color:var(--faint)}
+.inv li{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1);padding:var(--s2) 0 var(--s3) var(--s8)}
+.inv li b{font-weight:500}.inv li p{color:var(--muted);font-size:15px;line-height:22px}
+.v{justify-self:start;font-size:13px;line-height:20px;padding:0 var(--s2);border-radius:10px;background:var(--raised);color:var(--muted);white-space:nowrap}
+.v.f{background:var(--soft);color:var(--accent)}.v.s{color:var(--danger)}
+@media(min-width:700px){.inv li{grid-template-columns:240px 150px minmax(0,1fr);gap:var(--s5)}}
+.tech li{padding:var(--s2) 0 var(--s2) var(--s8);max-width:72ch;color:var(--muted)}
+.ask-end{padding-block:var(--s13);text-align:center;background:var(--surface)}
+.ask-end h2{font-size:32px;line-height:38px;margin-bottom:var(--s5)}.ask-end .acts{justify-content:center}
+
+/* visionneuse */
+.viewer{position:fixed;inset:0;z-index:20;background:var(--surface);display:grid;grid-template-rows:auto minmax(0,1fr)}
+.vbar{display:flex;align-items:center;gap:var(--s2);padding:max(var(--s1),env(safe-area-inset-top)) var(--s2) var(--s1);background:var(--raised)}
+.vbar .icon{width:44px;height:44px}
+.vbar select{min-height:44px;border:0;border-radius:12px;background:var(--hover);padding:0 var(--s2);font-size:16px;flex:1;max-width:260px}
+.vbar .names{display:flex;gap:var(--s1)}
+.vbar .names button{min-width:44px;min-height:44px;border-radius:22px;text-align:center;font-size:15px;padding:0 var(--s3);color:var(--muted)}
+.vbar .names button[aria-pressed=true]{background:var(--soft);color:var(--ink);font-weight:500}
+.vbar .names .l{display:none}
+.vbar .size{margin-left:auto;display:none}
+.holder{display:grid;place-items:center;overflow:hidden}
+.frame{width:100%;height:100%}
+@media(min-width:760px){
+  .vbar .names .l{display:inline}.vbar .names .k{display:none}.vbar .size{display:flex}
+  .viewer:not(.wide) .frame{width:412px;height:min(870px,100% - 32px);border-radius:36px;overflow:hidden;box-shadow:0 0 0 1px var(--line),var(--float)}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;transition-duration:1ms!important}}
+</style>
+</head>
+<body>
+<main id="over">
+  <header class="wrap intro">
+    <h1>Choisis le nouveau Lorakus</h1>
+    <p>Trois maquettes à essayer du doigt. Touche une image pour l'ouvrir. Tout ce que tu y vois est inventé, et rien n'est enregistré.<span class="pc"> En haut à droite de chaque maquette, un bouton passe du téléphone à l'ordinateur.</span></p>
+  </header>
+  <div class="wrap"><div class="picks" id="picks" tabindex="0" role="group" aria-label="Les trois maquettes"></div></div>
+
+  <section class="part reco"><div class="wrap duo">
+    <h2>Je te conseille la feuille</h2>
+    <p>Tu m'as dit que tu ouvrirais Lorakus pour noter. C'est la seule où l'écriture prend tout l'écran : tu écris, l'orbe range. Tu vois où ça va avant de valider, donc pas de mauvaise surprise.</p>
+    <p>L'orbe est plus spectaculaire, mais il faut deviner quoi lui dire, et tu ne vois où c'est rangé qu'après l'envoi. Le fil montre bien le temps, mais il t'affiche tes devoirs même quand tu viens juste noter une idée.</p>
+    <p>Ce que tu perds avec la feuille : l'accueil ne te montre rien. Tes devoirs sont à un appui, et c'est la notification qui te dit quand commencer.</p>
+  </div></section>
+
+  <section class="part"><div class="wrap">
+    <h2>Le nombre d'appuis</h2>
+    <table>
+      <thead><tr><th scope="col">Sans compter la frappe</th><th scope="col">Aujourd'hui</th><th scope="col">Orbe</th><th scope="col">Feuille</th><th scope="col">Fil</th></tr></thead>
+      <tbody id="taps"></tbody>
+    </table>
+    <p class="note" id="tapnote"></p>
+  </div></section>
+
+  <section class="part"><div class="wrap space">
+    <div>
+      <h2>Fibonacci, oui, mais multiplié par 4</h2>
+      <p>Les nombres de Fibonacci n'ont rien de magique pour l'œil : je ne connais pas de preuve solide qu'ils plaisent plus. Leur vrai avantage est ailleurs : peu de valeurs, et chacune nettement plus grande que la précédente. On voit tout de suite ce qui va ensemble.</p>
+      <p>Aujourd'hui, le code utilise 17 écarts différents. C'est ça qui brouille, pas la grille de 4.</p>
+      <p>Le Fibonacci pur (5, 8, 13, 21, 34, 55) tombe à côté de la grille et obligerait à retoucher tous les composants. En multipliant 1, 2, 3, 5, 8, 13 par 4, on obtient 4, 8, 12, 20, 32, 52 : la même progression, déjà prévue par nos outils. Compare les deux : la différence est de 0 à 3 points.</p>
+      <p><strong>Je tranche : Fibonacci × 4</strong>, pour les écarts seulement. Les trois maquettes l'utilisent déjà. Les boutons gardent une taille faite pour le doigt : 44 au minimum.</p>
+    </div>
+    <div>
+      <div class="seg" id="scale" role="group" aria-label="Échelle d'espacement"></div>
+      <div class="demo" id="demo"></div>
+    </div>
+  </div></section>
+
+  <section class="part"><div class="wrap duo">
+    <h2>Le micro de ton clavier</h2>
+    <p>Les champs sont pensés pour lui. Le texte peut être long, le champ grandit, la touche Entrée va à la ligne au lieu d'envoyer trop tôt, et après l'envoi « Annuler » te rend ta phrase pour la corriger.</p>
+    <p>Trois choses restent à vérifier sur ton Galaxy, je ne peux pas le faire d'ici : si le clavier s'ouvre tout seul au lancement (Android le refuse souvent, il faudrait alors un appui n'importe où sur la feuille), si la dictée du clavier écrit bien dans le champ, et si elle comprend mieux tes six phrases que la nôtre.</p>
+    <p>Notre bouton micro reste sur ordinateur, où le clavier n'en a pas. Le mode vocal avec la sphère, dans la première maquette, est une idée : la phrase dictée y est simulée.</p>
+  </div></section>
+
+  <section class="part"><div class="wrap">
+    <h2>Où va chaque chose d'aujourd'hui</h2>
+    <p class="lead" id="invsum"></p>
+    <div class="filters" id="filters" role="group" aria-label="Filtrer l'inventaire"></div>
+    <div id="inv"></div>
+    <details class="inv tech"><summary><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>Ce qu'il faudra construire derrière</summary><ul>
+      <li>Noter un devoir ou un projet depuis le champ : la capture actuelle ne range que des idées. Le tri se ferait par des règles (mots et dates), sans IA, et tu peux toujours le corriger.</li>
+      <li>Le bouton « Je commence » : Lorakus comprend déjà cette réponse quand tu l'écris à un rappel, il manque le bouton.</li>
+      <li>« Quoi faire ? » en un appui : le calcul existe pour Ma journée, il faut n'en montrer que la première réponse.</li>
+      <li>Un devoir demande un cours. S'il n'est pas reconnu, la maquette le propose sans bloquer ; il faudra accepter « sans cours ».</li>
+    </ul></details>
+  </div></section>
+
+  <section class="ask-end"><div class="wrap">
+    <h2>Laquelle choisis-tu ?</h2>
+    <div class="acts" id="endpicks"></div>
+    <p class="note">Essaie-les encore, puis réponds dans la conversation : orbe, feuille ou fil.</p>
+  </div></section>
+</main>
+
+<div class="viewer" id="viewer" hidden>
+  <div class="vbar">
+    <button class="icon" id="vback" aria-label="Revenir aux maquettes"></button>
+    <div class="names" id="vnames" role="group" aria-label="Maquette"></div>
+    <label class="sr" for="vgo">Aller à un écran</label>
+    <select id="vgo"></select>
+    <div class="size" id="vsize" role="group" aria-label="Taille d'écran">
+      <button class="icon" data-w="0" aria-label="Téléphone"></button><button class="icon" data-w="1" aria-label="Ordinateur"></button>
+    </div>
+  </div>
+  <div class="holder"><div class="frame" id="frame"></div></div>
+</div>
+
+<script>
+{
+const IC=/* lucide, licence ISC */{"list":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","sliders-horizontal":"<path d=\"M10 5H3\"/><path d=\"M12 19H3\"/><path d=\"M14 3v4\"/><path d=\"M16 17v4\"/><path d=\"M21 12h-9\"/><path d=\"M21 19h-5\"/><path d=\"M21 5h-7\"/><path d=\"M8 10v4\"/><path d=\"M8 12H3\"/>","arrow-up":"<path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/>","arrow-left":"<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","mic":"<path d=\"M12 19v3\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\"/>","lightbulb":"<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\"/><path d=\"M9 18h6\"/><path d=\"M10 22h4\"/>","folder-kanban":"<path d=\"M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z\"/><path d=\"M8 10v4\"/><path d=\"M12 10v2\"/><path d=\"M16 10v6\"/>","graduation-cap":"<path d=\"M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z\"/><path d=\"M22 10v6\"/><path d=\"M6 12.5V16a6 3 0 0 0 12 0v-3.5\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","brain":"<path d=\"M12 18V5\"/><path d=\"M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4\"/><path d=\"M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294\"/><path d=\"M17.996 5.125a4 4 0 012.526 5.77\"/><path d=\"M18 18a4 4 0 002-7.465\"/><path d=\"M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517\"/><path d=\"M6 18a4 4 0 01-2-7.465\"/><path d=\"M6.004 5.125a4 4 0 00-2.526 5.77\"/>","calendar-sync":"<path d=\"M11 10v4h4\"/><path d=\"m11 14 1.535-1.605a5 5 0 018 1.5\"/><path d=\"M16 2v3\"/><path d=\"m21 18-1.535 1.605a5 5 0 01-8-1.5\"/><path d=\"M21 22v-4h-4\"/><path d=\"M21 8.517V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h3.517\"/><path d=\"M3 9h4\"/><path d=\"M8 2v3\"/>","shield-check":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>","log-out":"<path d=\"m16 17 5-5-5-5\"/><path d=\"M21 12H9\"/><path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>","trash":"<path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>","archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>","messages-square":"<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\"/><path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\"/>","book-open":"<path d=\"M12 5v16\"/><path d=\"M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z\"/>","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>","send":"<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/>","circle-question-mark":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\"/><path d=\"M12 17h.01\"/>","monitor":"<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\"/><line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\"/><line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\"/>","smartphone":"<rect width=\"14\" height=\"20\" x=\"5\" y=\"2\" rx=\"2\" ry=\"2\"/><path d=\"M12 18h.01\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>"};
+const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]||''}</svg>`;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const still=matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ------------------------------------------------ données inventées, un mercredi à 17 h 10 */
+const NOW=new Date(2027,0,6,17,10);
+const day=n=>{const d=new Date(NOW);d.setHours(0,0,0,0);d.setDate(d.getDate()+n);return d};
+const COURSES=['Maths','Physique','Histoire','Informatique','Français','Anglais'];
+const seed=()=>({
+  devoir:[
+    {id:'d1',k:'devoir',t:'Exercices de probabilités',course:'Maths',due:day(2),min:90},
+    {id:'d2',k:'devoir',t:'Compte rendu de TP',course:'Physique',due:day(6),min:120},
+    {id:'d3',k:'devoir',t:"Examen d'algorithmique",course:'Informatique',due:day(12),min:240}],
+  projet:[
+    {id:'p1',k:'projet',t:'Site du club photo',tasks:[['Choisir le nom',1],['Dessiner la page',1],['Installer le site',1],['Choisir 12 photos',0],['Écrire la présentation',0]]},
+    {id:'p2',k:'projet',t:'Robot suiveur de ligne',tasks:[['Lire le guide',1],['Commander les capteurs',0],['Monter le châssis',0],['Écrire le programme',0]]}],
+  idee:[
+    {id:'i1',k:'idee',t:'Une appli de cartes pour réviser'},
+    {id:'i2',k:'idee',t:'Courte vidéo sur les trous noirs'},
+    {id:'i3',k:'idee',t:'Carnet de recettes de la famille'}],
+  rev:{h:'19:00',days:[1,2,3,4,5],done:false}
+});
+const KIND={idee:['Idée','lightbulb'],projet:['Projet','folder-kanban'],devoir:['Devoir','graduation-cap']};
+const PL={devoir:'Devoirs',projet:'Projets',idee:'Idées'};
+const DF=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+const days=d=>Math.round((d-day(0))/864e5);
+const rel=d=>{const n=days(d);return n<0?`en retard de ${-n} jour${n<-1?'s':''}`:n===0?"aujourd'hui":n===1?'demain':`dans ${n} jours`};
+const dur=m=>{const h=Math.floor(m/60),r=m%60;return h?`${h} h${r?` ${r}`:''}`:`${r} min`};
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
+const next=p=>p.tasks.find(t=>!t[1]);
+
+/* ------------------------------------------------ tri par des règles, sans IA */
+const norm=s=>s.toLowerCase().replace(/[’]/g,"'").replace(/[àâä]/g,'a').replace(/[éèêë]/g,'e').replace(/[îï]/g,'i').replace(/[ôö]/g,'o').replace(/[ùûü]/g,'u').replace(/ç/g,'c');
+const WD=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
+const MO=['janvier','fevrier','mars','avril','mai','juin','juillet','aout','septembre','octobre','novembre','decembre'];
+function findDate(n){
+  const pre="(?:(?:pour|avant|d'ici) )?";let m;
+  const on=(d,mo)=>{let x=new Date(NOW.getFullYear(),mo??NOW.getMonth(),d);if(x<day(0))x=mo==null?new Date(NOW.getFullYear(),NOW.getMonth()+1,d):new Date(NOW.getFullYear()+1,mo,d);return x};
+  if(m=n.match(new RegExp(`${pre}apres-demain`)))return[day(2),m];
+  if(m=n.match(new RegExp(`${pre}\\bdemain\\b`)))return[day(1),m];
+  if(m=n.match(new RegExp(`${pre}(?:le |${WD.join(' |')} )(?:le )?(\\d{1,2})(?:er)?(?: (${MO.join('|')}))?\\b`)))if(+m[1]>0&&+m[1]<32)return[on(+m[1],m[2]?MO.indexOf(m[2]):null),m];
+  if(m=n.match(new RegExp(`${pre}(?:le |ce )?\\b(${WD.join('|')})\\b(?: prochain)?`)))return[day(((WD.indexOf(m[1])-NOW.getDay()+6)%7)+1),m];
+  return null;
+}
+function parse(text){
+  const n=norm(text),hit=findDate(n);
+  const course=COURSES.find(c=>new RegExp(`\\b${norm(c)}\\b`).test(n))||(/\bmath(ematique)?s?\b/.test(n)?'Maths':null);
+  const k=/^\s*(nouveau )?projet\b/.test(n)?'projet':/\b(examen|partiel|controle|devoirs?|dm|exercices?|rendre|rendu|expose|tp|dissertation|redaction|fiche)\b/.test(n)||(hit&&course)?'devoir':'idee';
+  let t=text;
+  if(k==='devoir'&&hit)t=text.slice(0,hit[1].index)+' '+text.slice(hit[1].index+hit[1][0].length);
+  if(k==='projet')t=t.replace(/^\s*(nouveau\s+)?projet\s*:?\s*/i,'')||text;
+  t=cap(t.replace(/[ \t]+/g,' ').replace(/[\s,.;:]+$/,'').trim());
+  return{k,t:t||cap(text.trim()),due:k==='devoir'&&hit?hit[0]:null,course};
+}
+
+/* ------------------------------------------------ la sphère de points (maquette A) */
+class Sphere{
+  constructor(cv){this.cv=cv;this.x=cv.getContext('2d');this.a=0;this.p={v:.22,w:.02,r:.8};this.to={...this.p};
+    const N=760,g=Math.PI*(3-Math.sqrt(5));this.pts=Array.from({length:N},(_,i)=>{const y=1-2*(i+.5)/N,q=Math.sqrt(1-y*y),f=i*g;return[Math.cos(f)*q,y,Math.sin(f)*q]});
+    this.seen=true;const io=new IntersectionObserver(e=>{this.seen=e[0].isIntersecting;if(this.seen)this.kick()});io.observe(cv);
+    const ro=new ResizeObserver(()=>{this.size();this.draw(0)});ro.observe(cv);this.size();this.kick()}
+  size(){const b=this.cv.getBoundingClientRect(),w=this.cv.clientWidth||b.width,d=Math.min(devicePixelRatio||1,2.5);this.w=w;this.cv.width=this.cv.height=Math.max(1,Math.round(w*d));this.d=d;
+    const c=getComputedStyle(this.cv);this.c1=c.getPropertyValue('color');this.c2=c.getPropertyValue('outline-color')}
+  set(s){this.to={idle:{v:.22,w:.02,r:.8},listen:{v:.5,w:.11,r:.84},think:{v:2.4,w:.03,r:.7},speak:{v:.35,w:.05,r:.86}}[s];this.kick()}
+  kick(){if(!this.on){this.on=true;this.t=0;requestAnimationFrame(t=>this.loop(t))}}
+  loop(t){if(!this.cv.isConnected||!this.seen){this.on=false;return}
+    const dt=Math.min(.05,this.t?(t-this.t)/1e3:0);this.t=t;
+    for(const k in this.p)this.p[k]+=(this.to[k]-this.p[k])*Math.min(1,dt*5);
+    if(still.matches){this.p={...this.to};this.draw(0);this.on=false;return}
+    this.a+=dt*this.p.v;this.draw(t/1e3);requestAnimationFrame(u=>this.loop(u))}
+  draw(t){const{x,w,d,p}=this,R=w/2;if(!w)return;x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,w);
+    const s=Math.sin(this.a),c=Math.cos(this.a),T=.38,st=Math.sin(T),ct=Math.cos(T);
+    for(const[X,Y,Z]of this.pts){const k=1+p.w*Math.sin(t*3+X*4+Y*5)+p.w*.6*Math.sin(t*5.3+Z*7);
+      let a=(X*c+Z*s)*k,e=(Z*c-X*s)*k,b=Y*k;const f=b*ct-e*st;e=b*st+e*ct;b=f;
+      const z=(e+1)/2;x.globalAlpha=.16+.84*z;x.fillStyle=(b+a*.5)>.12?this.c2:this.c1;
+      x.beginPath();x.arc(R+a*R*p.r,R+b*R*p.r,(.6+1.75*z)*w/260,0,7);x.fill()}
+    x.globalAlpha=1}
+}
+
+/* ------------------------------------------------ l'application, dans trois peaux */
+let uid=0;
+class App{
+  constructor(root,dir,o={}){
+    this.dir=dir;this.o=o;this.n=++uid;this.d=seed();this.tab='devoir';this.kind=null;this.due=undefined;this.course=undefined;this.pickN=0;this.stack=[];
+    root.innerHTML=`<div class="app ${dir}"><div class="stage"></div><div class="page" hidden></div><div class="lock" hidden></div><p class="toast" role="status"></p></div>`;
+    this.el=root.firstChild;this.q=s=>this.el.querySelector(s);
+    this.stage=this.q('.stage');this.page=this.q('.page');this.lock=this.q('.lock');
+    this[dir+'Init']();
+    this.el.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(b&&this.el.contains(b)){const[f,x]=b.dataset.do.split(':');this[f](x,b)}});
+    this.el.addEventListener('input',e=>this.input(e));
+    this.el.addEventListener('change',e=>this.input(e));
+    this.el.addEventListener('keydown',e=>{
+      // Entrée va à la ligne au doigt ; au clavier d'ordinateur, elle envoie.
+      if(e.target.matches('.cap')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(hover:hover) and (pointer:fine)').matches){e.preventDefault();this.send()}
+      if(e.key==='Escape'&&!this.page.hidden)this.back()});
+  }
+  get ta(){return this.q('.cap')}
+  cap(ph){return`<label class="sr" for="cap${this.n}">Écris ici</label><textarea class="cap" id="cap${this.n}" rows="1" placeholder="${ph}" autocapitalize="sentences" autocomplete="off" spellcheck="true" maxlength="4096"></textarea>`}
+  focus(){if(!this.o.preview)this.ta?.focus({preventScroll:true})}
+  say(t){const p=this.q('.toast');p.textContent=t;p.classList.add('on');clearTimeout(this.tt);this.tt=setTimeout(()=>p.classList.remove('on'),3200)}
+  find(id){return['devoir','projet','idee'].flatMap(k=>this.d[k]).find(x=>x.id===id)}
+
+  /* --- noter --- */
+  read(){const v=this.ta.value.trim(),p=parse(v);if(this.kind)p.k=this.kind;if(this.kind&&this.kind!=='devoir'&&this.kind!==parse(v).k)p.t=cap(v);if(this.due!==undefined)p.due=this.due;if(this.course!==undefined)p.course=this.course;return p}
+  reset(){this.kind=null;this.due=undefined;this.course=undefined}
+  input(e){const t=e.target;
+    if(t.matches('.cap')){if(this.dir!=='b')this.grow();if(!t.value.trim())this.reset();this.sort();this.b_typing?.()}
+    if(t.dataset.f==='due'&&e.type==='change'){this.due=t.value?new Date(t.value+'T00:00'):null;this.sort()}
+    if(t.dataset.f==='course'&&e.type==='change'){this.course=t.value||null;this.sort()}
+    if(t.dataset.f==='revh')this.d.rev.h=t.value||'19:00';
+    if(t.dataset.e&&e.type==='change'){const x=this.find(t.dataset.id);if(!x)return;const k=t.dataset.e;if(k==='due'){if(t.value)x.due=new Date(t.value+'T00:00')}else if(k==='h')x.min=Math.round(Math.max(0,parseFloat(t.value)||0)*60)||null;else x[k]=t.value.trim()||x[k];this.refresh()}}
+  grow(){const t=this.ta;t.style.height='48px';t.style.height=Math.min(168,t.scrollHeight)+'px'}
+  sorter(p){return`<div class="kinds" role="radiogroup" aria-label="Ranger dans">${Object.entries(KIND).map(([k,[l,i]])=>`<button class="chip" role="radio" aria-checked="${p.k===k}" data-do="setKind:${k}">${ic(i)}${l}</button>`).join('')}</div>
+    <div class="facts">${p.k==='devoir'?`<label class="chip ${p.due?'':'ask'}">${ic('clock')}${p.due?esc(cap(DF.format(p.due))):'Pour quand ?'}<input type="date" data-f="due" aria-label="Date" value="${p.due?iso(p.due):''}"></label>
+    <label class="chip ${p.course?'':'ask'}">${ic('book-open')}${p.course||'Quel cours ?'}<select data-f="course" aria-label="Cours"><option value="">Sans cours</option>${COURSES.map(c=>`<option ${c===p.course?'selected':''}>${c}</option>`).join('')}</select></label>`:''}</div>`}
+  sort(){const s=this.q('.sorter');if(s)s.innerHTML=this.ta.value.trim()?this.sorter(this.read()):'';const g=this.q('.go');if(g)g.disabled=!this.ta.value.trim()}
+  setKind(k){this.kind=k;this.sort();this.q(`[data-do="setKind:${k}"]`)?.focus({preventScroll:true})}
+  add(p){const x={id:'n'+Date.now().toString(36)+(++uid),k:p.k,t:p.t,fresh:true};if(p.k==='devoir')Object.assign(x,{due:p.due,course:p.course,min:null});if(p.k==='projet')x.tasks=[];
+    this.d[p.k].unshift(x);if(p.k==='devoir')this.d.devoir.sort((a,b)=>(a.due||9e15)-(b.due||9e15));this.last=x;return x}
+  noted(x){return x.k==='devoir'?`Devoir noté${x.due?`, pour ${DF.format(x.due)}`:', sans date'}.`:x.k==='projet'?'Projet créé.':'Idée notée.'}
+  undo(){const x=this.last;if(!x)return;this.d[x.k]=this.d[x.k].filter(y=>y!==x);this.last=null;const t=this.lastText;this.home();this.ta.value=t;this.input({target:this.ta,type:'input'});this.focus();this.refresh()}
+  editLast(){if(this.last)this.item(this.last.id)}
+  send(){const v=this.ta.value.trim();if(!v)return;this.lastText=v;this[this.dir+'Send'](v)}
+
+  /* --- une chose à faire --- */
+  picks(){const a=this.d.devoir.filter(x=>x.due),p=this.d.projet.filter(next);return[a[0],p[0],a[1],p[1]].filter(Boolean)}
+  doing(x){return x.k==='projet'?next(x)?.[0]||x.t:x.t}
+  oneHtml(x,mode){const pr=x.k==='projet',n=x.due?days(x.due):null;
+    const meta=pr?`Prochaine étape de « ${esc(x.t)} ».`:`Pour ${DF.format(x.due)}. ${x.min?`Environ ${dur(x.min)}.`:'Durée inconnue.'}`;
+    if(mode==='run')return`<div class="one"><h1>C'est parti.</h1><p class="meta">${esc(this.doing(x))}, commencé à 17:10. Tu peux fermer Lorakus.</p><div class="acts"><button class="btn main" data-do="finish:${x.id}">J'ai fini</button><button class="btn quiet" data-do="home">Accueil</button></div></div>`;
+    if(mode==='time')return`<div class="one"><h1>Bravo. Ça t'a pris combien de temps ?</h1><p class="meta">Pour mieux prévoir la prochaine fois.</p><div class="acts">${['30 min','1 h','1 h 30','2 h'].map(m=>`<button class="btn soft" data-do="closed:${x.id}">${m}</button>`).join('')}<button class="btn quiet" data-do="closed:${x.id}">Passer</button></div></div>`;
+    return`<div class="one"><h1>${mode==='start'?'Commence maintenant\u00a0: ':''}${esc(mode==='start'?this.doing(x)[0].toLowerCase()+this.doing(x).slice(1):this.doing(x))}</h1><p class="meta">${meta}</p><div class="acts"><button class="btn main" data-do="begin:${x.id}">Je commence</button>${mode==='start'?`<button class="btn soft" data-do="later">Plus tard</button>`:`<button class="btn soft" data-do="other">Autre chose</button>`}<button class="btn quiet ask-why" data-do="why" aria-expanded="false">Pourquoi ?</button></div>
+      <p class="why" hidden>${pr?'Rien à rendre avant, et ce projet attend une petite étape.':`À rendre ${rel(x.due)}, et rien dans ton agenda ce soir.`} Choisi par des règles, sans IA.</p></div>`}
+  why(_,b){const w=b.closest('.one').querySelector('.why');w.hidden=!w.hidden;b.setAttribute('aria-expanded',!w.hidden)}
+  one(mode,id){const x=id?this.find(id):this.picks()[this.pickN%Math.max(1,this.picks().length)];this.closePages();this[this.dir+'One'](x,x?this.oneHtml(x,mode):`<div class="one"><h1>Rien à faire. Profite.</h1><div class="acts"><button class="btn soft" data-do="home">Accueil</button></div></div>`,mode)}
+  start(){this.pickN=0;this.one('start')}
+  todo(){this.pickN=0;this.one('todo')}
+  other(){this.pickN++;this.one('todo')}
+  begin(id){this.one('run',id)}
+  finish(id){const x=this.find(id);if(x.k==='projet'){next(x)[1]=1;this.home();this.say('Étape terminée.')}else this.one('time',id)}
+  closed(id){this.d.devoir=this.d.devoir.filter(x=>x.id!==id);this.home();this.say('Terminé. Rangé dans les archives.')}
+  later(){this.home();this.say('D\'accord, je te le redis dans 3 heures.')}
+  lockScreen(){this.closePages();this.lock.hidden=false;this.lock.innerHTML=`<p>${cap(DF.format(NOW))}</p><time>17:10</time><button class="notif" data-do="openNotif"><span class="orb"></span><span><b>Commence tes exercices de probabilités</b><small>Pour vendredi, environ 1 h 30.</small></span></button><p class="hint">Touche la notification</p>`}
+  openNotif(){this.lock.hidden=true;this.start()}
+
+  /* --- listes --- */
+  line(x){return`<button class="row" data-do="item:${x.id}"><span><b>${esc(x.t)}</b>${x.k==='devoir'?`<small class="${x.due&&days(x.due)<0?'late':''}">${[x.course,x.due?`${DF.format(x.due)}, ${rel(x.due)}`:'sans date'].filter(Boolean).map(esc).join(' · ')}</small>`:x.k==='projet'?(x.tasks.length?`<small>Ensuite : ${esc(next(x)?.[0]||'tout est fait')}</small><span class="track" role="img" aria-label="${x.tasks.filter(t=>t[1]).length} étapes sur ${x.tasks.length}"><i style="width:${100*x.tasks.filter(t=>t[1]).length/x.tasks.length}%"></i></span>`:'<small>Aucune étape pour l\'instant</small>'):''}</span></button>`}
+  tabsHtml(){return`<div class="tabs" role="tablist">${Object.entries(PL).map(([k,l])=>`<button role="tab" aria-selected="${this.tab===k}" data-do="setTab:${k}">${l}</button>`).join('')}</div><div role="tabpanel" aria-label="${PL[this.tab]}">${this.d[this.tab].map(x=>this.line(x)).join('')||`<p class="lead">Rien ici. Écris-le à l'accueil, je le range.</p>`}</div>`}
+  revRow(){const r=this.d.rev;return`<button class="row revrow" data-do="rev">${ic('book-open')}<span><b>Révisions</b><small>${r.done?'Faites aujourd\'hui':`Ce soir à ${r.h}`}</small></span>${ic('chevron-right')}</button>`}
+  setTab(k){this.tab=k;this.refresh();this.q(`[data-do="setTab:${k}"]`)?.focus({preventScroll:true})}
+  refresh(){this[this.dir+'Refresh']?.();if(!this.page.hidden&&this.cur==='archives')this.show(this.cur)}
+
+  /* --- pages --- */
+  open(h,cur,push=true){if(push&&!this.page.hidden&&this.cur!==cur)this.stack.push(this.cur);this.cur=cur;this.page.hidden=true;this.page.innerHTML=`<div class="top"><button class="icon" data-do="back" aria-label="Retour">${ic('arrow-left')}</button></div><div class="col">${h}</div>`;void this.page.offsetWidth;this.page.hidden=false;this.page.scrollTop=0;this.stage.inert=true;if(!this.o.preview)this.page.querySelector('[data-do=back]').focus({preventScroll:true})}
+  closePages(){this.page.hidden=true;this.lock.hidden=true;this.stack=[];this.stage.inert=false}
+  back(){const p=this.stack.pop();if(p)this.show(p);else{this.closePages();this.refresh()}}
+  show(c){const[k,x]=c.split('/');k==='item'?this.item(x,0,false):k==='rev'?this.rev(0,0,false):k==='set'?this.settings(0,0,false):this.sub(k,0,false)}
+  item(id,_,push=true){const x=this.find(id);if(!x)return this.back();const E=(k,l,h)=>`<label>${l}${h}</label>`;
+    let h=`<h1 style="margin-bottom:20px">${KIND[x.k][0]}</h1><div class="edit">${E('t','Titre',`<input data-e="t" data-id="${x.id}" id="et${this.n}" value="${esc(x.t)}">`)}`;
+    if(x.k==='devoir')h+=`<div class="two">${E('due','Pour le',`<input type="date" data-e="due" data-id="${x.id}" id="ed${this.n}" value="${x.due?iso(x.due):''}">`)}${E('h','Durée, en heures',`<input type="number" min="0" step=".5" inputmode="decimal" data-e="h" data-id="${x.id}" id="eh${this.n}" value="${x.min?x.min/60:''}">`)}</div>${E('c','Cours',`<select data-e="course" data-id="${x.id}" id="ec${this.n}">${x.course?'':'<option value="">Sans cours</option>'}${COURSES.map(c=>`<option ${c===x.course?'selected':''}>${c}</option>`).join('')}</select>`)}`;
+    h+='</div>';
+    if(x.k==='projet')h+=`<div class="group"><h2>Étapes</h2>${x.tasks.map((t,i)=>`<button class="row" role="checkbox" aria-checked="${!!t[1]}" data-do="tick:${x.id}/${i}"><span class="tick ${t[1]?'on':''}" style="flex:none">${t[1]?ic('check'):''}</span><span><b>${esc(t[0])}</b></span></button>`).join('')}<div class="field" style="margin-top:12px;box-shadow:none"><label class="sr" for="nt${this.n}">Nouvelle étape</label><textarea id="nt${this.n}" class="nt" rows="1" placeholder="Ajouter une étape"></textarea><button class="go" data-do="addTask:${x.id}" aria-label="Ajouter">${ic('plus')}</button></div></div>`;
+    h+=`<div class="acts">${x.k==='devoir'?`<button class="btn main" data-do="finish:${x.id}">J'ai fini</button>`:x.k==='idee'?`<button class="btn main" data-do="toProject:${x.id}">En faire un projet</button><button class="btn soft" data-do="gone:${x.id}/Archivée.">Archiver</button>`:`<button class="btn soft" data-do="gone:${x.id}/Projet terminé.">Terminer le projet</button>`}<button class="btn quiet red" data-do="ask:${x.id}">Supprimer</button></div>`;
+    this.open(h,'item/'+id,push)}
+  tick(a){const[id,i]=a.split('/'),t=this.find(id).tasks[i];t[1]=t[1]?0:1;const y=this.page.scrollTop;this.item(id,0,false);this.page.scrollTop=y;this.refresh()}
+  addTask(id){const v=this.q('.nt').value.trim();if(!v)return;this.find(id).tasks.push([cap(v),0]);this.item(id,0,false);this.refresh()}
+  toProject(id){const x=this.find(id);this.d.idee=this.d.idee.filter(y=>y!==x);this.d.projet.unshift({id:x.id,k:'projet',t:x.t,tasks:[]});this.tab='projet';this.item(id,0,false);this.refresh();this.say('C\'est un projet. Ajoute une première étape.')}
+  ask(id,b){b.textContent='Oui, supprimer';b.dataset.do=`gone:${id}/Supprimé.`}
+  gone(a){const i=a.indexOf('/'),x=this.find(a.slice(0,i));this.d[x.k]=this.d[x.k].filter(y=>y!==x);this.back();this.say(a.slice(i+1))}
+  rev(_,__,push=true){const r=this.d.rev,L=['D','L','M','M','J','V','S'],N=WD;
+    this.open(`<h1>Révisions</h1><div class="group"><button class="btn main rev-open" data-do="revOpen">${ic('book-open')}Ouvrir mes révisions</button><div class="acts" style="margin-top:12px"><button class="btn soft" style="flex:1" data-do="revDone">${r.done?ic('check')+'Faite aujourd\'hui':'Session faite'}</button></div></div>
+    <div class="group"><h2>Me le rappeler</h2><div class="set"><label for="rh${this.n}">Heure</label><input type="time" id="rh${this.n}" data-f="revh" value="${r.h}"></div><div class="days" role="group" aria-label="Jours" style="margin-top:12px">${[1,2,3,4,5,6,0].map(i=>`<button aria-pressed="${r.days.includes(i)}" aria-label="${N[i]}" data-do="revDay:${i}">${L[i]}</button>`).join('')}</div></div>`,'rev',push)}
+  revOpen(){this.say('Ici s\'ouvre ton application de révision.')}
+  revDone(){this.d.rev.done=!this.d.rev.done;this.rev(0,0,false);this.refresh();if(this.d.rev.done)this.say('Noté. Plus de rappel aujourd\'hui.')}
+  revDay(i){const r=this.d.rev;i=+i;r.days=r.days.includes(i)?r.days.filter(x=>x!==i):[...r.days,i];this.rev(0,0,false);this.q(`[data-do="revDay:${i}"]`).focus()}
+  settings(_,__,push=true){const R=(k,i,l,s)=>`<button class="row" data-do="${k==='rev'?'rev':'sub:'+k}">${ic(i)}<span><b>${l}</b><small>${s}</small></span>${ic('chevron-right')}</button>`;
+    this.open(`<h1>Réglages</h1>
+    <div class="group"><h2>Rappels</h2>${R('notif','bell','Notifications','Activées sur ce téléphone')}${R('rev','book-open','Révisions',`${this.d.rev.h}, ${this.d.rev.days.length} jours par semaine`)}${R('tg','send','Telegram','Non lié')}</div>
+    <div class="group"><h2>Ce que Lorakus sait</h2>${R('mem','brain','Mémoire','24 souvenirs, 2 à confirmer')}${R('cours','graduation-cap','Cours',COURSES.length+' cours')}${R('cal','calendar-sync','Calendriers','Université, à jour')}</div>
+    <div class="group"><h2>Historique</h2>${R('conv','messages-square','Conversations','12')}${R('archives','archive','Terminé et archivé','9')}</div>
+    <div class="group"><h2>Compte</h2>${R('data','shield-check','Mes données','Exporter ou effacer')}${R('tz','globe','Fuseau horaire','Paris')}<button class="row" data-do="bye">${ic('log-out')}<span><b>Se déconnecter</b></span></button></div>`,'set',push)}
+  bye(){this.say('Tu serais déconnecté.')}
+  demo(_,b){this.say(`« ${b.textContent.trim()} » : pas simulé dans la maquette.`)}
+  sub(k,_,push=true){const S={
+      notif:['Notifications','Lorakus te prévient au bon moment, même la nuit si c\'est urgent.',['Galaxy, ce téléphone|Dernière reçue hier','Ordinateur|Dernière reçue lundi'],['Envoyer un test','Retirer un appareil']],
+      tg:['Telegram','Reçois aussi tes rappels sur Telegram.',[],['Lier Telegram']],
+      mem:['Mémoire','Ce que Lorakus a retenu de toi. Rien n\'entre sans ton accord.',['Préfère réviser le soir|À confirmer','Cherche un stage pour l\'été|À confirmer','Étudie l\'informatique|Études','Fait de la photo|Loisirs'],['Rechercher','Ajouter','Tout oublier']],
+      cours:['Cours','Pour reconnaître tes matières quand tu écris.',COURSES,['Ajouter un cours']],
+      cal:['Calendriers','Lus pour ne pas te déranger pendant un cours. Jamais modifiés.',['Université|42 créneaux, mis à jour il y a 10 min'],['Mettre à jour','Ajouter un calendrier']],
+      conv:['Conversations','Tes anciens échanges.',["Préparer l'oral d'anglais|Hier",'Idées pour le club photo|Lundi','Comprendre les pointeurs|28 décembre'],['Nouvelle conversation','Tout supprimer']],
+      archives:['Terminé et archivé','',['Exposé sur la Révolution|Terminé le 18 décembre','Refaire mon CV|Projet terminé','Apprendre le morse|Idée archivée'],[]],
+      data:['Mes données','Tout ce que Lorakus garde sur toi.',[],['Exporter mes données','Supprimer les conversations']],
+      tz:['Fuseau horaire','Lorakus te le demande aussi si ton téléphone change de pays.',['Paris|17:10'],['Changer']]}[k];
+    this.open(`<h1 style="margin-bottom:12px">${S[0]}</h1><p class="lead" style="margin-bottom:32px">${S[1]}</p>${S[2].length?`<div class="group">${S[2].map(r=>{const[a,b]=r.split('|');return`<div class="row"><span><b>${a}</b>${b?`<small>${b}</small>`:''}</span></div>`}).join('')}</div>`:''}<div class="acts">${S[3].map(a=>`<button class="btn soft ${/oublier|supprimer/i.test(a)?'red':''}" data-do="demo">${a}</button>`).join('')}</div>`,k,push)}
+  home(){this.closePages();this.reset();this[this.dir+'Home']();this.refresh()}
+
+  /* ============ A. l'orbe : on parle, elle répond ============ */
+  aInit(){this.stage.innerHTML=`<div class="top"><span></span><button class="icon" data-do="settings" aria-label="Réglages">${ic('sliders-horizontal')}</button></div>
+    <div class="mid"><button class="sphere" data-do="aVoice" aria-label="Parler à Lorakus"><canvas style="color:var(--accent);outline-color:var(--violet)"></canvas></button><div class="say" aria-live="polite"></div></div>
+    <div class="bar"><div class="field">${this.cap('Écris ou dicte')}<button class="go" data-do="send" aria-label="Envoyer" disabled>${ic('arrow-up')}</button></div></div>`;
+    this.mid=this.q('.mid');this.sp=new Sphere(this.q('canvas'));this.aHome()}
+  aSay(h,busy,s='idle'){this.view='';this.mid.classList.toggle('busy',!!busy);this.q('.say').innerHTML=h;this.sp.set(s);this.mid.scrollTop=0}
+  aHome(){clearTimeout(this.vt);this.aSay(`<p class="big">Je t'écoute.</p><div class="acts"><button class="btn soft small" data-do="todo">Quoi faire ?</button><button class="btn soft small" data-do="aThings">Mes choses</button></div>`)}
+  aThings(k){if(k)this.tab=k;if(k!==0)this.closePages();this.aSay(`<p class="big">Voilà tout.</p><div class="panel">${this.tabsHtml()}<div style="margin-top:20px">${this.revRow()}</div></div>`,true);this.view='things'}
+  aRefresh(){if(this.view==='things')this.aThings(0)}
+  aOne(x,h){this.aSay(h,true,'speak')}
+  aSend(v){this.ta.value='';this.grow();this.sort();this.aSay(`<p class="big shim">${esc(v)}</p>`,true,'think');clearTimeout(this.vt);this.vt=setTimeout(()=>this.aAnswer(v),900)}
+  aAnswer(v){const n=norm(v);
+    if(/quoi faire|que faire|par quoi|je fais quoi/.test(n))return this.todo();
+    const m=n.match(/^(?:montre|affiche|voir|mes|ouvre).*?(devoir|projet|idee)/);if(m)return this.aThings(m[1]);
+    if(/^(montre|ouvre|mes).*revision/.test(n)){this.aHome();return this.rev()}
+    if(/reglage/.test(n)){this.aHome();return this.settings()}
+    if(/\?\s*$/.test(v))return this.aSay(`<p class="big">Ici, Lorakus te répondrait en grand.</p><div class="acts"><button class="btn soft small" data-do="home">Accueil</button></div>`,true,'speak');
+    const x=this.add(parse(v));this.aSay(`<p class="big">${esc(this.noted(x))}</p><p class="meta" style="margin-top:12px;color:var(--muted)">${esc(x.t)}</p><div class="acts"><button class="btn soft small" data-do="editLast">Modifier</button><button class="btn quiet small" data-do="undo">Annuler</button></div>`,true,'speak')}
+  aVoice(){if(this.mic)return;this.mic=true;const W='Examen de physique le 14 janvier'.split(' ');let i=0;this.aSay(`<p class="big">…</p><p class="note">Phrase simulée, ton micro n'est pas utilisé.</p>`,false,'listen');
+    const f=()=>{if(!this.mic||!this.el.isConnected)return;i++;const b=this.q('.say .big');if(b)b.textContent=W.slice(0,i).join(' ');if(i<W.length)this.vt=setTimeout(f,280);else this.vt=setTimeout(()=>{this.mic=false;this.lastText=W.join(' ');this.aSend(W.join(' '))},700)};this.vt=setTimeout(f,700)}
+
+  /* ============ B. la feuille : on écrit, l'orbe range ============ */
+  bInit(){this.stage.innerHTML=`<div class="write"><div class="glow"></div><div class="top"><button class="btn quiet small to-side" data-do="bSide:1">${ic('list')}Mes choses</button><span></span><button class="icon" data-do="settings" aria-label="Réglages">${ic('sliders-horizontal')}</button></div>
+    <div class="sheet">${this.cap('Une idée, un devoir, un projet…')}</div><div class="oneslot" hidden></div>
+    <div class="foot"><div class="sorter"></div><div class="result" role="status" hidden></div><button class="orb-btn" data-do="bOrb"><span class="o"><span class="orb"></span>${ic('arrow-up')}</span><b>Quoi faire ?</b></button></div></div>
+    <aside class="side" aria-label="Mes choses"></aside>`;
+    this.w=this.q('.write');this.bRefresh();this.b_typing=()=>this.bTyping();this.bHome()}
+  bHome(){this.w.classList.remove('doing');this.q('.sheet').hidden=false;this.q('.oneslot').hidden=true;this.q('.foot').hidden=false;this.q('.result').hidden=true;this.bSide(0);this.bTyping()}
+  bTyping(){const v=this.ta.value,on=!!v.trim();this.w.classList.toggle('typing',on);this.ta.classList.toggle('long',v.length>140);this.q('.orb-btn b').textContent=on?'Noter':'Quoi faire ?';if(on)this.q('.result').hidden=true;this.sort()}
+  bOrb(){this.ta.value.trim()?this.send():this.todo()}
+  bSend(){const p=this.read(),ta=this.ta,o=this.q('.orb-btn .o');
+    if(!still.matches&&ta.animate){const r=ta.getBoundingClientRect(),q=o.getBoundingClientRect();const g=document.createElement('div');g.textContent=ta.value;g.setAttribute('aria-hidden','true');const z=this.w.getBoundingClientRect(),cs=getComputedStyle(ta);
+      g.style.cssText=`position:absolute;pointer-events:none;white-space:pre-wrap;left:${r.left-z.left}px;top:${r.top-z.top}px;width:${r.width}px;max-height:${r.height}px;overflow:hidden;font:${cs.font};letter-spacing:${cs.letterSpacing};transform-origin:50% 0`;this.w.append(g);
+      const dx=q.left+q.width/2-(r.left+r.width/2),dy=q.top+q.height/2-r.top;
+      g.animate([{opacity:1,transform:'none'},{opacity:.9,transform:`translate(${dx*.4}px,${dy*.55}px) scale(.5)`,offset:.6},{opacity:0,transform:`translate(${dx}px,${dy}px) scale(.08)`}],{duration:460,easing:'cubic-bezier(.5,0,.2,1)'}).onfinish=()=>g.remove();
+      o.animate([{transform:'none'},{transform:'none',offset:.6},{transform:'scale(1.14)',offset:.78},{transform:'none'}],{duration:720,easing:'ease-out'})}
+    const x=this.add(p);this.tab=x.k;ta.value='';this.reset();this.bTyping();this.bRefresh();
+    const r=this.q('.result');r.innerHTML=`<p>${esc(this.noted(x))}</p><div class="acts"><button class="btn quiet small" data-do="editLast">Modifier</button><button class="btn quiet small" data-do="undo">Annuler</button></div>`;r.hidden=false;this.focus()}
+  bOne(x,h){this.bSide(0);this.w.classList.add('doing');this.w.classList.remove('typing');this.q('.sheet').hidden=true;this.q('.foot').hidden=true;const s=this.q('.oneslot');s.hidden=false;s.style.cssText='display:grid;align-content:end;grid-row:2/4;padding-bottom:52px;overflow-y:auto';if(s.hidden)s.style.display='none';s.innerHTML=h}
+  bSide(v){this.q('.side').classList.toggle('on',v==='1'||v===1)}
+  bRefresh(){const s=this.q('.side'),y=s.scrollTop;s.innerHTML=`<div class="top"><button class="icon back" data-do="bSide:0" aria-label="Retour">${ic('arrow-left')}</button></div><div class="col"><h1>Mes choses</h1>${this.tabsHtml()}<div style="margin-top:32px">${this.revRow()}</div></div>`;s.scrollTop=y}
+
+  /* ============ C. le fil : la prochaine chose d'abord ============ */
+  cInit(){this.stage.innerHTML=`<div class="top"><span></span><button class="icon" data-do="settings" aria-label="Réglages">${ic('sliders-horizontal')}</button></div><div class="scroll"><ol class="thread"></ol></div>
+    <div class="dock"><div class="sorter"></div><div class="field">${this.cap('Noter quelque chose')}<button class="go" data-do="send" aria-label="Noter" disabled>${ic('arrow-up')}</button></div></div>`;this.cHome()}
+  cHome(){this.mode='todo';this.oneX=null;this.pickN=0;this.cRefresh();this.q('.scroll').scrollTo(0,0)}
+  cOne(x,h,mode){this.mode=mode;this.oneX=x;this.cRefresh();this.q('.scroll').scrollTo(0,0)}
+  cRefresh(){const x=this.oneX&&this.find(this.oneX.id)?this.oneX:this.picks()[0],r=this.d.rev;let last=0;
+    const N=(w,h,d,c='')=>`<li class="node ${c}" style="--d:${d}"><span class="when">${w}</span>${h}</li>`;
+    const due=this.d.devoir.filter(y=>y!==x&&y.due),und=this.d.devoir.filter(y=>!y.due);
+    this.q('.thread').classList.toggle('focus',this.mode==='start'||this.mode==='run'||this.mode==='time');
+    this.q('.thread').innerHTML=`<li class="node now"><span class="orb"></span><span class="when">Maintenant</span>${x?this.oneHtml(x,this.mode):'<div class="one"><h1>Rien à faire. Profite.</h1></div>'}</li>`
+      +(r.done?'':N(`Ce soir, ${r.h}`,`<button class="row" data-do="rev"><span><b>Révisions</b></span></button>`,0))
+      +due.map(y=>{const n=days(y.due),g=Math.max(0,Math.min(6,n-last));last=n;return N(cap(DF.format(y.due)),`<button class="row" data-do="item:${y.id}"><span><b>${esc(y.t)}</b><small>${[y.course,rel(y.due)].filter(Boolean).map(esc).join(' · ')}</small></span></button>`,g,y.fresh?'new':'')}).join('')
+      +N('Projets',this.d.projet.map(y=>this.line(y)).join('')||'<p class="lead">Aucun projet.</p>',2,'free')
+      +N('Idées',this.d.idee.map(y=>this.line(y)).join('')||'<p class="lead">Aucune idée.</p>',0,'free')
+      +(und.length?N('Devoirs sans date',und.map(y=>this.line(y)).join(''),0,'free'):'');
+    for(const y of due)y.fresh=false}
+  cSend(){const x=this.add(this.read());this.ta.value='';this.reset();this.grow();this.sort();this.cRefresh();this.say(this.noted(x));this.q('.node.new')?.scrollIntoView({block:'center',inline:'center',behavior:still.matches?'auto':'smooth'})}
+}
+
+/* ------------------------------------------------ page d'accueil des maquettes */
+const DIRS={a:["L'orbe",'Tu parles, elle répond. Rien d\'autre à l\'écran.','orbe'],b:['La feuille','Tu ouvres, tu écris. L\'orbe range.','feuille'],c:['Le fil','Ta prochaine chose d\'abord, la suite en dessous.','fil']};
+const $=i=>document.getElementById(i);
+$('picks').innerHTML=Object.entries(DIRS).map(([k,[n,d]])=>`<article class="pick"><div class="shot" data-open="${k}" aria-hidden="true"><div class="in" data-mini="${k}" inert></div></div><h2>${n}</h2><p>${d}</p><button class="btn ${k==='b'?'main':'soft'}" data-open="${k}">Essayer<span class="sr"> ${n}</span></button></article>`).join('');
+$('endpicks').innerHTML=Object.entries(DIRS).map(([k,[n]])=>`<button class="btn soft" data-open="${k}">${n}</button>`).join('');
+const minis=[...document.querySelectorAll('[data-mini]')];
+for(const m of minis){const k=m.dataset.mini,p=new App(m,k,{preview:true});
+  if(k==='b'){p.ta.value='Exposé d\'histoire pour lundi';p.input({target:p.ta,type:'input'})}}
+const fit=()=>minis.forEach(m=>m.style.transform=`scale(${m.parentElement.clientWidth/412})`);
+const rs=new ResizeObserver(fit);rs.observe($('picks'));fit();
+$('picks').addEventListener('keydown',e=>{if(e.target!==$('picks'))return;const s={ArrowRight:1,ArrowLeft:-1}[e.key];if(s){e.preventDefault();$('picks').scrollBy({left:s*300,behavior:still.matches?'auto':'smooth'})}});
+
+/* appuis */
+$('taps').innerHTML=[
+  ['Noter une idée',2,1,1,2],['Noter un devoir daté','6 ou plus',1,1,2],['« Quoi faire ? »','1, puis taper',1,1,0],['Dire « je commence » depuis la notification','taper',2,2,2],['Voir mes devoirs',2,1,1,0]
+].map(r=>{const v=r.slice(1),m=Math.min(...v.filter(x=>typeof x==='number'));return`<tr><th scope="row">${r[0]}</th>${v.map(x=>`<td class="${x===m?'win':''}">${x}</td>`).join('')}</tr>`}).join('');
+$('tapnote').textContent='Compté application ouverte, sur téléphone. Colonne « Aujourd\'hui » comptée dans le code actuel. Orbe et feuille : ajoute un appui si le clavier ne s\'ouvre pas tout seul. La notification compte l\'appui qui l\'ouvre.';
+
+/* espacements */
+const SC={now:['Aujourd\'hui',[20,24,4,10,28]],fib:['Fibonacci pur',[21,34,8,13,55]],x4:['Fibonacci × 4',[20,32,8,12,52]]};
+const band=(n,c='')=>`<div class="band ${n<11?'t':''}" style="height:${n}px">${n}</div>`;
+function scale(k){const[m,a,b,r,g]=SC[k][1];const row=t=>`${band(r)}<span>${t}</span>${band(r)}`;
+  $('scale').innerHTML=Object.entries(SC).map(([i,[l]])=>`<button aria-pressed="${i===k}" data-sc="${i}">${l}</button>`).join('');
+  $('demo').innerHTML=`<div class="in" style="border-inline-width:${m}px">${band(m)}<b>Devoirs</b>${band(a)}<em>Cette semaine</em>${band(b)}${row('Exercices de probabilités')}${band(g)}<em>Plus tard</em>${band(b)}${row('Compte rendu de TP')}${band(m)}</div>`}
+scale('x4');
+$('scale').addEventListener('click',e=>{const k=e.target.dataset.sc;if(k){scale(k);$('scale').querySelector(`[data-sc=${k}]`).focus()}});
+
+/* inventaire */
+const V={f:'En façade',u:'Quand c\'est utile',r:'Dans les réglages',s:'Supprimé'};
+const INV=[
+ ['Navigation',[
+  ['Barre latérale et ses 5 entrées','s','Remplacée par « Mes choses » et « Réglages ». Toutes les pages restent accessibles.'],
+  ['Liste des conversations','r','Historique. Tu viens noter, pas relire.'],
+  ['Bouton « Nouvelle conversation »','s','Chaque ouverture repart à neuf. Il reste dans l\'historique.'],
+  ['Pastille « souvenirs à confirmer »','r','Le nombre s\'affiche dans Réglages, Mémoire.'],
+  ['Bulle ampoule « Noter une idée »','s','Tout l\'accueil fait déjà ça.'],
+  ['Compte et déconnexion','r','Rare.']]],
+ ['Accueil et conversation',[
+  ['Orbe et aurore','f','L\'identité. L\'orbe devient le bouton principal.'],
+  ['« Que puis-je faire pour toi ? »','s','Le champ le dit déjà.'],
+  ['Champ de saisie','f','Le cœur de l\'application.'],
+  ['Micro de Lorakus','u','Sur ordinateur. Sur téléphone, selon ton essai du micro du clavier.'],
+  ['Réponse de Lorakus','u','Quand tu poses une question.'],
+  ['Cartes à confirmer','u','Obligatoires avant toute action de l\'IA. Inchangées.'],
+  ['Copier, « Pourquoi ? », « A consulté… »','u','Derrière un seul bouton « Pourquoi ? » ; copier par appui long.'],
+  ['Bandeaux fuseau et module désactivé','u','Déjà affichés seulement en cas de besoin. Gardés.'],
+  ['Cartes « Active les cours, les projets… »','r','Actifs par défaut, réglables ensuite.']]],
+ ['Ma journée',[
+  ['« À noter »','f','C\'est « commence ceci maintenant ». Une seule chose à la fois.'],
+  ['OK, Plus tard, Pourquoi ?','f','« OK » devient « Je commence ».'],
+  ['« Je vais dormir », « Je suis debout »','s','Tu veux être prévenu même la nuit. La règle des rappels doit changer avec.'],
+  ['Briefing','u','Quand tu demandes « demain, j\'ai quoi ? ».'],
+  ['Heures de travail et « Organiser ma journée »','u','Tu le dis en une phrase, dans le champ.'],
+  ['Déroulé de la journée','u','Quand tu demandes « ma journée ».'],
+  ['« À estimer »','u','Durée demandée dans la fiche du devoir.'],
+  ['« Pas de place aujourd\'hui »','u','Avec le déroulé.'],
+  ['En retard et échéances des 7 jours','f','Réunis dans Devoirs, les retards en premier. Ils étaient affichés deux fois.']]],
+ ['Cours',[
+  ['Liste des devoirs et examens','f','Dans Mes choses.'],
+  ['Formulaire à 6 champs','s','Une phrase suffit. Les détails se corrigent dans la fiche.'],
+  ['Type, durée, coefficient','u','Dans la fiche du devoir.'],
+  ['Terminer, avec le temps passé','f','« J\'ai fini », puis une question facultative.'],
+  ['Mes cours','r','Se règle une fois par semestre.'],
+  ['Terminés','r','Historique.']]],
+ ['Projets',[
+  ['Boîte d\'idées','f','Dans Mes choses.'],
+  ['Trois icônes par idée','u','En touchant l\'idée : projet, archiver, supprimer.'],
+  ['Projets en cours et avancement','f','Avec la prochaine étape seulement.'],
+  ['Étapes, terminer, supprimer','u','En touchant le projet.'],
+  ['« Sans activité depuis N jours »','u','Plutôt un rappel qu\'une étiquette.'],
+  ['Formulaire « Nouveau projet »','s','« Projet : … » dans le champ, ou depuis une idée.'],
+  ['Projets terminés, idées archivées','r','Historique.']]],
+ ['Mémoire, calendriers, données, notifications',[
+  ['Souvenirs, recherche, filtres, tout oublier','r','Rien ne change, sauf l\'endroit.'],
+  ['Calendriers','r','Se règle une fois.'],
+  ['Exporter, supprimer les conversations','r','Rare et important.'],
+  ['Activer les notifications','u','Proposé au premier lancement, sinon Lorakus ne sert à rien.'],
+  ['Explications de la page Notifications','s','Elles décrivent l\'ancienne règle (« jamais en dehors de ta plage de travail »), abandonnée depuis.'],
+  ['Appareils et test','r','Dépannage.'],
+  ['Telegram','r','Rien ne change pour l\'instant.']]],
+ ['Révisions (en construction)',[
+  ['Ouvrir mes révisions, Session faite','f','Dans Mes choses, et directement depuis la notification.'],
+  ['Heure et jours','r','En bas de la page Révisions, aussi dans Réglages.']]]
+];
+/* espaces insécables avant la ponctuation double */
+const typo=()=>{const w=document.createTreeWalker($('over'),4);while(w.nextNode()){const t=w.currentNode;if(t.parentElement.closest('.shot,script'))continue;const v=t.data.replace(/ ([:;?!»×])/g,'\u00a0$1').replace(/« /g,'«\u00a0');if(v!==t.data)t.data=v}};
+let fv='';
+function inv(){const all=INV.flatMap(g=>g[1]),c=k=>all.filter(r=>r[1]===k).length;
+  $('invsum').textContent=`${all.length} blocs relevés. ${c('f')} restent visibles, ${c('u')} apparaissent quand il le faut, ${c('r')} vont dans les réglages, ${c('s')} disparaissent.`;
+  $('filters').innerHTML=[['','Tout'],...Object.entries(V)].map(([k,l])=>`<button aria-pressed="${fv===k}" data-v="${k}">${l}</button>`).join('');
+  $('inv').innerHTML=INV.map(([t,r])=>{const s=r.filter(x=>!fv||x[1]===fv);return s.length?`<details class="inv" ${fv?'open':''}><summary>${ic('chevron-right')}${t}<span>${s.length}</span></summary><ul>${s.map(x=>`<li><b>${x[0]}</b><span class="v ${x[1]}">${V[x[1]]}</span><p>${x[2]}</p></li>`).join('')}</ul></details>`:''}).join('');typo()}
+inv();
+$('filters').addEventListener('click',e=>{const k=e.target.dataset.v;if(k!==undefined){fv=k;inv();$('filters').querySelector(`[data-v="${k}"]`).focus()}});
+
+/* visionneuse */
+const SCR=[['home','Accueil'],['idee','Noter une idée'],['devoir','Noter un devoir'],['projet','Noter un projet'],['lockScreen','Notification'],['todo','Quoi faire ?'],['things','Mes choses'],['rev','Révisions'],['settings','Réglages']];
+const TXT={idee:'Une appli qui range mes photos toute seule',devoir:'Exposé d\'histoire pour lundi',projet:'Projet : fabriquer une lampe en bois'};
+let live=null,ldir='b',from=null;
+$('vback').innerHTML=ic('arrow-left');
+$('vnames').innerHTML=Object.entries(DIRS).map(([k,[n]])=>`<button data-open="${k}" aria-label="${n}"><span class="l">${n}</span><span class="k">${n.split(/[' ]/)[1][0].toUpperCase()+n.split(/[' ]/)[1].slice(1)}</span></button>`).join('');
+$('vgo').innerHTML=SCR.map(([k,l])=>`<option value="${k}">${l}</option>`).join('');
+$('vsize').children[0].innerHTML=ic('smartphone');$('vsize').children[1].innerHTML=ic('monitor');
+function go(s){const a=live;a.home();a.ta.value='';a.input({target:a.ta,type:'input'});
+  if(TXT[s]){a.ta.value=TXT[s];a.input({target:a.ta,type:'input'});a.focus()}
+  else if(s==='things')a.dir==='a'?a.aThings():a.dir==='b'?a.bSide(1):a.q('.node.free')?.scrollIntoView({block:'start',inline:'start'});
+  else if(s!=='home')a[s]();else a.focus()}
+function size(w){$('viewer').classList.toggle('wide',w);[...$('vsize').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(!!w===!!i)));[...$('vsize').children].forEach((b,i)=>b.style.color=!!w===!!i?'var(--accent)':'')}
+function open_(d,s='home',keep){ldir=d;$('viewer').hidden=false;$('over').inert=true;document.body.style.overflow='hidden';live=new App($('frame'),d);
+  for(const b of $('vnames').children)b.setAttribute('aria-pressed',String(b.dataset.open===d));$('vgo').value=s;go(s);if(!keep)history.replaceState(null,'','#'+DIRS[d][2])}
+function close_(){$('viewer').hidden=true;$('over').inert=false;document.body.style.overflow='';$('frame').innerHTML='';live=null;history.replaceState(null,'','#');from?.focus()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b){if(!b.closest('.viewer'))from=b.matches('button')?b:b.parentElement.querySelector('button');open_(b.dataset.open,b.closest('.viewer')?$('vgo').value:'home')}});
+$('vback').addEventListener('click',close_);
+$('vgo').addEventListener('change',e=>go(e.target.value));
+$('vsize').addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(b)size(+b.dataset.w)});
+size(0);
+const route=()=>{const h=location.hash.slice(1),k=Object.keys(DIRS).find(k=>DIRS[k][2]===h);if(k){if(!live||ldir!==k)open_(k)}else if(live)close_()};
+addEventListener('hashchange',route);
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>live?{d:ldir,s:$('vgo').value,t:live.ta?.value||''}:{});
+const boot=x=>{if(x?.d){open_(x.d,x.s);if(x.t){live.ta.value=x.t;live.input({target:live.ta,type:'input'})}}else route()};
+hot?.ready?hot.ready(boot):boot(hot?.data);
+window.__lorakus={get live(){return live},open_,go,size,parse};
+}
+</script>
+</body>
+</html>
