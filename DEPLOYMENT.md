@@ -266,9 +266,26 @@ Sans clé, l'assistant répond par son message de secours et tout message Telegr
 1. Console Groq (https://console.groq.com) : compte **sans moyen de paiement** (offre gratuite : il ne peut pas être facturé) ; *Settings → Data Controls* : activer **Zero Data Retention** ; *API Keys* : clé `lorakus-prod` (commence par `gsk_`), copiée dans le gestionnaire de mots de passe.
 2. Après le déploiement de la PR 63 (qui apporte la nouvelle version du script), sur le serveur en tant que `deploy` : `/opt/lorakus/app/infra/deploy/init-env.sh` ne demande que la clé (saisie masquée, format vérifié).
 3. Recréer l'API et le worker pour qu'ils la lisent : `dc up -d --force-recreate api worker`.
-4. Évaluation : une **seconde** clé `lorakus-eval`, donnée à GitHub depuis le Dell : `gh secret set GROQ_EVAL_API_KEY --env model-eval` (saisie masquée), puis `gh workflow run model-eval.yml`.
+4. Évaluation : une **seconde** clé `lorakus-eval`, donnée à GitHub depuis le Dell : `gh secret set GROQ_EVAL_API_KEY --env model-eval` (saisie masquée), puis `gh workflow run model-eval.yml`. Sans ce secret, le job `speech` échoue : Groq est le moteur par défaut, il doit être mesuré.
 
 Sans clé, le bouton micro n'apparaît pas et un message vocal Telegram reçoit une explication ; la clé va aux services `api` (dictée) et `worker` (messages vocaux), à aucun autre (test `test_compose_environment.py`). Rotation ou fuite : `docs/runbooks/ai.md`.
+
+### Clé d'API Mistral (facultative, PR 63b, ADR 0045)
+
+Groq transcrit la voix par défaut : **rien à faire pour déployer la PR 63b**. Cette section ne sert que pour activer Voxtral.
+
+1. Console Mistral : **acheter des crédits** (l'offre gratuite n'inclut pas l'API : elle répond 402) ; *Admin → Privacy* : refuser l'entraînement sur les données ; créer une clé pour la production, copiée dans le gestionnaire de mots de passe. La voix part alors chez Mistral **sans garantie de rétention zéro** (modèle en Public Preview).
+2. Sur le serveur, en tant que `deploy` : `/opt/lorakus/app/infra/deploy/init-env.sh` demande la clé (saisie masquée, Entrée pour passer).
+3. Choisir Voxtral et recréer l'API et le worker (raccourci `dc` : `docs/runbooks/README.md`) :
+
+   ```bash
+   sed -i 's/^LORAKUS_SPEECH_PROVIDER=.*//' /opt/lorakus/.env && echo 'LORAKUS_SPEECH_PROVIDER=mistral' >> /opt/lorakus/.env && dc up -d --force-recreate api worker
+   ```
+
+4. Vérifier le moteur choisi, ou revenir à Groq : `docs/runbooks/ai.md`, section « Voix ».
+5. Évaluation : une **seconde** clé, donnée à GitHub depuis le Dell : `gh secret set MISTRAL_EVAL_API_KEY --env model-eval` (saisie masquée), puis `gh workflow run model-eval.yml`. Ce secret existe déjà, sans crédits : Voxtral est alors noté « non mesuré ».
+
+La clé seule ne change rien : sans `LORAKUS_SPEECH_PROVIDER=mistral`, Groq continue. La clé va aux services `api` et `worker`, à aucun autre (test `test_compose_environment.py`).
 
 ### Mémoire du modèle d'embeddings (PR 37a)
 

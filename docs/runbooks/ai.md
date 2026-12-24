@@ -27,22 +27,36 @@ sed -i 's/^LORAKUS_AI_KILL_SWITCH=.*//' /opt/lorakus/.env && echo 'LORAKUS_AI_KI
 
 L'API et le worker redémarrent en quelques secondes (le worker a aussi la clé depuis la PR 61, pour comprendre les messages Telegram) ; tout message du chat reçoit le message de secours, tout message Telegram devient une idée, rien ne part chez le fournisseur. La même coupure arrête la transcription de la voix (PR 63) : le bouton micro disparaît et un message vocal Telegram reçoit une explication. Les rappels continuent : ils n'utilisent pas le modèle. Pour rétablir : remplacer `true` par `false`, puis la même commande `dc up`. Si la clé a fuité : la révoquer dans la console Anthropic, en créer une nouvelle, la remplacer dans `/opt/lorakus/.env` (ligne `LORAKUS_ANTHROPIC_API_KEY`), puis `dc up -d --force-recreate api worker`.
 
-## Voix (dictée et messages vocaux, PR 63)
+## Voix (dictée et messages vocaux, PR 63 et 63b)
 
-Transcription chez Groq (ADR 0045) ; ni l'audio ni le texte ne sont gardés, les journaux ne portent que la taille, le canal et l'issue.
+Transcription chez Groq par défaut, ou chez Mistral (Voxtral) si le serveur est réglé ainsi (ADR 0045). Un seul moteur à la fois : en panne, rien ne part chez l'autre. Ni l'audio ni le texte ne sont gardés, les journaux ne portent que la taille, le canal et l'issue.
 
 ```bash
+# Moteur choisi au dernier démarrage (provider), ou clé manquante, API et worker.
+dc logs api worker </dev/null | grep -E '"event": "speech_provider_(selected|key_missing)"' | tail -n 4
 # Dernières transcriptions et refus (aucun texte), API et worker.
 dc logs --since 1h api worker </dev/null | grep -E '"event": "speech_(transcribed|refused|provider_failed)"' | tail -n 30
 # Messages vocaux Telegram et leur issue (voice_captured, voice_off, voice_silence...).
 dc logs --since 1h worker </dev/null | grep '"event": "telegram_poll_round"' | grep -o '"voice_[a-z_]*": [0-9]*' | sort | uniq -c
 ```
 
-- `speech_provider_failed` avec `kind` :
-  - `rate_limited` : limite de l'offre gratuite atteinte (20 par minute, 2 000 et 8 h d'audio par jour, tous utilisateurs). Rien à faire : la dictée répond « réessaie », et la limite se rouvre seule.
-  - `misconfigured` : clé refusée. Si elle a fuité : la révoquer dans la console Groq (*API Keys*), en créer une nouvelle, la remplacer dans `/opt/lorakus/.env` (ligne `LORAKUS_GROQ_API_KEY`), puis `dc up -d --force-recreate api worker`.
-  - `unavailable` : panne ou délai (30 s) chez Groq ; la personne peut toujours écrire.
-- Couper seulement la voix, sans couper le chat : vider la ligne `LORAKUS_GROQ_API_KEY=` de `/opt/lorakus/.env`, puis `dc up -d --force-recreate api worker`.
+- `speech_provider_key_missing` : le moteur choisi (champ `provider`) n'a pas de clé. La voix est indisponible, le chat et les rappels marchent. Saisir la clé avec `/opt/lorakus/app/infra/deploy/init-env.sh`, puis `dc up -d --force-recreate api worker` ; ou changer de moteur (ci-dessous).
+- `speech_provider_failed` donne le moteur (`provider`) et la cause (`kind`) :
+  - `rate_limited` (429) : limite du fournisseur atteinte. Rien à faire : la dictée répond « réessaie ». Offre gratuite de Groq : 10 requêtes par minute, 100 par jour, 1 800 s d'audio par heure et 7 200 s (2 h) par jour (https://console.groq.com/docs/rate-limits, onglet « Free Plan Limits »). Mistral : *Admin Panel → API → Rate limits*.
+  - `misconfigured` (401 ou 403) : clé refusée. La remplacer (rotation ci-dessous).
+  - `exhausted` (402) : plus de crédits. C'est la réponse de Mistral à un compte sans crédits prépayés. Réessayer ne sert à rien : ajouter des crédits, ou revenir à Groq.
+  - `rejected` (400, 413, 415 ou 422) : enregistrement ou requête refusés. Si cela se répète, chercher l'erreur dans l'adaptateur et corriger par une PR.
+  - `unavailable` : panne, réseau ou délai (30 s) chez le fournisseur ; la personne peut toujours écrire.
+- `speech_refused` avec `reason` à `unsupported` : format non lu par le moteur choisi, refusé avant l'envoi. Avec Mistral, c'est le cas du MP4 (anciens Safari) ; Groq le lit.
+- **Changer de moteur** : chercher d'abord l'erreur de notre côté (clé, crédits, réglage). Puis, avec `groq` ou `mistral` (sa clé doit être dans `/opt/lorakus/.env`) :
+
+  ```bash
+  sed -i 's/^LORAKUS_SPEECH_PROVIDER=.*//' /opt/lorakus/.env && echo 'LORAKUS_SPEECH_PROVIDER=groq' >> /opt/lorakus/.env && dc up -d --force-recreate api worker
+  ```
+
+  Ligne vide ou absente : Groq. Majuscules et espaces sont tolérées ; toute autre valeur empêche l'API et le worker de démarrer.
+- **Rotation d'une clé, ou fuite** : la révoquer dans la console du fournisseur (Groq : *API Keys*), en créer une nouvelle, vider la ligne `LORAKUS_GROQ_API_KEY=` ou `LORAKUS_MISTRAL_API_KEY=` de `/opt/lorakus/.env`, relancer `/opt/lorakus/app/infra/deploy/init-env.sh` (saisie masquée ; il ne demande que ce qui manque), puis `dc up -d --force-recreate api worker`.
+- **Couper seulement la voix**, sans couper le chat : vider la clé du moteur choisi dans `/opt/lorakus/.env` (`LORAKUS_GROQ_API_KEY=` ou `LORAKUS_MISTRAL_API_KEY=` ; dans le doute, les deux), puis `dc up -d --force-recreate api worker`. `speech_provider_key_missing` apparaît alors au journal : c'est normal.
 
 ## LorakusAiProviderFailing
 

@@ -1,8 +1,8 @@
 # ADR-0045 — La voix : dictée dans l'application et messages vocaux Telegram
 
-- **Statut** : Accepté (2026-12-14, choix du propriétaire : un fournisseur plutôt qu'un modèle sur le serveur ; PR 63, D-O)
+- **Statut** : Accepté (2026-12-14, choix du propriétaire : un fournisseur plutôt qu'un modèle sur le serveur ; PR 63, D-O ; amendé le 2026-12-24, PR 63b, D-S : Groq Whisper large-v3 par défaut, Voxtral livré mais inactif)
 - **Date** : 2026-12-20
-- **Revue prévue** : au premier client (résidence des données dans l'UE), ou si l'offre gratuite de Groq change
+- **Revue prévue** : après la mesure sur la vraie voix du propriétaire (au-delà de 20 % de mots faux, reparler de crédits Mistral) ; au premier client (résidence des données dans l'UE) ; ou si l'offre gratuite de Groq change
 
 ## Contexte
 
@@ -48,3 +48,46 @@ Contraintes : serveur gratuit à 1 OCPU ARM et 6 Go, déjà chargé (API limité
 - La voix du propriétaire part chez un sous-traitant américain : à ajouter à la liste des sous-traitants et des transferts avant toute vente (`docs/avant-premier-client.md`) ; Voxtral (UE) devient alors le choix naturel.
 - Une clé de plus à garder (`LORAKUS_GROQ_API_KEY`, à l'API et au worker), et une clé d'évaluation distincte (`GROQ_EVAL_API_KEY`, environnement `model-eval`).
 - Le mode vocal plein écran (Idées, P16) pourra réutiliser le port ; la synthèse vocale (réponses parlées) n'est pas couverte.
+
+## Amendement du 2026-12-24 (PR 63b) : Whisper complet par défaut, Voxtral en option
+
+**Pourquoi.** Groq turbo se trompe sur 25 % des mots de la vraie voix du propriétaire (6 phrases, 2026-12-21) et sur 22,6 % des mots des clips de synthèse (run 50691407068, 2026-12-20) ; l'objectif est 20 % au plus. Le propriétaire avait d'abord choisi Voxtral par défaut (D-P). Le même jour, un essai réel a montré que l'offre gratuite de Mistral n'inclut pas l'API : il a gardé Groq (D-S).
+
+**Faits** (documentation officielle lue le 2026-12-24) :
+
+| Sujet | Groq, `whisper-large-v3` | Mistral, `voxtral-mini-transcribe-3-0` |
+|---|---|---|
+| État du modèle | — | Public Preview depuis le 2026-10-20 ([modèle](https://docs.mistral.ai/models/voxtral-mini-transcribe-3-0)) |
+| Prix | 0,111 $ l'heure en payant | 0,0035 $ la minute |
+| Offre gratuite | Oui, celle que Lorakus utilise | **L'API n'en fait pas partie** (« no API usage », [limites](https://docs.mistral.ai/admin/billing-usage/usage-limits)) ; essai réel : 402, code 2314, `billing_no_api_budget_configured`. Il faut des crédits prépayés |
+| Limites de débit | 10 requêtes par minute, 100 par jour, 1 800 s d'audio par heure, 7 200 s par jour : limites de l'offre gratuite ([page](https://console.groq.com/docs/rate-limits), onglet « Free Plan Limits ») | Non publiées ; visibles dans *Admin Panel → API → Rate limits* |
+| Vocabulaire | `prompt`, 224 jetons au plus ([page](https://console.groq.com/docs/speech-to-text)) | `context_bias`, un champ par terme ([page](https://docs.mistral.ai/studio/audio/speech-to-text/bias-context-and-vocabulary)) ; nombre maximal et effet en français : non trouvés |
+| Formats envoyés | WebM, Ogg, MP4, M4A, MP3, WAV | WebM, Ogg, MP3, WAV |
+| Rétention zéro | Activée par le propriétaire (2026-12-21) | Impossible : elle [exclut les modèles en Public Preview](https://docs.mistral.ai/admin/monitor-comply/zero-data-retention.md) |
+
+Ces limites de Groq remplacent « 20 requêtes par minute, 2 000 et 8 h d'audio par jour », écrit plus haut. Le français fait partie des [54 langues de Voxtral](https://docs.mistral.ai/studio/audio/specs-and-limits/languages). Voxtral 3.1 (2026-12-21, Public Preview, même prix) est écarté : trop récent (règle des 14 jours), et rien d'utile pour des dictées courtes en français.
+
+**Décision.**
+
+1. **Groq reste le moteur par défaut**, avec la version complète `whisper-large-v3` au lieu de turbo. Raisons : l'API de Mistral est payante, et la rétention zéro est déjà activée chez Groq. Gemini gratuit reste écarté (données utilisées par Google).
+2. **Voxtral est livré, mais inactif.** Il ne sert que si `LORAKUS_SPEECH_PROVIDER=mistral` et si sa clé est là. Valeurs admises : vide (moteur par défaut), `mistral`, `groq`. Majuscules et espaces sont tolérées ; une autre valeur empêche l'API et le worker de démarrer. Le moteur par défaut est écrit à un seul endroit : `DEFAULT_SPEECH_ENGINE` (`lorakus/ai/providers/__init__.py`).
+3. **Un seul moteur reçoit la voix. Aucune bascule automatique**, ni au démarrage ni pendant une panne (choix du propriétaire) : on cherche d'abord l'erreur de notre côté, puis on change de moteur par le réglage du serveur.
+4. **Moteur retenu sans sa clé** : erreur `speech_provider_key_missing` au journal et voix indisponible. L'API et le worker démarrent quand même : une clé de voix manquante n'arrête ni le chat ni les rappels.
+5. **Vocabulaire** : une liste courte et fixe (`VOCABULARY`, `lorakus/ai/speech.py`), faite des noms de Lorakus et de mots courants de la vie étudiante. Jamais un nom de personne, un cours réel ni une donnée d'un compte : le dépôt est public. Un moteur qui recopie cette liste sur un silence est traité comme un silence.
+6. **Un seul code d'envoi** pour les deux moteurs (`speech_http.py`) : une requête, aucun nouvel essai, aucune redirection, 30 s au plus, réponse bornée, erreurs sans la clé ni l'audio.
+7. **Crédit épuisé** (402) : raison à part, `exhausted`, avec son message (« La transcription n'a plus de crédit pour le moment »). Réessayer ne sert à rien.
+8. **Rythme** : `speech.day` passe de 150 à 100 par utilisateur, la limite de l'offre gratuite de Groq. `speech.minute` reste à 10.
+
+**Risque accepté par le propriétaire (2026-12-24), seulement si Voxtral est activé** : sa voix part chez Mistral sans garantie de rétention zéro. L'entraînement sur ses données est refusé dans son compte. Tant que Voxtral est inactif, rien ne part chez Mistral.
+
+**Limites.**
+
+- **Qualité non mesurée** : ni `whisper-large-v3` ni Voxtral ne sont passés au banc. Deux clips contiennent un mot du vocabulaire fourni (« TP », « partiels ») : le banc mesure le réglage de la production, vocabulaire compris.
+- **Formats de Mistral non vérifiés par un essai** : l'essai réel (Ogg, WebM, MP4) a reçu un 402 chaque fois. La liste vient des [limites connues](https://docs.mistral.ai/resources/known-limitations) (WAV, MP3, FLAC, OGG, WEBM) ; la [page des formats](https://docs.mistral.ai/studio/audio/specs-and-limits/audio-formats) laisse la case vide. MP4 et AAC n'y sont pas : avec Voxtral, la dictée d'un navigateur qui n'enregistre qu'en MP4 (anciens Safari) est refusée avant l'envoi, sans conversion.
+- **Durée d'audio chez Groq** : 100 dictées de deux minutes font 12 000 s, au-delà des 7 200 s (2 h) par jour de l'offre gratuite. Le fournisseur répond alors 429 et la dictée dit de réessayer.
+
+**Conséquences.**
+
+- Aucune clé à saisir pour cette PR. La clé Mistral (`LORAKUS_MISTRAL_API_KEY`) est facultative et va à l'API et au worker seulement. Activer Voxtral : `DEPLOYMENT.md`, « Clé d'API Mistral ».
+- Le banc passe sur chaque moteur. Groq, moteur par défaut, doit être mesuré : sans sa clé, le job échoue. Mistral sans crédits est noté « non mesuré ». Objectifs inchangés.
+- Après le déploiement, le propriétaire redit ses 6 phrases. Au-delà de 20 % de mots faux, on reparle de crédits Mistral.
