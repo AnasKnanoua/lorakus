@@ -42,7 +42,7 @@ LEVEL1_IGNORED_AFTER: Final = {
 # Carte en attente : l'urgence change avec le temps, elle est recalculee au moins chaque heure.
 PENDING_RECHECK: Final = timedelta(hours=1)
 TEST_SIGNAL: Final = "core.push_test"
-# Exception NOMMEE au delai apres la carte (ADR 0044, D-U) : l'utilisateur a choisi l'heure de
+# Exception NOMMEE au delai apres la carte (ADR 0044, D-V) : l'utilisateur a choisi l'heure de
 # ce rappel, attendre 24 h le ferait partir le lendemain. Par nom de signal, jamais pour une
 # urgence ou un module entier ; liste figee par un test. Un signal de cette liste n'est jamais
 # critique : il attend la fin d'un creneau et compte dans le budget, toujours.

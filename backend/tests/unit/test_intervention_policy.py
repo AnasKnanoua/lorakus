@@ -108,7 +108,7 @@ REVISION = replace(CARD, name="revision.daily_session")
 
 
 def test_the_list_of_signals_without_card_delay_is_frozen() -> None:
-    """Une exception NOMMEE (ADR 0044, D-U) : un signal de plus ici est une decision ecrite.
+    """Une exception NOMMEE (ADR 0044, D-V) : un signal de plus ici est une decision ecrite.
     Aucun niveau d'urgence n'est assoupli pour elle."""
     assert frozenset({"revision.daily_session"}) == NO_CARD_DELAY
     assert {

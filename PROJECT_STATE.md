@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-24 (passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-U ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-24 (passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -118,7 +118,7 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
-- Rappel quotidien de révision (`feat`, **déploiement**, migration `revision_0001`, aucune clé), faite le 2026-12-24, D-U, amendement de l'ADR 0044, `docs/modules/revision.md` :
+- Rappel quotidien de révision (`feat`, **déploiement**, migration `revision_0001`, aucune clé), faite le 2026-12-24, D-V, amendement de l'ADR 0044, `docs/modules/revision.md` :
   - **Module `revision`** (table `rev_settings`, RLS forcée, lien chiffré avec la clé des connecteurs déjà en place, exporté sans le lien) : heure, jours et lien `https` réglés dans la page « Révisions » (`/revisions`, icône du pied de la barre latérale). Lorakus ouvre la page extérieure, il ne contient pas les révisions.
   - **Job `revision.remind`** (chaque minute) : un signal par jour local, à l'heure due ; « Session faite » l'empêche, même avant l'heure.
   - **Exception nommée `NO_CARD_DELAY`** : carte et notification dans le même passage pour ce seul signal ; agenda, 3 par jour et plafond inchangés.
@@ -256,7 +256,8 @@
 
 ## Décisions prises récemment
 
-- 2026-12-24 — D-U : rappel quotidien de révision, exception nommée au délai de 24 h (ADR 0044 amendé).
+- 2026-12-24 — D-V : rappel quotidien de révision, exception nommée au délai de 24 h (ADR 0044 amendé).
+- 2026-12-24 — D-U : interface simplifiée, maquette « La feuille » (PR 65) ; tri des phrases par des règles, sans IA.
 - 2026-12-24 — D-T : ni le sommeil ni l'inactivité ne retiennent une notification (ADR 0044 amendé).
 - 2026-12-24 — D-R : les PR sont ouvertes et fusionnées sans demander quand la CI est verte ; seul le déploiement demande l'accord du propriétaire.
 - 2026-12-13 — D-M : rappels intelligents (remplace D1) ; D-N : gel des fonctionnalités levé, découpage PR 59 à 64 (`ROADMAP.md`).
@@ -350,8 +351,8 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
-2. Déployer le rappel quotidien de révision (D-U) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
-3. PR 65 : simplifier l'interface (maquettes validées avant tout code).
+2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
+3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; aucun code avant la fusion de la PR du rappel de révision.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

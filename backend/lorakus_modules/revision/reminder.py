@@ -1,4 +1,4 @@
-"""Le rappel quotidien de révision : des regles, sans modele de langage (D-M, D-U).
+"""Le rappel quotidien de révision : des regles, sans modele de langage (D-M, D-V).
 
 Un seul job (`revision.remind`, chaque minute) pour tous les utilisateurs qui ont le module
 active ; chacun est traite sous sa propre RLS. Le signal est emis a l'heure due, jamais a

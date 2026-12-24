@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-U)** : une exception nommée au délai après la carte, pour le seul rappel de révision (dernier amendement)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -123,7 +123,7 @@ L'ordre du niveau 2 devient : délai selon l'urgence ; créneau de l'agenda en c
 
 **Conséquences** : une notification peut réveiller ; c'est voulu. Le budget se renouvelle à minuit, donc un rappel retenu par le budget de la veille part juste après minuit, et une nuit à cheval sur deux jours peut en compter jusqu'à 6 (3 avant minuit, 3 après), plus les rappels critiques. Les cartes déjà en base gardent dans « Pourquoi ? » l'ancien texte de leur règle, jusqu'à leur échéance. Pour une nuit calme, le mode « Ne pas déranger » du téléphone reste le bon outil. L'exception envisagée pour le seul rappel de révision (partir malgré l'inactivité) n'a plus lieu d'être.
 
-## Amendement du 2026-12-24 (D-U) : le rappel de révision part à l'heure choisie
+## Amendement du 2026-12-24 (D-V) : le rappel de révision part à l'heure choisie
 
 L'utilisateur choisit lui-même l'heure de son rappel quotidien de révision (`docs/modules/revision.md`). Attendre 24 h après la carte le ferait partir le lendemain, donc jamais au bon moment.
 
