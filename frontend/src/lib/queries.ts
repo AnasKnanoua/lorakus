@@ -5,7 +5,7 @@ import { listIdeas, listProjects } from "@/api/projects";
 import { getAccountSettings } from "@/api/account";
 import { listModules } from "@/api/modules";
 import { getToday } from "@/api/planning";
-import { getPushInfo, listReminders } from "@/api/notifications";
+import { getPushInfo, getReminder, listReminders } from "@/api/notifications";
 import { listPreparations } from "@/api/preparations";
 import { getRevision } from "@/api/revision";
 import { getTelegram } from "@/api/telegram";
@@ -117,6 +117,13 @@ export const remindersQuery = queryOptions({
   queryFn: listReminders,
   refetchInterval: 60_000,
 });
+
+/** Le rappel d'une notification (PR 65a) : une seule lecture, la page ne reste pas ouverte. */
+export const reminderQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["notifications", "card", id],
+    queryFn: () => getReminder(id),
+  });
 
 /** Notifications : clé publique du serveur et appareils abonnés (P5). */
 export const pushQuery = queryOptions({

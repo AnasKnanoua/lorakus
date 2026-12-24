@@ -7,6 +7,9 @@ par une carte du chat.
 Le plan est une PROPOSITION recalculee a chaque lecture : rien n'est ecrit, ni dans l'agenda
 ni ailleurs. La transaction est mise en lecture seule : meme un defaut futur du code ne
 pourrait pas ecrire depuis cette route.
+
+`POST /tasks/{id}/complete` : « J'ai fini » (PR 65a), pour toute tache, d'un module ou non ;
+son module est prevenu comme depuis le chat. Rejouer l'appel ne change rien.
 """
 
 import uuid
@@ -14,13 +17,20 @@ from datetime import UTC, date, datetime
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from lorakus.api.auth import client_ip, current_user
 from lorakus.core.identity.service import CurrentUser
 from lorakus.core.planning.days import BREAK_LABEL, BreakKind, DayFrame, clear_frame
-from lorakus.core.planning.service import AgendaView, TaskView
+from lorakus.core.planning.service import (
+    MAX_ESTIMATE_MINUTES,
+    AgendaView,
+    TaskNotFoundError,
+    TaskStateError,
+    TaskView,
+    complete_task,
+)
 from lorakus.core.planning.today import TodayView, read_today
 from lorakus.db.database import Database
 
@@ -61,6 +71,14 @@ class TaskOut(BaseModel):
     estimate_minutes: int | None
     priority: int
     module: str | None  # module proprietaire (ex. academic), None : tache personnelle
+
+
+class TaskDoneIn(BaseModel):
+    """Fin d'une tache : le temps reellement passe, si l'utilisateur le donne."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    actual_minutes: int | None = Field(default=None, ge=1, le=MAX_ESTIMATE_MINUTES)
 
 
 class PlanBlockOut(BaseModel):
@@ -193,4 +211,31 @@ async def remove_day(day: date, request: Request, user: User, database: Db) -> R
         removed = await clear_frame(session, user.id, day, client_ip(request))
     if not removed:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Aucun cadre pour ce jour.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/tasks/{task_id}/complete", status_code=status.HTTP_204_NO_CONTENT)
+async def finish_task(
+    task_id: uuid.UUID,
+    request: Request,
+    user: User,
+    database: Db,
+    now: Now,
+    body: TaskDoneIn | None = None,
+) -> Response:
+    """Termine une tache et ses etapes ouvertes, pour de bon."""
+    try:
+        async with database.transaction(user.id) as session:
+            await complete_task(
+                session,
+                user.id,
+                task_id,
+                now,
+                client_ip(request),
+                actual_minutes=None if body is None else body.actual_minutes,
+            )
+    except TaskNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tâche inconnue.") from None
+    except TaskStateError:
+        pass  # deja terminee (appel rejoue, ou finie depuis le chat) : rien a refaire
     return Response(status_code=status.HTTP_204_NO_CONTENT)

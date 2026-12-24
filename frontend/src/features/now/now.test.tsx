@@ -1,0 +1,194 @@
+/**
+ * « Commence maintenant » (PR 65a), contre le faux backend : arriver d'une notification (même
+ * ancienne), répondre, terminer en deux temps, et les rappels qui n'ont plus rien à demander.
+ */
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
+import { describe, expect, it } from "vitest";
+
+import { installFakeApi, type FakeReminderDetail, type FakeState } from "@/test/fakeApi";
+import { renderApp } from "@/test/renderApp";
+
+// Page ouverte par le rappel de révision, chargée à la demande : la charger d'avance.
+import "@/features/revision/RevisionScreen";
+
+const ID = "11111111-2222-3333-4444-555555555555";
+const TASK = {
+  id: "t1",
+  title: "CSEC507 : rapport",
+  due_on: "2026-11-26",
+  days_left: 3,
+  estimate_minutes: 180,
+  open_steps: 0,
+};
+const REMINDER: FakeReminderDetail = {
+  id: ID,
+  module: "focus",
+  title: "À rendre dans 3 jours",
+  body: "CSEC507 : rapport · jeudi 26 novembre 2026. Pas encore commencé.",
+  url: "/today",
+  created_at: "2026-11-23T05:00:00Z",
+  state: "open",
+  returns_at: null,
+  task: TASK,
+};
+
+function arrive(overrides: Partial<FakeReminderDetail> = {}, fake: Partial<FakeState> = {}, path = `/today?signal=${ID}`) {
+  const state = installFakeApi({
+    loggedIn: true,
+    reminderDetails: new Map([[ID, { ...REMINDER, ...overrides }]]),
+    ...fake,
+  });
+  return { state, user: userEvent.setup(), ...renderApp(path) };
+}
+
+const heading = (name: string | RegExp) => screen.findByRole("heading", { level: 1, name });
+const button = (name: string) => screen.getByRole("button", { name });
+const posts = (state: FakeState) => state.requests.filter((r) => r.method === "POST").map((r) => r.path);
+
+describe("arriver d'une notification", () => {
+  it("l'adresse des notifications déjà reçues ouvre une seule chose à commencer", async () => {
+    const { router, state } = arrive();
+    expect(await heading("Commence maintenant CSEC507 : rapport")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/maintenant");
+    expect(router.state.location.search).toEqual({ signal: ID });
+    expect(screen.getByText(/^Pour jeudi 26 novembre.*, dans 3 jours\.$/)).toBeVisible();
+    expect(screen.getByText("Environ 3 h.", { exact: false })).toBeVisible();
+    expect(posts(state)).toEqual([]); // ouvrir ne répond pas à ta place
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+
+  it("Ma journée reste Ma journée, et /maintenant sans rappel y mène", async () => {
+    installFakeApi({ loggedIn: true });
+    const { router } = renderApp("/maintenant");
+    expect(await heading("Ma journée")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/today");
+  });
+
+  it("un retard est dit comme un retard", async () => {
+    arrive({ task: { ...TASK, due_on: "2026-11-22", days_left: -1, estimate_minutes: null } });
+    expect(await screen.findByText(/^En retard, c'était pour dimanche 22 novembre.*, hier\.$/)).toBeVisible();
+  });
+
+  it("un rappel qui a sa propre page l'ouvre", async () => {
+    const { router } = arrive({ url: "/revisions", module: "revision", task: null }, { revisionEnabled: true });
+    expect(await heading("Révisions")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/revisions");
+  });
+
+  it("n'ouvre jamais une adresse hors de l'application", async () => {
+    const { router } = arrive({ url: "//ailleurs.example", task: null });
+    expect(await heading("À rendre dans 3 jours")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/maintenant");
+  });
+});
+
+describe("répondre", () => {
+  it("« Je commence » arrête le rappel, sans toucher à la tâche", async () => {
+    const { state, user } = arrive();
+    await heading(/Commence maintenant/);
+    await user.click(button("Je commence"));
+    const title = await heading("C'est parti.");
+    expect(title).toHaveFocus();
+    expect(screen.getByText(/Ce rappel ne sonnera plus/)).toBeVisible();
+    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/close`]);
+  });
+
+  it("« Plus tard » dit l'heure du retour, dans le fuseau du compte", async () => {
+    const { state, user } = arrive({}, { laterReturnsAt: "2026-11-23T14:02:00Z", timezone: "Europe/Istanbul" });
+    await heading(/Commence maintenant/);
+    await user.click(button("Plus tard"));
+    await heading("D'accord, plus tard.");
+    expect(await screen.findByText(/à 17:02, sans nouvelle notification/)).toBeVisible();
+    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/later`]);
+  });
+
+  it("« Plus tard » ne promet pas un retour après l'expiration", async () => {
+    const { user } = arrive({}, { laterReturnsAt: null });
+    await heading(/Commence maintenant/);
+    await user.click(button("Plus tard"));
+    expect(await screen.findByText(/il ne reviendra pas/)).toBeVisible();
+  });
+
+  it("une réponse perdue le dit et laisse réessayer", async () => {
+    const { state, user } = arrive();
+    await heading(/Commence maintenant/);
+    const kept = state.reminderDetails;
+    state.reminderDetails = new Map();
+    await user.click(button("Je commence"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("n'a pas pu être enregistrée");
+    state.reminderDetails = kept;
+    await user.click(button("Je commence"));
+    expect(await heading("C'est parti.")).toBeVisible();
+  });
+});
+
+describe("j'ai fini", () => {
+  it("rien n'est terminé avant la seconde réponse, et on peut revenir", async () => {
+    const { state, user } = arrive({ task: { ...TASK, open_steps: 2 } });
+    await heading(/Commence maintenant/);
+    await user.click(button("J'ai fini"));
+    expect(await heading("Terminer « CSEC507 : rapport » ?")).toHaveFocus();
+    expect(screen.getByText(/pour de bon, avec ses 2 étapes restantes\./)).toBeVisible();
+    expect(posts(state)).toEqual([]);
+    expect((await axe.run(document.body)).violations).toEqual([]);
+    await user.click(button("Pas encore fini"));
+    expect(await heading(/Commence maintenant/)).toBeVisible();
+    expect(posts(state)).toEqual([]);
+  });
+
+  it.each([
+    ["1 h 30", 90],
+    ["Sans préciser", null],
+  ])("« %s » termine la tâche avec ce temps", async (label, minutes) => {
+    const { state, user } = arrive();
+    await heading(/Commence maintenant/);
+    await user.click(button("Je commence"));
+    await heading("C'est parti.");
+    await user.click(button("J'ai fini"));
+    await user.click(within(await screen.findByRole("group", { name: "Temps passé" })).getByRole("button", { name: label }));
+    expect(await heading("C'est terminé. Bravo.")).toBeVisible();
+    const sent = state.requests.filter((r) => r.path === "/api/v1/planning/tasks/t1/complete");
+    expect(sent.map((r) => r.body)).toEqual([{ actual_minutes: minutes }]);
+  });
+
+  it("une tâche supprimée entre-temps : la page le dit", async () => {
+    const { state, user } = arrive();
+    await heading(/Commence maintenant/);
+    await user.click(button("J'ai fini"));
+    state.reminderDetails.set(ID, { ...REMINDER, state: "gone", task: null });
+    await user.click(await screen.findByRole("button", { name: "1 h" }));
+    expect(await heading("Cette tâche n'existe plus.")).toBeVisible();
+  });
+});
+
+describe("anciennes notifications", () => {
+  it.each([
+    ["done" as const, TASK, "C'est déjà terminé."],
+    ["gone" as const, null, "Cette tâche n'existe plus."],
+  ])("%s : plus rien à répondre, sauf aller à Ma journée", async (status, task, title) => {
+    const { user, router } = arrive({ state: status, task });
+    expect(await heading(title)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Je commence" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "J'ai fini" })).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Voir ma journée" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/today");
+    });
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it.each(["closed" as const, "over" as const])("%s : on peut encore finir, plus reporter", async (status) => {
+    arrive({ state: status });
+    expect(await heading("Toujours à faire CSEC507 : rapport")).toBeVisible();
+    expect(button("J'ai fini")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Plus tard" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Je commence" })).toBeNull();
+  });
+
+  it("un rappel inconnu, ou celui d'un autre compte", async () => {
+    arrive({}, { reminderDetails: new Map() });
+    expect(await heading("Ce rappel n'existe plus.")).toBeVisible();
+  });
+});

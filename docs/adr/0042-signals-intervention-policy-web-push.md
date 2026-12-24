@@ -66,3 +66,15 @@ Le port `Capture` sert un second canal : le bouton « Noter une idée », toujou
 ## Amendement du 2026-12-20 (PR 63) : la voix dans la capture
 
 Le bouton « Noter une idée » a un micro : le texte dicté arrive dans le champ, l'utilisateur le relit puis l'envoie par la même route (`POST /api/v1/capture`) ; la dictée elle-même passe par `POST /api/v1/speech/transcriptions`, qui ne garde rien. Un message vocal au bot Telegram est transcrit par le même moteur, puis traité comme un message écrit (compris, ou rangé comme idée) ; la réponse dit ce qui a été entendu. D6 tient : rien n'est rangé sans que l'utilisateur l'ait dit ou envoyé lui-même. Détail dans l'ADR 0045.
+
+## Amendement du 2026-12-25 (PR 65a) : une notification ouvre une seule chose
+
+Toucher une notification ouvrait Ma journée, où il fallait retrouver la carte. Elle ouvre maintenant « Commence maintenant » (`/maintenant`, `docs/frontend.md`) : la tâche du rappel et trois réponses. **La politique ne change pas** : quand prévenir, combien de fois et après quel délai.
+
+- **`GET /api/v1/notifications/cards/{id}`** : un seul rappel, même fermé ou expiré, avec sa tâche **telle qu'elle est maintenant** (elle a pu être finie, déplacée ou supprimée depuis l'envoi). `state` dit ce qui reste à répondre : `open`, `closed`, `over`, `done`, `gone`. `returns_at` n'est donné que si une carte repoussée revient avant son expiration : l'écran ne promet jamais un retour qui n'aura pas lieu.
+- **`POST /api/v1/planning/tasks/{id}/complete`** : `complete_task`, celle de la carte du chat ; le module propriétaire est prévenu par le même événement. Rejouer l'appel rend 204 sans rien réécrire (ni date, ni temps passé, ni événement, ni audit). Tâche d'un autre compte : 404, comme une tâche inexistante (RLS). Aucun modèle n'appelle cette route : c'est un geste de l'utilisateur, confirmé par une seconde réponse à l'écran.
+- **« Je commence »** est l'action `close` de la carte. La tâche n'est pas marquée commencée : le rappel de retard partira donc quand même si l'échéance passe.
+- **Adresse envoyée inchangée** (`/today?signal=<id>`) : l'application redirige. Les notifications déjà reçues marchent, et rien ne change dans le service worker.
+- **Texte** : « Ouvre Ma journée pour… » est retiré des notifications du Sergent. Telegram ne change pas (aucun détail, lien vers Ma journée).
+
+**Écarté** : des boutons dans la notification elle-même (répondre sans ouvrir l'application demanderait une écriture depuis le service worker, sans confirmation pour « J'ai fini ») ; un état « commencée » sur la tâche (aucun autre usage aujourd'hui).

@@ -39,7 +39,7 @@ def test_the_signal_says_when_with_the_absolute_date() -> None:
     assert signal.body == "CSEC507 : rapport · jeudi 26 novembre 2026. Pas encore commencé."
     assert signal.firm_body == (
         "Toujours pas commencé : « CSEC507 : rapport » est à rendre dans 3 jours (jeudi 26 "
-        "novembre 2026). Il te faut environ 1 h 30. Ouvre Ma journée pour lui trouver un créneau."
+        "novembre 2026). Il te faut environ 1 h 30."
     )
     assert signal.rule == RULE and signal.url == "/today"
     assert (signal.not_before, signal.expires_at) == (NOW, END)

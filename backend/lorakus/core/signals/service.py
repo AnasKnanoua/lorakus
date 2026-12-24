@@ -15,7 +15,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Final, Literal
 
 from prometheus_client import Counter
@@ -23,8 +23,10 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lorakus.core.account.clock import local_today
+from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.models import Task
-from lorakus.core.planning.service import clean_line
+from lorakus.core.planning.service import TaskNotFoundError, TaskView, clean_line, get_task
 from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
 from lorakus.core.signals.policy import TEST_SIGNAL
 from lorakus.core.signals.webpush import (
@@ -41,6 +43,10 @@ URL: Final = re.compile(r"^/[a-z]+(/[a-z0-9_-]+)*$")
 Kind = Literal["scheduled", "contextual", "proactive"]
 DataClass = Literal["public", "personal", "sensitive"]
 CardAction = Literal["seen", "close", "later"]
+# Ou en est un rappel ouvert depuis une notification, du plus definitif au moins definitif :
+# sa tache n'existe plus, elle est terminee, il a ete arrete (« Je commence », « OK »), il
+# n'est plus d'actualite (expire, retire), ou il attend une reponse.
+CardState = Literal["gone", "done", "closed", "over", "open"]
 
 MAX_LIFETIME: Final = timedelta(days=14)
 MAX_FACTS: Final = 12
@@ -252,6 +258,56 @@ async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
         if (ref := task_ref(row.subject_ref)) is None or ref in open_ids
     ]
     return cards[:MAX_CARDS]
+
+
+@dataclass(frozen=True)
+class CardDetail:
+    """Un rappel, meme ferme ou expire, avec sa tache d'aujourd'hui (pas celle du jour ou le
+    rappel a ete ecrit : elle a pu etre finie ou deplacee depuis)."""
+
+    card: CardView
+    state: CardState
+    returns_at: datetime | None  # « Plus tard » : quand la carte revient, si elle revient
+    task: TaskView | None
+    today: date  # jour local du compte, pour les jours restants
+
+
+def card_state(row: SignalRow, task: TaskView | None, now: datetime) -> CardState:
+    if task_ref(row.subject_ref) is not None:
+        if task is None:
+            return "gone"
+        if task.status != "open":
+            return "done"
+    if row.closed_at is not None:
+        return "closed"
+    if row.status not in ("active", "done") or row.expires_at <= now:
+        return "over"
+    return "open"
+
+
+async def get_card(session: AsyncSession, signal_id: uuid.UUID, now: datetime) -> CardDetail | None:
+    """Le rappel vise par une notification ; None s'il est inconnu. Lecture seule."""
+    row = await session.scalar(
+        select(SignalRow).where(SignalRow.id == signal_id, SignalRow.name != TEST_SIGNAL)
+    )
+    if row is None:
+        return None
+    task = None
+    if (ref := task_ref(row.subject_ref)) is not None:
+        try:
+            task = await get_task(session, ref)
+        except TaskNotFoundError:
+            task = None
+    state = card_state(row, task, now)
+    until = row.snoozed_until
+    returns = state == "open" and until is not None and now < until < row.expires_at
+    return CardDetail(
+        card=CardView(row.id, row.module, row.title, row.body, row.url, row.created_at),
+        state=state,
+        returns_at=until if returns else None,
+        task=task,
+        today=local_today(now, await user_timezone(session)),
+    )
 
 
 async def act_on_card(
