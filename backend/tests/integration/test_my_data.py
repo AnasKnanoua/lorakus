@@ -147,6 +147,7 @@ def test_the_export_holds_everything_and_no_real_secret(owner: TestClient) -> No
         "calendars",
         "focus",
         "projects",
+        "revision",
     ]
     assert [f["content"] for f in data["memory"]["facts"]] == ["Révise le matin"]
     assert data["memory"]["settings"] == {"propose_after_conversations": True}
