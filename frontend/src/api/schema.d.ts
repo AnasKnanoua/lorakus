@@ -1205,6 +1205,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/revision/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Session Done
+         * @description « Session faite » : plus de rappel ni de notification aujourd'hui.
+         */
+        post: operations["session_done_api_v1_revision_done_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/revision/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_v1_revision_settings_get"];
+        /** Put Settings */
+        put: operations["put_settings_api_v1_revision_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/speech": {
         parameters: {
             query?: never;
@@ -2225,6 +2263,32 @@ export interface components {
             rule: string;
             /** Status */
             status: string;
+        };
+        /** RevisionSettingsIn */
+        RevisionSettingsIn: {
+            /** Days */
+            days: number[];
+            /** Enabled */
+            enabled: boolean;
+            /** Remind At */
+            remind_at: string;
+            /** Url */
+            url?: string | null;
+        };
+        /** RevisionSettingsOut */
+        RevisionSettingsOut: {
+            /** Days */
+            days: number[];
+            /** Done Today */
+            done_today: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Next At */
+            next_at: string | null;
+            /** Remind At */
+            remind_at: string;
+            /** Url */
+            url: string | null;
         };
         /** SettingsIn */
         SettingsIn: {
@@ -4711,6 +4775,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_done_api_v1_revision_done_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionSettingsOut"];
+                };
+            };
+        };
+    };
+    get_settings_api_v1_revision_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionSettingsOut"];
+                };
+            };
+        };
+    };
+    put_settings_api_v1_revision_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionSettingsOut"];
                 };
             };
             /** @description Validation Error */

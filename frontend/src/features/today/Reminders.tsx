@@ -1,10 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { CircleHelp, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { answerReminder, explainReminder, type CardAction, type Reminder, type ReminderWhy } from "@/api/notifications";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { remindersQuery } from "@/lib/queries";
 
 /** Où en est une cause, en clair (raison enregistrée par le serveur). */
@@ -20,7 +21,10 @@ export const OUTCOMES: Record<string, string> = {
   postponed: "Tu l'as repoussée : aucune notification ne suivra.",
   escalated: "Une notification est partie ; il n'y en aura pas d'autre.",
   ignored_24h: "Une notification est partie ; il n'y en aura pas d'autre.",
-  budget: "Trois notifications aujourd'hui : la suivante attend demain, sauf urgence critique.",
+  budget: "Trois notifications aujourd'hui : plus aucune avant demain, sauf urgence critique.",
+  chosen_time: "Une notification est partie à l'heure que tu as choisie ; il n'y en aura pas d'autre aujourd'hui.",
+  session_done: "Tu as noté la session faite : plus de rappel aujourd'hui.",
+  reminder_off: "Tu as arrêté ce rappel, ou retiré ce jour.",
   no_device: "Aucun appareil ne reçoit les notifications : la carte suffit.",
   sensitive: "Donnée sensible : elle reste dans l'application, jamais en notification.",
   expired: "L'échéance est passée.",
@@ -33,9 +37,15 @@ const DECISIONS: Record<string, string> = {
   new: "carte ajoutée à Ma journée",
   ignored_24h: "carte non vue pendant 24 heures",
   ignored_3h: "carte non vue pendant 3 heures, échéance proche",
+  chosen_time: "à l'heure que tu as choisie, sans attendre 24 heures",
   critical: "rappel critique : échéance dépassée ou plus assez de temps libre avant elle",
   test: "notification de test demandée",
 };
+
+/** Page de l'application visée par un rappel, autre que Ma journée où sa carte est déjà. */
+function target(url: string): string | null {
+  return /^\/[a-z]/.test(url) && url !== "/today" ? url : null;
+}
 
 /** Jour et heure dans le fuseau du COMPTE (comme le reste de Ma journée), pas de l'appareil. */
 function at(iso: string, timeZone: string): string {
@@ -186,8 +196,17 @@ export function Reminders({ timeZone }: { timeZone: string }) {
           <li key={reminder.id} className="rounded-2xl border border-line px-4 py-3">
             <p className="text-base font-medium text-ink">{reminder.title}</p>
             <p className="mt-0.5 text-sm text-ink-muted [overflow-wrap:anywhere]">{reminder.body}</p>
-            <div className="mt-2 -ml-2 flex flex-wrap items-center gap-1">
-              <Button variant="outline" size="sm" className="ml-2" onClick={() => void answer(reminder.id, "close")}>
+            <div className="mt-2 flex flex-wrap items-center gap-1">
+              {target(reminder.url) && (
+                <Link
+                  to={target(reminder.url) ?? "/today"}
+                  aria-label={`Ouvrir : ${reminder.title}`}
+                  className={buttonVariants({ variant: "primary", size: "sm" })}
+                >
+                  Ouvrir
+                </Link>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void answer(reminder.id, "close")}>
                 OK
               </Button>
               <Button variant="quiet" size="sm" onClick={() => void answer(reminder.id, "later")}>

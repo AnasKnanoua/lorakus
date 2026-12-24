@@ -56,6 +56,8 @@ SAY: Final[dict[str, str]] = {
     "after_deadline": "refusé : ce serait après l'échéance. Donne l'heure limite pour commencer.",
     "done_unverified": "la tâche n'est PAS cochée : propose de la terminer (outil "
     "assistant.complete_task, une carte), ne dis pas qu'elle l'est.",
+    "done_closed": "noté : ce rappel ne vise aucune tâche, sa carte est fermée. Félicite-le ; "
+    "ne propose rien à cocher.",
     "started": "noté : plus de relance pour ce rappel. Encourage-le.",
 }
 

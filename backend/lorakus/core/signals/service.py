@@ -172,6 +172,15 @@ async def withdraw(session: AsyncSession, module: str, dedup_key: str, reason: s
     return result.first() is not None
 
 
+async def emitted(session: AsyncSession, module: str, dedup_key: str) -> bool:
+    """Cette cause a-t-elle deja existe (meme retiree ou expiree) ? Elle ne reviendra pas."""
+    return bool(
+        await session.scalar(
+            select(SignalRow.id).where(SignalRow.module == module, SignalRow.dedup_key == dedup_key)
+        )
+    )
+
+
 async def live_keys(session: AsyncSession, module: str, name: str) -> set[str]:
     """Cles des signaux encore vivants (en decision, ou carte encore valable) d'un module."""
     rows = await session.scalars(

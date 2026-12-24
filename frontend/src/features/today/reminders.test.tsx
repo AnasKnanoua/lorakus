@@ -10,6 +10,9 @@ import { describe, expect, it } from "vitest";
 import { installFakeApi, type FakeReminder, type FakeReminderWhy } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
+// Page ouverte par « Ouvrir », chargée à la demande : la charger d'avance (temps de test).
+import "@/features/revision/RevisionScreen";
+
 const HOMEWORK: FakeReminder = {
   id: "r1",
   module: "focus",
@@ -55,6 +58,31 @@ describe("à noter", () => {
     const results = await axe.run(document.body);
     expect(results.violations).toEqual([]);
   });
+
+  it("un rappel qui vise une autre page a un bouton « Ouvrir », les autres non", async () => {
+    installFakeApi({
+      loggedIn: true,
+      revisionEnabled: true,
+      reminders: [HOMEWORK, { ...HOMEWORK, id: "r3", module: "revision", title: "Session de révision", url: "/revisions" }],
+    });
+    const { router } = renderApp("/today");
+    const list = within(await screen.findByRole("list", { name: "À noter" }));
+    const links = list.getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/revisions"]);
+    await userEvent.setup().click(list.getByRole("link", { name: "Ouvrir : Session de révision" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Révisions" })).toBeVisible();
+    expect(router.state.location.pathname).toBe("/revisions");
+  });
+
+  it.each(["https://ailleurs.example/x", "//ailleurs.example", "javascript:alert(1)"])(
+    "n'ouvre jamais une adresse hors de l'application (%s)",
+    async (url) => {
+      installFakeApi({ loggedIn: true, reminders: [{ ...HOMEWORK, url }] });
+      renderApp("/today");
+      const list = within(await screen.findByRole("list", { name: "À noter" }));
+      expect(list.queryByRole("link")).toBeNull();
+    },
+  );
 
   it("OK ferme la carte, Plus tard la cache", async () => {
     const state = installFakeApi({ loggedIn: true, reminders: [HOMEWORK, EXAM] });

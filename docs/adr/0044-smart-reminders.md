@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus (dernier amendement)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -122,3 +122,17 @@ L'ordre du niveau 2 devient : délai selon l'urgence ; créneau de l'agenda en c
 - les intentions `dormir` et `debout` du modèle sur Telegram, sans effet : « bon je dors » reçoit une politesse au lieu de finir dans la boîte à idées. La consigne du modèle ne change pas, donc la mesure du banc Telegram reste valable.
 
 **Conséquences** : une notification peut réveiller ; c'est voulu. Le budget se renouvelle à minuit, donc un rappel retenu par le budget de la veille part juste après minuit, et une nuit à cheval sur deux jours peut en compter jusqu'à 6 (3 avant minuit, 3 après), plus les rappels critiques. Les cartes déjà en base gardent dans « Pourquoi ? » l'ancien texte de leur règle, jusqu'à leur échéance. Pour une nuit calme, le mode « Ne pas déranger » du téléphone reste le bon outil. L'exception envisagée pour le seul rappel de révision (partir malgré l'inactivité) n'a plus lieu d'être.
+
+## Amendement du 2026-12-24 (D-V) : le rappel de révision part à l'heure choisie
+
+L'utilisateur choisit lui-même l'heure de son rappel quotidien de révision (`docs/modules/revision.md`). Attendre 24 h après la carte le ferait partir le lendemain, donc jamais au bon moment.
+
+**Exception nommée**, sur le modèle du signal de test : `NO_CARD_DELAY = {"revision.daily_session"}` dans `policy.py`. Pour ce seul nom de signal, la règle 1 du niveau 2 (délai après la carte) ne s'applique pas ; la notification suit la carte dans le même passage, raison `chosen_time`. La politique ne reçoit aucune information de plus : l'exception se décide sur le nom du signal.
+
+**Tout le reste s'applique** : fin d'un créneau de l'agenda, 3 notifications par jour, plafond de 10, une par cause, rien après une carte vue, fermée ou repoussée. Ce signal n'est **jamais critique**, même si une urgence critique lui était donnée. Il compte dans le budget : une notification de moins ce jour-là pour les échéances non critiques.
+
+La liste est figée par un test, comme les délais de `LEVEL1_IGNORED_AFTER` : ajouter un signal est une décision écrite ici, jamais un réglage de module ni un niveau d'urgence assoupli.
+
+**Écarté** : un champ « urgent » donné par le module (tout module pourrait s'en servir) ; baisser le délai du niveau `normal` (toucherait tous les rappels) ; émettre 24 h à l'avance (« Session faite » et un changement d'heure ne compteraient plus).
+
+**Répondre « c'est fait » à un rappel sans tâche** (aujourd'hui, celui de révision) : le verdict `confirm` demandait de cocher une tâche qui n'existe pas. Il devient `noted` (raison `done_closed`) et ferme la carte, l'effet exact de son bouton « OK ». Un rappel lié à une tâche ne change pas : rien n'est coché par le modèle. Sur Telegram, la réponse vise toujours le dernier rappel notifié, sans dire lequel : le texte rappelle donc qu'une tâche se coche dans Ma journée. **Limite** : la page Révisions n'affiche pas « Session faite » dans ce cas ; aucun autre rappel ne part pour autant, puisqu'il n'y en a qu'un par jour.

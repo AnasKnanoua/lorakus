@@ -185,11 +185,14 @@ source_modules = [
     "lorakus.core.telegram.bot",
     "lorakus_modules.focus.watch",
     "lorakus_modules.focus.briefing",
+    "lorakus_modules.revision.reminder",
+    "lorakus_modules.revision.service",
 ]
 forbidden_modules = ["lorakus.ai"]
 
 # Modules decouverts par le Core.
 [project.entry-points."lorakus.modules"]
+revision = "lorakus_modules.revision.manifest:manifest"
 academic = "lorakus_modules.academic.manifest:manifest"
 focus = "lorakus_modules.focus.manifest:manifest"
 projects = "lorakus_modules.projects.manifest:manifest"

@@ -6,6 +6,7 @@ recalculee comme pour la decision de prevenir (meme fonction), le verdict est re
 verdict.judge, et son effet se limite a l'etat du rappel, comme les boutons de sa carte :
 
 - toujours « vu » : aucune notification ne suivra (une reaction suffit, ADR 0042) ;
+- « c'est fait » a un rappel sans tache (revision du jour) ferme sa carte, comme « OK » ;
 - un report accepte repousse la carte jusqu'a l'heure dite (elle revient dans Ma journee) ;
 - jamais rien sur la tache elle-meme.
 
@@ -190,10 +191,13 @@ async def answer(
         context.agenda,
         row.expires_at,
         requested,
+        has_task=context.task is not None,
     )
     values: dict[str, object] = {"seen_at": func.coalesce(SignalRow.seen_at, now)}
     if verdict.snooze_until is not None:
         values["snoozed_until"] = verdict.snooze_until
+    if verdict.reason == "done_closed":  # comme le bouton « OK » de la carte
+        values["closed_at"] = func.coalesce(SignalRow.closed_at, now)
     await session.execute(update(SignalRow).where(SignalRow.id == row.id).values(**values))
     await audit(
         session,

@@ -14,7 +14,12 @@ from lorakus.core.planning.service import AgendaView
 from lorakus.core.signals.replies import local_instant
 from lorakus.core.signals.urgency import NORMAL, assess
 from lorakus.core.signals.verdict import DEFAULT_POSTPONE, Verdict, judge, latest_start
-from lorakus.core.telegram.understand import _reply_ok, fixed_reply  # pyright: ignore[reportPrivateUsage]
+from lorakus.core.telegram.understand import (
+    MEANING,
+    _reply_ok,  # pyright: ignore[reportPrivateUsage]
+    fixed_reply,
+)
+from lorakus_modules.assistant.reminder_tools import SAY
 
 ANKARA = ZoneInfo("Europe/Istanbul")
 PARIS = ZoneInfo("Europe/Paris")
@@ -50,6 +55,21 @@ def verdict(
         EXPIRES,
         requested,
     )
+
+
+def test_done_without_a_task_has_nothing_to_tick() -> None:
+    """Revision du jour : « c'est fait » termine le rappel, sans tache a cocher."""
+    found = judge("done", at(20), NORMAL, None, None, (), EXPIRES, has_task=False)
+    assert found == Verdict("noted", "done_closed")
+    said = fixed_reply(found, at(20), ANKARA, "https://app.lorakus.app")
+    assert (
+        said == "Bravo ! Le dernier rappel est terminé. Une tâche à cocher ? C'est dans Ma journée."
+    )
+
+
+def test_every_verdict_has_its_words() -> None:
+    for reason in ("done_closed", "done_unverified", "started", "no_deadline"):
+        assert reason in SAY and reason in MEANING
 
 
 # ------------------------------------------------------------ heure limite
