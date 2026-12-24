@@ -35,3 +35,6 @@ backups/
 .vscode/*
 !.vscode/extensions.json
 .DS_Store
+
+# Réglages personnels de Claude Code (jamais partagés)
+.claude/settings.local.json

@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-20 (PR 63 : la voix)
+- **Dernière mise à jour** : 2026-12-24 (passage à Claude Code, D-Q ; Voxtral choisi, D-P)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -310,4 +310,12 @@
 
 ## Pour reprendre
 
-Coller ce fichier en premier message d'une nouvelle conversation, puis la section de la phase en cours de `ROADMAP.md`.
+Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est chargé à chaque session et dit comment travailler ; ce fichier dit où on en est.
+
+**Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
+1. PR 63b : Mistral Voxtral par défaut, Groq Whisper large-v3 en second (D-P). Le propriétaire a créé sa clé Mistral (offre Experiment) : il la saisira lui-même sur le serveur et dans `gh secret set MISTRAL_EVAL_API_KEY --env model-eval` (clé d'évaluation distincte).
+2. PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
+3. PR 65 : simplifier l'interface (maquettes validées avant tout code).
+4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
+
+**Constaté le 2026-12-20 et 2026-12-21** : rétention zéro activée chez Groq (2026-12-21) ; clé d'évaluation Anthropic expirée le 2026-12-18 (`lorakus-model-eval`), remplacée par `lorakus-eval` (expiration choisie par le propriétaire) ; la clé de production `lokarus-prod` n'expire pas ; banc `speech` : 23 % de mots faux sur la voix de synthèse (Groq turbo, résultat identique sur deux passages) ; message vocal Telegram vérifié par le propriétaire.
