@@ -19,7 +19,10 @@ ALLOWED = {
     # Moteur IA : l'api (chat) et le worker (messages Telegram, PR 61).
     "LORAKUS_ANTHROPIC_API_KEY": {"api", "worker"},
     # Transcription (PR 63) : la dictee (api) et les messages vocaux Telegram (worker).
+    "LORAKUS_MISTRAL_API_KEY": {"api", "worker"},
     "LORAKUS_GROQ_API_KEY": {"api", "worker"},
+    # Meme moteur des deux cotes : le reglage va aux memes services que les cles.
+    "LORAKUS_SPEECH_PROVIDER": {"api", "worker"},
     "LORAKUS_APP_DB_PASSWORD": {"postgres", "api", "worker"},
     "BACKUP_AGE_RECIPIENT": {"backup"},
     # Notifications (ADR 0042) : le worker envoie ; l'API ne voit que la cle publique.
@@ -42,3 +45,14 @@ def test_secret_reaches_only_its_services(secret: str) -> None:
         if secret in (service.get("environment") or {})
     }
     assert receivers == ALLOWED[secret]
+
+
+@pytest.mark.parametrize(
+    "variant", sorted(COMPOSE.parent.glob("compose.*.yml")), ids=lambda p: p.name
+)
+def test_a_variant_never_gives_a_secret_to_another_service(variant: Path) -> None:
+    """compose.prod.yml et les autres completent compose.yml : memes regles."""
+    text = variant.read_text("utf-8").replace("!reset", "").replace("!override", "")
+    for name, service in (yaml.safe_load(text).get("services") or {}).items():
+        for secret in (service or {}).get("environment") or {}:
+            assert name in ALLOWED.get(secret, {name}), f"{secret} donne a {name}"

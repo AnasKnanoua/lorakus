@@ -8,12 +8,16 @@ Le Core et les modules n'importent jamais ce paquet (import-linter) : ils passen
 ModelRouter, qui ne connait que le port AIProvider.
 """
 
+from collections.abc import Callable
+from typing import Final, Literal
+
 import structlog
 
 from lorakus.ai.embeddings import Embedder, EmbeddingError, FakeEmbedder
 from lorakus.ai.port import AIProvider
 from lorakus.ai.providers.anthropic import AnthropicProvider
 from lorakus.ai.providers.groq_speech import GroqSpeech
+from lorakus.ai.providers.mistral_speech import MistralSpeech
 from lorakus.ai.speech import FakeSpeech, SpeechToText
 from lorakus.ai.testing import FakeProvider
 from lorakus.settings import Settings
@@ -23,6 +27,8 @@ log = structlog.get_logger("lorakus.ai")
 # Environnements ou le faux fournisseur peut repondre. Jamais staging ni production :
 # une reponse inventee y passerait pour une vraie.
 FAKE_ALLOWED = frozenset({"development", "test"})
+
+SpeechEngine = Literal["mistral", "groq"]
 
 
 def build_providers(settings: Settings) -> dict[str, AIProvider]:
@@ -36,18 +42,40 @@ def build_providers(settings: Settings) -> dict[str, AIProvider]:
     return providers
 
 
-def build_speech(settings: Settings) -> SpeechToText | None:
-    """Fournisseur de transcription de cet environnement (PR 63, ADR 0045).
+SPEECH_ADAPTERS: Final[dict[SpeechEngine, Callable[[str], SpeechToText]]] = {
+    "mistral": MistralSpeech,
+    "groq": GroqSpeech,
+}
+# Moteur de transcription quand LORAKUS_SPEECH_PROVIDER est vide. Seul endroit ou ce choix est
+# ecrit (decision du proprietaire, 2026-12-24 : l'API de Mistral est payante, et la retention
+# zero est deja activee chez Groq).
+DEFAULT_SPEECH_ENGINE: Final[SpeechEngine] = "groq"
 
-    Cle Groq presente : Groq. Sans cle : transcription simulee en developpement et en test,
-    aucune en staging et en production (le bouton micro n'apparait pas, un message vocal
-    Telegram recoit une explication).
+
+def build_speech(settings: Settings) -> SpeechToText | None:
+    """Fournisseur de transcription, choisi une fois au demarrage (PR 63 et 63b, ADR 0045).
+
+    Le moteur est celui de LORAKUS_SPEECH_PROVIDER, sinon DEFAULT_SPEECH_ENGINE. Jamais un
+    autre : ni au demarrage si sa cle manque, ni pendant une panne.
+
+    Sans sa cle : erreur au journal et pas de transcription (pas de bouton micro ; un message
+    vocal Telegram recoit une explication). L'application demarre quand meme : une cle de voix
+    manquante ne doit pas arreter le chat ni les rappels. En developpement et en test, sans
+    moteur nomme ni cle, la transcription est simulee.
     """
-    key = settings.groq_api_key.get_secret_value()
-    if key:
-        return GroqSpeech(key)
-    if settings.environment in FAKE_ALLOWED:
+    keys: dict[SpeechEngine, str] = {
+        "mistral": settings.mistral_api_key.get_secret_value(),
+        "groq": settings.groq_api_key.get_secret_value(),
+    }
+    named = settings.speech_provider
+    engine: SpeechEngine = named if named else DEFAULT_SPEECH_ENGINE
+    choice = "explicit" if named else "default"
+    if keys[engine]:
+        log.info("speech_provider_selected", provider=engine, choice=choice)
+        return SPEECH_ADAPTERS[engine](keys[engine])
+    if not named and settings.environment in FAKE_ALLOWED:
         return FakeSpeech()
+    log.error("speech_provider_key_missing", provider=engine, choice=choice)
     return None
 
 

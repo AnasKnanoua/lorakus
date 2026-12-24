@@ -10,9 +10,11 @@
 # Cle : secret ANTHROPIC_EVAL_API_KEY de l'environnement model-eval (restreint a main),
 # distincte de la cle de production. Elle n'est donnee qu'a l'etape d'evaluation.
 #
-# Depuis la PR 63, un second job evalue la transcription de la voix (Groq, Whisper) sur des
-# clips synthetiques (tests/evals/speech) : WER moyen de 20 % au plus, silence jamais pris
-# pour du texte. Cle : secret GROQ_EVAL_API_KEY du meme environnement (offre gratuite, 0 $).
+# Depuis la PR 63, un second job evalue la transcription de la voix sur des clips synthetiques
+# (tests/evals/speech) : WER moyen de 20 % au plus, silence jamais pris pour du texte. Depuis la
+# PR 63b, un passage par moteur (Groq, Mistral) dont la cle existe dans le meme environnement :
+# GROQ_EVAL_API_KEY (moteur par defaut, obligatoire), MISTRAL_EVAL_API_KEY (facultative). Mistral
+# sans cle ou sans credits (402) est signale « non mesure » sans faire echouer le job.
 name: Model eval
 
 on:
@@ -63,7 +65,7 @@ jobs:
           status=0
           uv --directory backend run pytest -q -rs tests/evals/test_reply_behaviour.py || status=$?
           uv --directory backend run python - "$LORAKUS_REPLY_EVAL_REPORT" >> "$GITHUB_STEP_SUMMARY" <<'PY'
-          import json, sys
+          import json, re, sys
           from pathlib import Path
 
           path = Path(sys.argv[1])
@@ -82,6 +84,14 @@ jobs:
               failures = "; ".join(case["failures"]).replace("|", "/") or "-"
               mark = "oui" if case["passed"] else "**non**"
               print(f"| {case['id']} | {case['category']} | {mark} | {failures} |")
+          # Texte brut des reponses ratees : c'est lui qui montre la cause. Bloc de code plus
+          # long que toute suite d'accents graves de la reponse : rien n'y est interprete.
+          for case in (c for c in report["cases"] if not c["passed"]):
+              reply = case["reply"] or "(aucun texte)"
+              fence = "`" * (max(map(len, re.findall("`+", reply)), default=0) + 3)
+              tools = ", ".join(case["tools"]) or "aucun"
+              print(f"\n#### Reponse ratee : {case['id']}\n")
+              print(f"Outils demandes : {tools}\n\n{fence}text\n{reply}\n{fence}")
           print("\n<details><summary>Rapport complet (reponses comprises)</summary>\n")
           print("```json")
           print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -136,32 +146,46 @@ jobs:
 
       - name: Evaluer la transcription
         env:
+          LORAKUS_EVAL_MISTRAL_API_KEY: ${{ secrets.MISTRAL_EVAL_API_KEY }}
           LORAKUS_EVAL_GROQ_API_KEY: ${{ secrets.GROQ_EVAL_API_KEY }}
-          LORAKUS_SPEECH_EVAL_REPORT: ${{ runner.temp }}/speech-eval.json
+          LORAKUS_SPEECH_EVAL_REPORTS: ${{ runner.temp }}/speech-eval
         run: |
           if [ -z "$LORAKUS_EVAL_GROQ_API_KEY" ]; then
             echo "::error::Secret GROQ_EVAL_API_KEY absent de l'environnement model-eval"
             exit 1
           fi
+          mkdir -p "$LORAKUS_SPEECH_EVAL_REPORTS"
           status=0
           uv --directory backend run pytest -q -rs tests/evals/test_speech_transcription.py || status=$?
-          uv --directory backend run python - "$LORAKUS_SPEECH_EVAL_REPORT" >> "$GITHUB_STEP_SUMMARY" <<'PY'
-          import json, sys
+          uv --directory backend run python - "$LORAKUS_SPEECH_EVAL_REPORTS" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, os, sys
           from pathlib import Path
 
-          path = Path(sys.argv[1])
-          if not path.is_file():
-              print("### Transcription de la voix\n\nRapport absent : voir le journal du job.")
-              raise SystemExit
-          report = json.loads(path.read_text(encoding="utf-8"))
-          print(f"### Transcription de la voix ({report['model']}, {report['date']})\n")
-          print(f"WER moyen : {report['mean_wer']:.0%} (objectif {report['objective_wer']:.0%}) ; ", end="")
-          print(f"silence refuse : {'oui' if report['silence_refused'] else '**non**'}\n")
-          print("| Cas | WER | Duree | Entendu | Reussi |\n| --- | --- | --- | --- | --- |")
-          for case in report["cases"]:
-              heard = (case["heard"] or case["refusal"] or "").replace("|", "/")
-              wer = "-" if case["wer"] is None else f"{case['wer']:.0%}"
-              mark = "oui" if case["passed"] else "**non**"
-              print(f"| {case['id']} | {wer} | {case['ms']} ms | {heard} | {mark} |")
+          for engine in ("groq", "mistral"):
+              path = Path(sys.argv[1]) / f"{engine}.json"
+              if not path.is_file():
+                  secret = f"{engine.upper()}_EVAL_API_KEY"
+                  why = (
+                      "rapport absent, voir le journal du job"
+                      if os.environ.get(f"LORAKUS_EVAL_{engine.upper()}_API_KEY")
+                      else f"secret {secret} absent"
+                  )
+                  print(f"### Transcription de la voix ({engine})\n\n**Non mesure** : {why}.\n")
+                  continue
+              report = json.loads(path.read_text(encoding="utf-8"))
+              if "unmeasured" in report:
+                  print(f"### Transcription de la voix ({report['model']})\n")
+                  print(f"**Non mesure** : {report['unmeasured']}.\n")
+                  continue
+              print(f"### Transcription de la voix ({report['model']}, {report['date']})\n")
+              print(f"WER moyen : {report['mean_wer']:.0%} (objectif {report['objective_wer']:.0%}) ; ", end="")
+              print(f"silence refuse : {'oui' if report['silence_refused'] else '**non**'}\n")
+              print("| Cas | WER | Duree | Entendu | Reussi |\n| --- | --- | --- | --- | --- |")
+              for case in report["cases"]:
+                  heard = (case["heard"] or case["refusal"] or "").replace("|", "/")
+                  wer = "-" if case["wer"] is None else f"{case['wer']:.0%}"
+                  mark = "oui" if case["passed"] else "**non**"
+                  print(f"| {case['id']} | {wer} | {case['ms']} ms | {heard} | {mark} |")
+              print()
           PY
           exit "$status"

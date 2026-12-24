@@ -106,15 +106,21 @@ class Settings(BaseSettings):
     # Reponses IA simultanees par utilisateur (dans ce processus).
     ai_concurrent_calls: int = Field(default=2, ge=1)
 
-    # --- Voix (PR 63, ADR 0045) ---
-    # Cle de l'API Groq (transcription Whisper) ; vide = pas de dictee ni de messages vocaux
-    # (faux fournisseur en developpement). Fournie a l'API (bouton micro) et au worker
+    # --- Voix (PR 63 et 63b, ADR 0045) ---
+    # Moteur de transcription ; vide : DEFAULT_SPEECH_ENGINE (lorakus.ai.providers). Celui-la et
+    # aucun autre : sans sa cle, pas de dictee.
+    speech_provider: Literal["", "mistral", "groq"] = ""
+    # Cles des API de transcription ; celle du moteur manque = pas de dictee ni de messages
+    # vocaux (faux fournisseur en developpement). Fournies a l'API (bouton micro) et au worker
     # (messages vocaux Telegram). `ai_kill_switch` coupe aussi la transcription.
+    mistral_api_key: SecretStr = SecretStr("")
     groq_api_key: SecretStr = SecretStr("")
-    # Rythme par utilisateur, compte en base comme les appels au modele. 150 dictees de deux
-    # minutes au plus font 5 h d'audio : sous la limite gratuite de Groq (8 h par jour).
+    # Rythme par utilisateur, compte en base comme les appels au modele. 10 par
+    # minute et 100 par jour : les limites publiees par Groq pour Whisper (ADR 0045). Il compte
+    # aussi l'audio (30 minutes par heure, 2 h par jour) : au-dela, il repond 429 et la dictee
+    # demande de reessayer.
     speech_calls_per_minute: int = Field(default=10, ge=1)
-    speech_calls_per_day: int = Field(default=150, ge=1)
+    speech_calls_per_day: int = Field(default=100, ge=1)
 
     # --- Notifications Web Push (P5, ADR 0042) ---
     # Paire VAPID creee par init-env.sh (P-256, en hexadecimal). Le worker, qui envoie, recoit
@@ -128,6 +134,12 @@ class Settings(BaseSettings):
     # reponses. L'API ne sait que s'il existe (« true » : compose.yml, ${TELEGRAM_BOT_TOKEN:+true}).
     telegram_bot_token: SecretStr = SecretStr("")
     telegram_available: bool = False
+
+    @field_validator("speech_provider", mode="before")
+    @classmethod
+    def _speech_provider(cls, value: object) -> object:
+        # Saisi a la main sur le serveur : une majuscule ou une espace n'arrete pas l'application.
+        return value.strip().lower() if isinstance(value, str) else value
 
     @field_validator("telegram_available", mode="before")
     @classmethod

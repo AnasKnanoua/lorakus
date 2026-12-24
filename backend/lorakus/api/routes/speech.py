@@ -37,6 +37,7 @@ STATUS: Final[dict[RefusalReason, int]] = {
     "empty_audio": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "quota": status.HTTP_429_TOO_MANY_REQUESTS,
     "unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
+    "exhausted": status.HTTP_503_SERVICE_UNAVAILABLE,
     "silence": status.HTTP_422_UNPROCESSABLE_CONTENT,
 }
 QUOTA_RETRY_S: Final = "60"

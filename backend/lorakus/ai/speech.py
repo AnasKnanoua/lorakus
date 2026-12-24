@@ -1,13 +1,15 @@
-"""Transcription de la voix (PR 63, ADR 0045) : port SpeechToText et service Transcriber.
+"""Transcription de la voix (PR 63 et 63b, ADR 0045) : port SpeechToText et service Transcriber.
 
 La voix arrive de deux endroits : le bouton micro de l'application (dictee dans le chat et
 dans « Noter une idee ») et les messages vocaux du bot Telegram. Dans les deux cas, elle
 devient du texte, puis suit exactement le chemin d'un texte tape : rien de nouveau ne se
 decide a partir de la voix.
 
-- Le port ne connait que des octets et un type MIME. L'adaptateur (Groq aujourd'hui, un
-  modele local ou un autre fournisseur demain) est choisi par les racines de composition :
-  changer de fournisseur ne touche ni le Core ni les modules.
+- Le port ne connait que des octets et un type MIME. L'adaptateur (Mistral ou Groq) est choisi
+  au demarrage par les racines de composition (`build_speech`) : changer de fournisseur ne
+  touche ni le Core ni les modules.
+- Un seul fournisseur recoit la voix. S'il tombe en panne, la personne lit un message ; rien ne
+  part chez l'autre (decision du proprietaire, 2026-12-24).
 - Rien n'est garde : ni l'audio (jamais ecrit sur disque ni en base), ni le texte (rendu a
   l'appelant, jamais journalise). Les journaux et les metriques ne portent que la taille,
   le canal et l'issue.
@@ -17,6 +19,7 @@ decide a partir de la voix.
   appels au modele), coupure de l'IA (`ai_kill_switch` coupe aussi la transcription).
 """
 
+import re
 import time
 import unicodedata
 import uuid
@@ -50,6 +53,25 @@ MAX_SECONDS: Final = 120  # duree maximale d'une dictee (bouton et messages voca
 MAX_TEXT_CHARS: Final = 4000
 LANGUAGE: Final = "fr"
 
+# Mots que les moteurs doivent savoir ecrire (Mistral : `context_bias` ; Groq : `prompt`, 224
+# jetons au plus). Liste courte et fixe, dans un depot public : les noms de Lorakus et des mots
+# courants de la vie etudiante. JAMAIS un nom de personne, un cours reel ni une donnee tiree
+# d'un compte.
+VOCABULARY: Final = (
+    "Lorakus",
+    "Majordome",
+    "Sergent",
+    "Telegram",
+    "TP",
+    "TD",
+    "partiels",
+    "contrôle continu",
+    "emploi du temps",
+)
+# Autant de termes du vocabulaire, et rien d'autre : le moteur a recopie la liste sur un silence
+# (defaut connu de Whisper avec `prompt`), personne n'a parle.
+ECHO_MIN_TERMS: Final = 3
+
 # Whisper invente ces phrases sur un silence (sous-titres de videos de son corpus
 # d'entrainement). Comparees sans casse, sans accents ni ponctuation : c'est un silence.
 HALLUCINATIONS: Final = frozenset(
@@ -66,21 +88,26 @@ HALLUCINATIONS: Final = frozenset(
 
 RefusalReason = Literal[
     "disabled",  # aucun fournisseur, ou IA coupee
-    "unsupported",  # type audio inconnu
+    "unsupported",  # type audio inconnu, ou refuse par le fournisseur choisi
     "too_large",
     "empty_audio",
     "quota",  # rythme de l'utilisateur depasse
     "unavailable",  # le fournisseur n'a pas repondu
+    "exhausted",  # credit ou quota epuise chez le fournisseur (402)
     "silence",  # rien d'intelligible
 ]
 
 MESSAGES: Final[dict[RefusalReason, str]] = {
     "disabled": "La dictée n'est pas disponible pour le moment. Écris ton message.",
-    "unsupported": "Ce format audio n'est pas pris en charge.",
+    "unsupported": (
+        "Ce format audio n'est pas pris en charge. "
+        "Écris ton message, ou mets ton navigateur à jour."
+    ),
     "too_large": "L'enregistrement est trop long : deux minutes au plus.",
     "empty_audio": "L'enregistrement est vide.",
     "quota": "Trop de dictées d'affilée. Réessaie dans un moment.",
     "unavailable": "La transcription n'a pas répondu. Réessaie dans un instant.",
+    "exhausted": "La transcription n'a plus de crédit pour le moment. Écris ton message.",
     "silence": "Je n'ai rien entendu. Réessaie en parlant plus près du micro.",
 }
 
@@ -100,13 +127,14 @@ SPEECH_DURATION = Histogram(
 class SpeechError(Exception):
     """Echec d'un fournisseur de transcription, traduit depuis son API.
 
-    kind : `unavailable` (panne, delai, reseau), `rate_limited`, `rejected` (audio refuse)
-    ou `misconfigured` (cle absente ou refusee). Le message ne contient jamais la cle.
+    kind : `unavailable` (panne, delai, reseau), `rate_limited`, `rejected` (audio refuse),
+    `misconfigured` (cle refusee) ou `exhausted` (credit ou quota epuise : reessayer ne sert a
+    rien). Le message ne contient jamais la cle.
     """
 
     def __init__(
         self,
-        kind: Literal["unavailable", "rate_limited", "rejected", "misconfigured"],
+        kind: Literal["unavailable", "rate_limited", "rejected", "misconfigured", "exhausted"],
         message: str,
     ) -> None:
         super().__init__(message)
@@ -119,6 +147,12 @@ class SpeechToText(Protocol):
     @property
     def name(self) -> str:
         """Identifiant court (journaux, metriques), ex. `groq`."""
+        ...
+
+    @property
+    def extensions(self) -> frozenset[str]:
+        """Formats acceptes par ce fournisseur (valeurs de AUDIO_TYPES). Aucune conversion :
+        un autre format est refuse avant l'envoi."""
         ...
 
     async def transcribe(self, audio: bytes, extension: str, mime_type: str, language: str) -> str:
@@ -155,10 +189,19 @@ def _normalized(text: str) -> str:
     return " ".join(letters.split())
 
 
+_TERM: Final = "|".join(re.escape(_normalized(term)) for term in VOCABULARY)
+_VOCABULARY_ECHO: Final = re.compile(rf"(?:{_TERM})(?: (?:{_TERM})){{{ECHO_MIN_TERMS - 1},}}")
+
+
+def _is_echo(normalized: str) -> bool:
+    return _VOCABULARY_ECHO.fullmatch(normalized) is not None
+
+
 def is_silence(text: str) -> bool:
-    """Vrai si la transcription ne contient rien d'utile (vide, ou phrase inventee)."""
+    """Vrai si la transcription ne contient rien d'utile (vide, phrase inventee, ou vocabulaire
+    recopie)."""
     normalized = _normalized(text)
-    return normalized == "" or normalized in HALLUCINATIONS
+    return normalized == "" or normalized in HALLUCINATIONS or _is_echo(normalized)
 
 
 @dataclass(frozen=True)
@@ -195,7 +238,7 @@ class Transcriber:
         if provider is None or self.kill_switch:
             raise SpeechRefusedError("disabled")
         extension = AUDIO_TYPES.get(base_type(mime_type))
-        if extension is None:
+        if extension is None or extension not in provider.extensions:
             raise SpeechRefusedError("unsupported")
         if len(audio) > MAX_AUDIO_BYTES:
             raise SpeechRefusedError("too_large")
@@ -209,7 +252,8 @@ class Transcriber:
             text = await provider.transcribe(audio, extension, base_type(mime_type), LANGUAGE)
         except SpeechError as error:
             log.warning("speech_provider_failed", provider=provider.name, kind=error.kind)
-            raise SpeechRefusedError("unavailable") from None
+            reason = "exhausted" if error.kind == "exhausted" else "unavailable"
+            raise SpeechRefusedError(reason) from None
         elapsed = time.perf_counter() - started
         SPEECH_DURATION.labels(provider=provider.name).observe(elapsed)
         log.info(
@@ -236,6 +280,10 @@ class FakeSpeech:
     @property
     def name(self) -> str:
         return "fake"
+
+    @property
+    def extensions(self) -> frozenset[str]:
+        return frozenset(AUDIO_TYPES.values())
 
     async def transcribe(self, audio: bytes, extension: str, mime_type: str, language: str) -> str:
         if self.calls is not None:
