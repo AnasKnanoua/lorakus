@@ -3,7 +3,8 @@
 Chercher (read) s'execute tout de suite. Retenir et corriger (write) puis oublier (sensitive)
 ne font rien d'eux-memes : le ToolRuntime affiche une carte dont le TEXTE est ecrit ici, a
 partir des arguments valides et des donnees de l'utilisateur, jamais par le modele.
-L'action n'a lieu qu'apres le clic de l'utilisateur (et sa preuve d'identite pour oublier).
+L'action n'a lieu qu'apres le clic de l'utilisateur ; pour oublier, le clic suffit, sans preuve
+d'identite (`proof_exempt`, PR 62).
 
 Les erreurs sont levees en ToolError, avec un message court en francais : l'utilisateur le
 voit sur sa carte, et le modele le recoit comme resultat d'un appel refuse.
@@ -193,5 +194,6 @@ TOOLS: Final = [
         ForgetIn,
         _forget,
         summary=_forget_summary,
+        proof_exempt=True,  # une suppression : le clic sur la carte suffit (PR 62)
     ),
 ]

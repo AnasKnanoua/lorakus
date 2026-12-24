@@ -375,6 +375,15 @@ async def test_tools_history_and_choice_are_sent_in_the_api_format() -> None:
     }
 
 
+async def test_reasoning_off_disables_thinking_and_auto_sends_nothing() -> None:
+    provider, seen = make_provider(streaming(HAPPY_STREAM))
+    quiet = REQUEST.model_copy(update={"reasoning": "off"})
+    _ = [e async for e in provider.chat_stream("claude-haiku-5-5", quiet)]
+    _ = [e async for e in provider.chat_stream("claude-haiku-5-5", REQUEST)]
+    assert json.loads(seen[0].content)["thinking"] == {"type": "disabled"}
+    assert "thinking" not in json.loads(seen[1].content)
+
+
 async def test_no_tools_means_no_tool_fields() -> None:
     provider, seen = make_provider(streaming(HAPPY_STREAM))
     _ = [e async for e in provider.chat_stream("claude-haiku-5-5", REQUEST)]

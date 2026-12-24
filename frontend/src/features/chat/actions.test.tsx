@@ -77,16 +77,30 @@ describe("cartes de confirmation", () => {
     expect(api.requests.map((r) => r.path)).toContain("/api/v1/tools/confirmations/card-1/cancel");
   });
 
-  it("une action sensible demande l'identite, puis s'execute", async () => {
+  it("oublier un souvenir se confirme d'un clic, sans mot de passe (PR 62)", async () => {
     const forget = card({
       tool: "assistant.forget_memory",
       risk: "sensitive",
       summary: "Oublier : « Habite à Clichy »",
     });
     const { api, user } = await ask([forget], ["Je te propose de l'oublier."]);
+    api.reauthStale = true; // derniere preuve d'identite ancienne : ne change rien
+
+    const region = await findCard("Action définitive à confirmer");
+    expect(api.cards.get("card-1")?.status).toBe("pending");
+    await user.click(within(region).getByRole("button", { name: "Confirmer" }));
+
+    expect(await within(region).findByRole("status")).toHaveTextContent("Confirmé");
+    expect(api.cards.get("card-1")?.status).toBe("confirmed");
+    expect(within(region).queryByLabelText("Mot de passe")).toBeNull();
+  });
+
+  it("une autre action sensible demande encore l'identité, puis s'exécute", async () => {
+    const pay = card({ tool: "alpha.pay", risk: "sensitive", summary: "Payer : « loyer »" });
+    const { api, user } = await ask([pay], ["Je te propose de payer."]);
     api.reauthStale = true;
 
-    const region = await findCard("Action sensible à confirmer");
+    const region = await findCard("Action définitive à confirmer");
     await user.click(within(region).getByRole("button", { name: "Confirmer" }));
     await user.type(await within(region).findByLabelText("Mot de passe"), "mauvais");
     await user.click(within(region).getByRole("button", { name: "Confirmer mon identité" }));

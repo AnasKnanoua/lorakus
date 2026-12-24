@@ -163,7 +163,11 @@ def test_the_export_holds_everything_and_no_real_secret(owner: TestClient) -> No
     # Aucun secret reel, et aucun champ secret.
     for value in [OWNER_PASSWORD, secret, api_key, session_token, *backup_codes]:
         assert value not in raw, value
-    assert api_key.split("_")[-1] not in raw  # meme pas la partie secrete de la cle
+    # Meme pas la partie secrete de la cle. Elle peut contenir « _ » (token_urlsafe) : on la
+    # prend apres le prefixe affiche, jamais par un decoupage sur « _ » (test instable).
+    secret_part = api_key.removeprefix(f"{created['prefix']}_")
+    assert secret_part != api_key and len(secret_part) >= 40
+    assert secret_part not in raw
     for name in SECRET_FIELDS:
         assert name not in raw, name
     for match in [w for w in raw.replace('"', " ").split() if "token" in w]:
@@ -248,15 +252,11 @@ def test_deleting_every_conversation_keeps_memories_and_retires_cards(
     assert details == {"count": 2}
 
 
-def test_deleting_every_conversation_needs_a_recent_proof_and_spares_others(
+def test_deleting_every_conversation_needs_no_proof_and_spares_others(
     owner: TestClient,
 ) -> None:
+    """PR 62 : la page confirme (« Supprimer toutes les conversations ? »), sans mot de passe."""
     owner.post(CONVERSATIONS)
-    _stale_proof()
-    refused = owner.delete(CONVERSATIONS)
-    assert refused.status_code == 403
-    assert refused.json()["detail"]["code"] == "reauth_required"
-    assert len(owner.get(CONVERSATIONS).json()) == 1
 
     _sql(
         "INSERT INTO lorakus.core_users (id, email, password_hash, role) "
@@ -269,3 +269,7 @@ def test_deleting_every_conversation_needs_a_recent_proof_and_spares_others(
     assert other.put("/api/v1/modules/assistant", json={"enabled": True}).status_code == 200
     assert other.delete(CONVERSATIONS).json() == {"deleted": 0}
     assert len(owner.get(CONVERSATIONS).json()) == 1  # celles du proprietaire restent
+
+    _stale_proof()  # derniere preuve d'identite ancienne : la suppression passe quand meme
+    assert owner.delete(CONVERSATIONS).json() == {"deleted": 1}
+    assert owner.get(CONVERSATIONS).json() == []

@@ -95,7 +95,7 @@ Signaux : `Signal(name, kind, strength ∈ [0,1], subject_ref, context_hints, de
 async def add_assessment(ctx: ToolContext, args: AddAssessmentArgs) -> AssessmentOut: ...
 ```
 
-- `risk="read"` : exécuté directement. `button` (PR 61) : exécuté directement, avec le seul effet d'un bouton sans confirmation de l'interface (rappel vu ou repoussé, « je vais dormir ») ; jamais une donnée de l'utilisateur. `write` : proposé à l'utilisateur (carte de confirmation) puis exécuté. `sensitive` : confirmation + ré-authentification récente.
+- `risk="read"` : exécuté directement. `button` (PR 61) : exécuté directement, avec le seul effet d'un bouton sans confirmation de l'interface (rappel vu ou repoussé, « je vais dormir ») ; jamais une donnée de l'utilisateur. `write` : proposé à l'utilisateur (carte de confirmation) puis exécuté. `sensitive` : confirmation + ré-authentification récente, sauf un outil déclaré `proof_exempt=True` (PR 62 : une suppression que la carte suffit à confirmer ; exemption revue dans l'ADR 0040 et figée par `tests/contract/test_reauth_routes.py`).
 - Arguments et résultats typés ; résultat tronqué à 4 000 tokens, sérialisé en JSON.
 - Chaque exécution est auditée et tracée.
 

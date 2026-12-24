@@ -94,6 +94,14 @@ export interface FakeState {
   /** Module projects (PR 51) : idees et projets (taches comprises), tels que l'API les rend. */
   projectsEnabled: boolean;
   ideas: FakeIdea[];
+  /** Textes recus par POST /api/v1/capture, dans l'ordre (PR 62). */
+  captures: string[];
+  /** Dictee (PR 63) : disponible ou non, et ce que rend chaque transcription, dans l'ordre
+   * (un texte : 200 ; { status, detail } : refus). Enregistrements recus : type et taille. */
+  speechAvailable: boolean;
+  speechMaxSeconds: number;
+  transcripts: (string | { status: number; detail: string })[];
+  dictations: { type: string; size: number }[];
   projects: FakeProject[];
   /** Rappels « À noter » (P5) : ce que rend GET /notifications/cards ; une réponse les retire
    * (close) ou les cache (later). Explications par identifiant ; absente : 404. */
@@ -237,6 +245,9 @@ function fakeModules(state: FakeState): Schemas["ModuleResponse"][] {
   ];
 }
 
+/** Outils sensibles confirmes par la carte seule (backend : ToolSpec.proof_exempt, PR 62). */
+const PROOF_EXEMPT = new Set(["assistant.forget_memory", "assistant.delete_task"]);
+
 export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
   const state: FakeState = {
     loggedIn: false,
@@ -268,6 +279,11 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     clearedDays: [],
     projectsEnabled: true,
     ideas: [],
+    captures: [],
+    speechAvailable: true,
+    speechMaxSeconds: 120,
+    transcripts: [],
+    dictations: [],
     projects: [],
     reminders: [],
     focusEnabled: true,
@@ -287,6 +303,14 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
   const handler = async (input: RequestInfo | URL): Promise<Response> => {
     const request = input instanceof Request ? input : new Request(input);
     const url = new URL(request.url, "http://localhost");
+    // Dictee (PR 63) : le corps est de l'audio brut, jamais du JSON.
+    if (url.pathname === "/api/v1/speech/transcriptions" && request.method === "POST") {
+      const audio = await request.blob();
+      state.dictations.push({ type: request.headers.get("content-type") ?? "", size: audio.size });
+      state.requests.push({ method: "POST", path: url.pathname, body: undefined });
+      const next = state.transcripts.shift() ?? "Texte dicté";
+      return typeof next === "string" ? json(200, { text: next }) : json(next.status, { detail: next.detail });
+    }
     const text = request.method === "GET" || request.method === "DELETE" ? "" : await request.text();
     const body: unknown = text ? JSON.parse(text) : undefined;
     state.requests.push({ method: request.method, path: url.pathname, body });
@@ -368,9 +392,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     }
     // Toutes les conversations (PR 41) : avant la route generale /conversations/{id}.
     if (path === "/api/v1/assistant/conversations" && request.method === "DELETE") {
-      if (state.reauthStale) {
-        return json(403, { detail: { code: "reauth_required", message: "Confirmez votre identite." } });
-      }
+      // Sans preuve d'identite depuis la PR 62 : la page confirme.
       const deleted = state.conversations.size;
       state.conversations.clear();
       for (const card of state.cards.values()) {
@@ -513,9 +535,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       return json(200, { propose_after_conversations: state.proposalsEnabled });
     }
     if (path === "/api/v1/memory/forget-all") {
-      if (state.reauthStale) {
-        return json(403, { detail: "Confirmez votre identite." });
-      }
+      // Sans preuve d'identite depuis la PR 62 : la page confirme.
       const deleted = state.facts.length;
       state.facts = [];
       return json(200, { deleted });
@@ -530,7 +550,9 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         card.status = "cancelled";
         return new Response(null, { status: 204 });
       }
-      if (card.risk === "sensitive" && state.reauthStale) {
+      // Comme le serveur : une carte sensible demande une preuve recente, sauf les deux
+      // suppressions confirmees par la carte seule (PR 62, ToolSpec.proof_exempt).
+      if (card.risk === "sensitive" && !PROOF_EXEMPT.has(card.tool) && state.reauthStale) {
         return json(403, { detail: { code: "reauth_required", message: "Confirmez votre identite." } });
       }
       card.status = "confirmed";
@@ -605,6 +627,20 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     }
     if (path.startsWith("/api/v1/projects/")) {
       return projects(request.method, path, url.searchParams, body);
+    }
+    if (path === "/api/v1/speech" && request.method === "GET") {
+      return json(200, { available: state.speechAvailable, max_seconds: state.speechMaxSeconds });
+    }
+    // Capture rapide (PR 62) : le Core range l'idee dans la boite du module projects.
+    if (path === "/api/v1/capture" && request.method === "POST") {
+      state.captures.push((body as { text: string }).text);
+      if (!state.projectsEnabled) {
+        return json(409, { detail: "La boîte à idées est désactivée (module Projets) : rien n'a été noté." });
+      }
+      const noted = projects("POST", "/api/v1/projects/ideas", url.searchParams, body);
+      if (!noted.ok) return noted;
+      const text = (body as { text: string }).text.trim();
+      return json(201, { message: `Idée notée dans ta boîte : « ${text} »` });
     }
     if (path.startsWith("/api/v1/academic/")) {
       return academic(request.method, path, url.searchParams, body);

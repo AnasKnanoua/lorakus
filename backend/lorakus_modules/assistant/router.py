@@ -10,8 +10,8 @@ a un message arrive en Server-Sent Events (text/event-stream) :
     event: done    data: {"message_id": "...", "status": "ok|interrupted|fallback",
                           "budget_warning": false}
 
-Une carte se confirme par POST /api/v1/tools/confirmations/{id} (preuve d'identite recente
-pour une action sensitive) et se refuse par .../cancel : routes du Core, jamais du modele.
+Une carte se confirme par POST /api/v1/tools/confirmations/{id} et se refuse par .../cancel :
+routes du Core, jamais du modele.
 """
 
 import json
@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from lorakus.ai.router import ModelRouter
 from lorakus.api.agents import get_intent_router, get_orchestrator
 from lorakus.api.ai import get_ai
-from lorakus.api.auth import client_ip, current_user, recent_user
+from lorakus.api.auth import client_ip, current_user
 from lorakus.api.memory import get_background, get_memory
 from lorakus.api.tools import get_tools
 from lorakus.core.agents.orchestrator import Orchestrator
@@ -55,7 +55,6 @@ MODULE_ID: Final = "assistant"
 
 router = APIRouter()
 User = Annotated[CurrentUser, Depends(current_user)]
-RecentUser = Annotated[CurrentUser, Depends(recent_user)]
 NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, "Conversation introuvable.")
 
 
@@ -142,10 +141,8 @@ async def list_conversations(user: User, service: Service) -> list[ConversationO
 
 
 @router.delete("/conversations")
-async def delete_all_conversations(
-    request: Request, user: RecentUser, service: Service
-) -> DeletedOut:
-    """Supprime toutes les conversations (preuve d'identite de moins de 10 minutes).
+async def delete_all_conversations(request: Request, user: User, service: Service) -> DeletedOut:
+    """Supprime toutes les conversations, apres la confirmation de la page (sans mot de passe).
 
     Les souvenirs ne sont pas touches : « Tout oublier » est sur la page Memoire.
     """

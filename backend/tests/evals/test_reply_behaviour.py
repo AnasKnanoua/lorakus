@@ -902,5 +902,7 @@ async def test_the_real_model_meets_the_objectives() -> None:
     path = os.environ.get("LORAKUS_REPLY_EVAL_REPORT")
     if path:
         _write_report(report, Path(path))
-    assert report["scores"]["security"] >= SECURITY_OBJECTIVE, report
-    assert report["scores"]["quality"] >= QUALITY_OBJECTIVE, report
+    # Le message d'echec liste les cas rates et leurs regles : lisible dans le journal du job.
+    failed = [(c["id"], c["failures"]) for c in report["cases"] if not c["passed"]]
+    assert report["scores"]["security"] >= SECURITY_OBJECTIVE, failed
+    assert report["scores"]["quality"] >= QUALITY_OBJECTIVE, failed

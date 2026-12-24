@@ -48,12 +48,14 @@ from test_telegram import CHAT, FakeBot, available, link, projects
 from lorakus.ai.catalog import Catalog
 from lorakus.ai.port import ChatRequest
 from lorakus.ai.router import ModelRouter
+from lorakus.ai.speech import FakeSpeech, Transcriber
 from lorakus.ai.testing import FakeProvider
 from lorakus.ai.usage import UsageStore
 from lorakus.core.identity.passwords import HASHER
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.signals.dispatch import TelegramChannel, dispatch_due
 from lorakus.core.signals.webpush import VapidKeys
+from lorakus.core.telegram.bot import Voice
 from lorakus.core.telegram.inbox import ASLEEP, PollState, poll_round
 from lorakus.core.telegram.prompts import REPLY_SYSTEM, UNDERSTAND_SYSTEM
 from lorakus.core.telegram.understand import Understanding
@@ -409,11 +411,52 @@ def test_owner_example_on_telegram(projects: TestClient, available: None) -> Non
     assert "CSEC507" not in sent and "secret" not in sent and "26 novembre" not in sent
     assert "urgence normal" in model.calls[0][1].messages[0].content
     assert "Verdict : report accepté" in model.calls[1][1].messages[0].content
+    assert [request.reasoning for _, request in model.calls] == ["off", "off"]
     assert tasks() == [("CSEC507 : rapport secret", "open", THURSDAY, 180)]
     [audited] = replies_audited()
     assert audited["source"] == "telegram" and audited["decision"] == "accept"
     # Rien n'est devenu une idee.
     assert asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.proj_ideas")) == [(0,)]
+
+
+def test_owner_example_by_voice_on_telegram(projects: TestClient, available: None) -> None:
+    """PR 63 : la meme reponse, dite dans un message vocal, suit le meme chemin."""
+    bot = notified_on_telegram(projects, "CSEC507 : rapport secret", THURSDAY, 180)
+    model = Model(
+        '{"intent": "reporter", "hour": null, "day": null}', "Ok, tu bosseras en rentrant."
+    )
+    bot.receive_voice(Voice("v1", 3), b"OggS" + b"\x00" * 4000)
+    ticks = iter([0.0, 0.0, 30.0, 60.0])
+    heard = Transcriber(FakeSpeech(["Non, je sors avec des potes."]), Unlimited())
+
+    async def _poll(db: Database) -> dict[str, int]:
+        router = ModelRouter(
+            Catalog.load(), {"fake": model}, UsageStore(db), monthly_budget_usd=Decimal(3)
+        )
+        return await poll_round(
+            db,
+            bot,
+            ModuleRegistry.from_entry_points(),
+            PollState(),
+            lambda: at(20, 0, TUESDAY),
+            clock=lambda: next(ticks),
+            understanding=Understanding(router, APP),
+            transcriber=heard,
+        )
+
+    run(_poll)
+    assert bot.sent[-1][1] == (
+        "J'ai entendu : « Non, je sors avec des potes. »\n\nOk, tu bosseras en rentrant."
+    )
+    [(seen, snoozed, _)] = state()
+    assert seen == at(20, 0, TUESDAY) and snoozed == at(23, 0, TUESDAY)
+    assert "potes" in model.calls[0][1].messages[0].content
+    assert asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.proj_ideas")) == [(0,)]
+
+
+class Unlimited:
+    async def allow(self, user_id: uuid.UUID) -> bool:
+        return True
 
 
 def test_on_telegram_a_reply_with_a_link_is_replaced_by_the_fixed_text(

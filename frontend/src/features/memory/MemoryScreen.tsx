@@ -1,8 +1,7 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, Pencil, Plus, Search, Trash2, X } from "lucide-react";
-import { useDeferredValue, useId, useState } from "react";
+import { useDeferredValue, useState } from "react";
 
 import {
   CATEGORIES,
@@ -11,7 +10,6 @@ import {
   confirmFact,
   deleteFact,
   forgetAll,
-  reauthenticate,
   rejectFact,
   setProposalsEnabled,
   updateFact,
@@ -81,7 +79,7 @@ export function MemoryScreen() {
     <>
       <TopBar />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-16 sm:px-6">
+        <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-24 sm:px-6">
           {/* Titre de page dans le contenu, comme sur toutes les pages : grand, serre, une phrase. */}
           <header className="pt-2 pb-6">
             <h1 className="text-2xl font-semibold">Mémoire</h1>
@@ -458,37 +456,9 @@ function FactRow({
   );
 }
 
-/** Tout oublier : confirmation, puis preuve d'identite si la derniere date de plus de 10 min. */
+/** Tout oublier : un simple « Tout oublier ? », sans mot de passe (PR 62). */
 function ForgetAll({ disabled, onDone }: { disabled: boolean; onDone: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
-  const [needsProof, setNeedsProof] = useState(false);
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const id = useId();
-
-  async function attempt() {
-    setBusy(true);
-    setError(null);
-    try {
-      if (needsProof && !(await reauthenticate(password, code))) {
-        setError("Mot de passe ou code incorrect.");
-        return;
-      }
-      if ((await forgetAll()) === "reauth") {
-        setNeedsProof(true);
-        return;
-      }
-      setOpen(false);
-      await onDone();
-    } catch {
-      setError("L'opération a échoué. Réessaie.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="flex items-center gap-4">
       <div className="flex-1">
@@ -500,10 +470,6 @@ function ForgetAll({ disabled, onDone }: { disabled: boolean; onDone: () => Prom
         size="sm"
         disabled={disabled}
         onClick={() => {
-          setNeedsProof(false);
-          setPassword("");
-          setCode("");
-          setError(null);
           setOpen(true);
         }}
         className="text-danger"
@@ -511,70 +477,18 @@ function ForgetAll({ disabled, onDone }: { disabled: boolean; onDone: () => Prom
         <Trash2 aria-hidden="true" />
         Tout oublier
       </Button>
-      <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="scrim fixed inset-0 z-40 bg-[var(--scrim)] backdrop-blur-[2px]" />
-          <Dialog.Content
-            role="alertdialog"
-            className="sheet fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-3xl border border-line bg-raised p-6 shadow-float sm:top-1/3 sm:bottom-auto"
-          >
-            <Dialog.Title className="text-lg font-semibold">Tout oublier ?</Dialog.Title>
-            <Dialog.Description className="mt-2 text-ink-muted">
-              Tous les souvenirs, confirmés ou proposés, seront effacés définitivement.
-            </Dialog.Description>
-            <form
-              className="mt-4 flex flex-col gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void attempt();
-              }}
-            >
-              {needsProof && (
-                <>
-                  <p className="text-sm text-ink-muted">Confirme d'abord ton identité.</p>
-                  <label htmlFor={`${id}-password`} className="text-sm font-medium">
-                    Mot de passe
-                  </label>
-                  <Input
-                    id={`${id}-password`}
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(event) => {
-                      setPassword(event.target.value);
-                    }}
-                  />
-                  <label htmlFor={`${id}-code`} className="text-sm font-medium">
-                    Code de double authentification
-                  </label>
-                  <Input
-                    id={`${id}-code`}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    value={code}
-                    onChange={(event) => {
-                      setCode(event.target.value);
-                    }}
-                  />
-                </>
-              )}
-              {error && (
-                <p role="alert" className="text-sm text-danger">
-                  {error}
-                </p>
-              )}
-              <div className="mt-2 flex justify-end gap-2">
-                <Dialog.Close asChild>
-                  <Button variant="outline">Annuler</Button>
-                </Dialog.Close>
-                <Button type="submit" variant="danger" disabled={busy || (needsProof && !password)}>
-                  Tout oublier
-                </Button>
-              </div>
-            </form>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Tout oublier ?"
+        description="Tous les souvenirs, confirmés ou proposés, seront effacés définitivement."
+        confirmLabel="Tout oublier"
+        failure="L'opération a échoué. Réessaie."
+        onConfirm={async () => {
+          await forgetAll();
+          await onDone();
+        }}
+      />
     </div>
   );
 }

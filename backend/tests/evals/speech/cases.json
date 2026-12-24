@@ -1,0 +1,40 @@
+{
+  "source": "voix synthetique espeak-ng 1.51 (fr), Opus 24 kbit/s, generee pour ce banc : aucune voix reelle",
+  "cases": [
+    {
+      "id": "reminder_tp",
+      "file": "reminder_tp.ogg",
+      "expected": "Rappelle-moi de rendre le TP de réseaux jeudi après-midi."
+    },
+    {
+      "id": "sleep",
+      "file": "sleep.ogg",
+      "expected": "Bon, je vais dormir, bonne nuit."
+    },
+    {
+      "id": "postpone",
+      "file": "postpone.ogg",
+      "expected": "Non, je sors avec des potes, je m'y mets en rentrant."
+    },
+    {
+      "id": "idea",
+      "file": "idea.ogg",
+      "expected": "Idée : une application pour réviser les partiels avec des cartes."
+    },
+    {
+      "id": "done",
+      "file": "done.ogg",
+      "expected": "C'est fait, j'ai fini le rapport de stage."
+    },
+    {
+      "id": "homework",
+      "file": "homework.ogg",
+      "expected": "Ajoute un devoir de machine learning pour vendredi prochain."
+    },
+    {
+      "id": "silence",
+      "file": "silence.ogg",
+      "expected": null
+    }
+  ]
+}

@@ -13,6 +13,8 @@ import structlog
 from lorakus.ai.embeddings import Embedder, EmbeddingError, FakeEmbedder
 from lorakus.ai.port import AIProvider
 from lorakus.ai.providers.anthropic import AnthropicProvider
+from lorakus.ai.providers.groq_speech import GroqSpeech
+from lorakus.ai.speech import FakeSpeech, SpeechToText
 from lorakus.ai.testing import FakeProvider
 from lorakus.settings import Settings
 
@@ -32,6 +34,21 @@ def build_providers(settings: Settings) -> dict[str, AIProvider]:
     if settings.environment in FAKE_ALLOWED:
         providers["fake"] = FakeProvider()
     return providers
+
+
+def build_speech(settings: Settings) -> SpeechToText | None:
+    """Fournisseur de transcription de cet environnement (PR 63, ADR 0045).
+
+    Cle Groq presente : Groq. Sans cle : transcription simulee en developpement et en test,
+    aucune en staging et en production (le bouton micro n'apparait pas, un message vocal
+    Telegram recoit une explication).
+    """
+    key = settings.groq_api_key.get_secret_value()
+    if key:
+        return GroqSpeech(key)
+    if settings.environment in FAKE_ALLOWED:
+        return FakeSpeech()
+    return None
 
 
 def build_embedder(settings: Settings) -> Embedder:

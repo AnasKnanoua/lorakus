@@ -25,7 +25,24 @@ Fuite suspectée de la clé, dépense qui s'emballe, comportement inquiétant du
 sed -i 's/^LORAKUS_AI_KILL_SWITCH=.*//' /opt/lorakus/.env && echo 'LORAKUS_AI_KILL_SWITCH=true' >> /opt/lorakus/.env && dc up -d --force-recreate api worker
 ```
 
-L'API et le worker redémarrent en quelques secondes (le worker a aussi la clé depuis la PR 61, pour comprendre les messages Telegram) ; tout message du chat reçoit le message de secours, tout message Telegram devient une idée, rien ne part chez le fournisseur. Les rappels continuent : ils n'utilisent pas le modèle. Pour rétablir : remplacer `true` par `false`, puis la même commande `dc up`. Si la clé a fuité : la révoquer dans la console Anthropic, en créer une nouvelle, la remplacer dans `/opt/lorakus/.env` (ligne `LORAKUS_ANTHROPIC_API_KEY`), puis `dc up -d --force-recreate api worker`.
+L'API et le worker redémarrent en quelques secondes (le worker a aussi la clé depuis la PR 61, pour comprendre les messages Telegram) ; tout message du chat reçoit le message de secours, tout message Telegram devient une idée, rien ne part chez le fournisseur. La même coupure arrête la transcription de la voix (PR 63) : le bouton micro disparaît et un message vocal Telegram reçoit une explication. Les rappels continuent : ils n'utilisent pas le modèle. Pour rétablir : remplacer `true` par `false`, puis la même commande `dc up`. Si la clé a fuité : la révoquer dans la console Anthropic, en créer une nouvelle, la remplacer dans `/opt/lorakus/.env` (ligne `LORAKUS_ANTHROPIC_API_KEY`), puis `dc up -d --force-recreate api worker`.
+
+## Voix (dictée et messages vocaux, PR 63)
+
+Transcription chez Groq (ADR 0045) ; ni l'audio ni le texte ne sont gardés, les journaux ne portent que la taille, le canal et l'issue.
+
+```bash
+# Dernières transcriptions et refus (aucun texte), API et worker.
+dc logs --since 1h api worker </dev/null | grep -E '"event": "speech_(transcribed|refused|provider_failed)"' | tail -n 30
+# Messages vocaux Telegram et leur issue (voice_captured, voice_off, voice_silence...).
+dc logs --since 1h worker </dev/null | grep '"event": "telegram_poll_round"' | grep -o '"voice_[a-z_]*": [0-9]*' | sort | uniq -c
+```
+
+- `speech_provider_failed` avec `kind` :
+  - `rate_limited` : limite de l'offre gratuite atteinte (20 par minute, 2 000 et 8 h d'audio par jour, tous utilisateurs). Rien à faire : la dictée répond « réessaie », et la limite se rouvre seule.
+  - `misconfigured` : clé refusée. Si elle a fuité : la révoquer dans la console Groq (*API Keys*), en créer une nouvelle, la remplacer dans `/opt/lorakus/.env` (ligne `LORAKUS_GROQ_API_KEY`), puis `dc up -d --force-recreate api worker`.
+  - `unavailable` : panne ou délai (30 s) chez Groq ; la personne peut toujours écrire.
+- Couper seulement la voix, sans couper le chat : vider la ligne `LORAKUS_GROQ_API_KEY=` de `/opt/lorakus/.env`, puis `dc up -d --force-recreate api worker`.
 
 ## LorakusAiProviderFailing
 

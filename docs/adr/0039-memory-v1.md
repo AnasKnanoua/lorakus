@@ -1,6 +1,6 @@
 # ADR-0039 — Mémoire v1 : propositions vérifiées, confirmation obligatoire
 
-- **Statut** : Validé (2026-11-12, plan accepté par le propriétaire ; amendé le 2026-11-13, PR 37b)
+- **Statut** : Validé (2026-11-12, plan accepté par le propriétaire ; amendé le 2026-11-13, PR 37b ; 2026-12-14, PR 62 : suppression sans mot de passe)
 - **Date** : 2026-11-12
 - **Revue prévue** : avant toute ouverture commerciale (revue faite avec la PR 37 : amendement du 2026-11-13)
 
@@ -57,3 +57,11 @@ Les préférences de planification (heures de travail, repas, jours sans travail
 ## Amendement du 2026-11-21 (PR 49)
 
 Les préférences fixes de la PR 48 sont remplacées par le cadre du jour (ADR 0018) : une information qui ne vaut que pour un jour, confirmée par une carte. La mémoire n'y intervient toujours pas : elle garde des faits durables, et des horaires qui changent chaque jour n'en sont pas.
+
+## Amendement du 2026-12-14 (PR 62) : supprimer sans mot de passe
+
+Demande du propriétaire, après un mois d'usage : redonner son mot de passe et son code pour « Tout oublier » ou pour oublier un souvenir depuis le chat était un frein, sans protéger grand-chose. **Toute suppression de mémoire se confirme par un simple « Es-tu sûr ? »** : la fenêtre « Tout oublier ? » de la page, la fenêtre « Supprimer ce souvenir ? » (déjà sans mot de passe), ou le bouton rouge « Confirmer » de la carte du chat (outil `assistant.forget_memory` exempté de preuve : ADR 0040). La preuve d'identité de moins de 10 minutes reste exigée pour l'**export des données** et les **changements du compte** (double authentification, codes de secours, clés d'API) : c'est là qu'un vol de session ferait le plus de mal (tout emporter, garder l'accès). La liste exacte des routes qui l'exigent est figée par un test (`tests/contract/test_reauth_routes.py`).
+
+Ce qui ne change pas : rien n'entre en mémoire sans confirmation ; une suppression est toujours confirmée par l'utilisateur, jamais par le modèle ; le journal d'audit garde chaque suppression (`memory.fact_delete`, `memory.forget_all`), sans contenu.
+
+Risque accepté : avec une session volée, on peut effacer la mémoire sans connaître le mot de passe. C'est une perte (la sauvegarde quotidienne du serveur la limite à un jour), pas une fuite ; et cette même session permettait déjà de supprimer un souvenir à la fois.

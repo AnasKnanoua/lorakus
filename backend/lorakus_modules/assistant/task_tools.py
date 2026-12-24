@@ -296,5 +296,6 @@ TASK_TOOLS: Final = [
         TaskIn,
         _delete,
         summary=_delete_summary,
+        proof_exempt=True,  # une suppression : le clic sur la carte suffit (PR 62)
     ),
 ]
