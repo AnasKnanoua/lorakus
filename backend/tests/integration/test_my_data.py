@@ -163,7 +163,11 @@ def test_the_export_holds_everything_and_no_real_secret(owner: TestClient) -> No
     # Aucun secret reel, et aucun champ secret.
     for value in [OWNER_PASSWORD, secret, api_key, session_token, *backup_codes]:
         assert value not in raw, value
-    assert api_key.split("_")[-1] not in raw  # meme pas la partie secrete de la cle
+    # Meme pas la partie secrete de la cle. Elle peut contenir « _ » (token_urlsafe) : on la
+    # prend apres le prefixe affiche, jamais par un decoupage sur « _ » (test instable).
+    secret_part = api_key.removeprefix(f"{created['prefix']}_")
+    assert secret_part != api_key and len(secret_part) >= 40
+    assert secret_part not in raw
     for name in SECRET_FIELDS:
         assert name not in raw, name
     for match in [w for w in raw.replace('"', " ").split() if "token" in w]:

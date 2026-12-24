@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-20 (PR 63 : la voix)
+- **Dernière mise à jour** : 2026-12-24 (passage à Claude Code, D-Q ; Voxtral choisi, D-P)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -293,6 +293,7 @@
 - **Telegram : « rappelle-moi de… » devient une idée** (2026-11-22), le bot ne crée pas de rappel. Prévu par la PR 64.
 - ~~**Bouton « Pourquoi ? » trop discret**~~ **Réglé par la PR 62** (icône et texte plus grand, chat et cartes de rappel ; retour du propriétaire, 2026-12-13).
 - Transition de page interrompue (« Transition was aborted because of timeout in DOM update ») dans la console après une suppression dans la page Mémoire, vue dans Chrome headless (2026-12-14), déjà présente sur `main` (supprimer un seul souvenir la produit aussi) : sans effet sur les données ni l'affichage final. À regarder dans le vrai navigateur avant d'y toucher.
+- Test instable `test_the_export_holds_everything_and_no_real_secret` (vu le 2026-12-24 dans la CI de la PR #130) : il découpait la clé d'API sur « _ », alors que sa partie secrète (`token_urlsafe`) peut en contenir ; il cherchait alors un fragment d'une lettre dans l'export. **Corrigé le 2026-12-24** (partie secrète prise après le préfixe affiché).
 - Test instable `test_full_second_factor_flow` (vu le 2026-12-20 sur `main`, une fois sur deux passages complets ; seul, il passe) : il calcule le pas TOTP suivant d'après l'heure du test ; si la confirmation et la connexion tombent de part et d'autre d'une frontière de 30 s, le code « déjà utilisé » ne l'est pas encore. À corriger en fixant l'horloge du service TOTP.
 - Quota Oracle Always Free réduit en juin 2026 ; aucune marge pour un serveur gratuit supplémentaire.
 - ~~**Règle des 14 jours non respectée dans `uv.lock`**~~ **Réglée le 2026-11-24** (vu le 2026-11-18, en vérifiant les dépendances de la PR 45) : plusieurs versions ajoutées par les PR précédentes avaient moins de 14 jours à leur entrée (croniter 7.0.0 et python-dateutil 4.0.0 avec la PR 29, puis pydantic 2.14.3, fastapi 0.162.2, ruff 0.17.4, grimp 3.19, click 8.5.1, markdown-it-py 4.3.0…), faute de garde-fou dans uv. Toutes auront 14 jours le 2026-11-24 ; ce jour-là, ajouter `exclude-newer = "14 days"` à `[tool.uv]` (vérifié avec uv 0.11 : durée relative acceptée) pour que le verrou l'impose seul. Fait : `[tool.uv] exclude-newer = "14 days"` dans `backend/pyproject.toml` ; le verrou n'a changé que par ses options (`exclude-newer-span = "P14D"`, aucune version déplacée). Vérifié : `uv lock --check` avec uv 0.9.17, 0.11.32 et 0.13.0 (celui de l'image) ; mutation : ruff 0.17.6, sqlalchemy 2.1.9 et pyyaml 6.0.4 (moins de 14 jours) sont refusés avec la règle et acceptés sans elle. Limite : un uv antérieur à 0.9.17 ignore toute la section `[tool.uv]` (même `required-version`) et recalculerait le verrou sans la règle ; la CI (`uv sync --locked`, uv récent) refuse alors ce verrou (vérifié avec uv 0.9.0). Mettre uv à jour sur le Dell au besoin (`uv self update`).
@@ -310,4 +311,12 @@
 
 ## Pour reprendre
 
-Coller ce fichier en premier message d'une nouvelle conversation, puis la section de la phase en cours de `ROADMAP.md`.
+Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est chargé à chaque session et dit comment travailler ; ce fichier dit où on en est.
+
+**Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
+1. PR 63b : Mistral Voxtral par défaut, Groq Whisper large-v3 en second (D-P). Le propriétaire a créé sa clé Mistral (offre Experiment) : il la saisira lui-même sur le serveur et dans `gh secret set MISTRAL_EVAL_API_KEY --env model-eval` (clé d'évaluation distincte).
+2. PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
+3. PR 65 : simplifier l'interface (maquettes validées avant tout code).
+4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
+
+**Constaté le 2026-12-20 et 2026-12-21** : rétention zéro activée chez Groq (2026-12-21) ; clé d'évaluation Anthropic expirée le 2026-12-18 (`lorakus-model-eval`), remplacée par `lorakus-eval` (expiration choisie par le propriétaire) ; la clé de production `lokarus-prod` n'expire pas ; banc `speech` : 23 % de mots faux sur la voix de synthèse (Groq turbo, résultat identique sur deux passages) ; message vocal Telegram vérifié par le propriétaire.
