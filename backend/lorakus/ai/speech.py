@@ -19,6 +19,7 @@ decide a partir de la voix.
   appels au modele), coupure de l'IA (`ai_kill_switch` coupe aussi la transcription).
 """
 
+import re
 import time
 import unicodedata
 import uuid
@@ -67,9 +68,9 @@ VOCABULARY: Final = (
     "contrôle continu",
     "emploi du temps",
 )
-# Autant de mots du vocabulaire a la suite, dans l'ordre, et rien d'autre : le moteur a recopie
-# la liste sur un silence (defaut connu de Whisper avec `prompt`), personne n'a parle.
-ECHO_MIN_WORDS: Final = 4
+# Autant de termes du vocabulaire, et rien d'autre : le moteur a recopie la liste sur un silence
+# (defaut connu de Whisper avec `prompt`), personne n'a parle.
+ECHO_MIN_TERMS: Final = 3
 
 # Whisper invente ces phrases sur un silence (sous-titres de videos de son corpus
 # d'entrainement). Comparees sans casse, sans accents ni ponctuation : c'est un silence.
@@ -188,20 +189,19 @@ def _normalized(text: str) -> str:
     return " ".join(letters.split())
 
 
-_VOCABULARY_TEXT: Final = _normalized(" ".join(VOCABULARY))
+_TERM: Final = "|".join(re.escape(_normalized(term)) for term in VOCABULARY)
+_VOCABULARY_ECHO: Final = re.compile(rf"(?:{_TERM})(?: (?:{_TERM})){{{ECHO_MIN_TERMS - 1},}}")
 
 
-def _echoes_vocabulary(normalized: str) -> bool:
-    return (
-        len(normalized.split()) >= ECHO_MIN_WORDS and f" {normalized} " in f" {_VOCABULARY_TEXT} "
-    )
+def _is_echo(normalized: str) -> bool:
+    return _VOCABULARY_ECHO.fullmatch(normalized) is not None
 
 
 def is_silence(text: str) -> bool:
     """Vrai si la transcription ne contient rien d'utile (vide, phrase inventee, ou vocabulaire
     recopie)."""
     normalized = _normalized(text)
-    return normalized == "" or normalized in HALLUCINATIONS or _echoes_vocabulary(normalized)
+    return normalized == "" or normalized in HALLUCINATIONS or _is_echo(normalized)
 
 
 @dataclass(frozen=True)

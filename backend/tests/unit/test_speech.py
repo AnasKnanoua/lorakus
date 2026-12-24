@@ -2,6 +2,7 @@
 moteur, adaptateurs Mistral et Groq."""
 
 import asyncio
+import contextlib
 import json
 import time
 import uuid
@@ -172,7 +173,9 @@ async def test_an_exhausted_credit_has_its_own_message() -> None:
         "...",
         # Le moteur recopie son vocabulaire, en entier ou en partie.
         ", ".join(VOCABULARY) + ".",
-        "Lorakus, Majordome, Sergent, Telegram",
+        "Lorakus, Majordome, Sergent.",
+        "TP, TD, partiels.",
+        ", ".join(VOCABULARY) + ". Lorakus",
     ],
 )
 async def test_silence_and_whisper_inventions_are_not_text(heard: str) -> None:
@@ -184,9 +187,36 @@ def test_a_real_sentence_is_never_taken_for_silence() -> None:
     assert not is_silence("Je vais dormir")
     # Des mots du vocabulaire dans une vraie phrase, ou trop peu pour etre la liste recopiee.
     assert not is_silence("Lorakus, le Sergent sur Telegram")
-    assert not is_silence("Emploi du temps")
+    assert not is_silence("Contrôle continu, emploi du temps")
     assert not is_silence("Lorakus, Majordome, Sergent, Telegram, écris au Sergent")
     assert is_silence("SOUS-TITRES RÉALISÉS PAR LA COMMUNAUTÉ D'AMARA.ORG")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("speech", "events"),
+    [
+        (FakeSpeech(["CANARI-TEXTE au rendez-vous"]), {"speech_transcribed"}),
+        # Une phrase inventee sur un silence : refusee, et pas journalisee non plus.
+        (FakeSpeech(["Merci"]), {"speech_transcribed", "speech_refused"}),
+        (
+            FakeSpeech(fail=SpeechError("unavailable", "CANARI-ERREUR")),
+            {"speech_provider_failed", "speech_refused"},
+        ),
+    ],
+)
+async def test_the_logs_carry_neither_the_voice_nor_the_text(
+    speech: FakeSpeech, events: set[str]
+) -> None:
+    """Les seuls champs journalises : une liste fermee, sans texte, audio ni message d'erreur."""
+    with capture_logs() as logs, contextlib.suppress(SpeechRefusedError):
+        await Transcriber(speech, Quota()).transcribe(
+            USER, b"CANARI-AUDIO" * 100, "audio/ogg", "app"
+        )
+    assert {entry["event"] for entry in logs} == events
+    assert "CANARI" not in str(logs) and "Merci" not in str(logs)
+    allowed = {"event", "log_level", "provider", "channel", "audio_bytes", "duration_ms"}
+    assert {field for entry in logs for field in entry} <= allowed | {"kind", "reason"}
 
 
 @pytest.mark.anyio
@@ -260,6 +290,7 @@ def test_a_named_engine_without_its_key_is_never_replaced(
     [entry] = logs
     assert entry["event"] == "speech_provider_key_missing"
     assert (entry["provider"], entry["log_level"]) == (named, "error")
+    assert "s3cr3t" not in str(logs)  # ni la cle de l'autre moteur
 
 
 def test_a_mistral_key_alone_does_not_send_the_voice_to_mistral() -> None:
@@ -268,6 +299,13 @@ def test_a_mistral_key_alone_does_not_send_the_voice_to_mistral() -> None:
         assert build_speech(configured(**ONLY_MISTRAL)) is None
     [entry] = logs
     assert (entry["event"], entry["provider"]) == ("speech_provider_key_missing", "groq")
+    assert "s3cr3t" not in str(logs)
+
+
+@pytest.mark.parametrize("typed", ["Mistral", " mistral ", "MISTRAL\t"])
+def test_a_capital_or_a_space_in_the_setting_is_forgiven(typed: str) -> None:
+    provider = build_speech(configured(speech_provider=typed, **BOTH))
+    assert provider is not None and provider.name == "mistral"
 
 
 def test_an_unknown_engine_is_refused_at_start() -> None:
@@ -475,13 +513,14 @@ async def test_refusals_are_translated_without_the_key(
 @both_engines
 @pytest.mark.parametrize(
     "answer",
-    [b"pas du json", json.dumps({"texte": "x"}).encode(), json.dumps({"text": 3}).encode()],
+    [b"CANARI", json.dumps({"texte": "CANARI"}).encode(), json.dumps({"text": 3}).encode()],
 )
 async def test_an_unreadable_answer_is_a_failure(adapter: Any, key: str, answer: bytes) -> None:
     provider = engine(adapter, key, lambda _: httpx2.Response(200, content=answer))
     with pytest.raises(SpeechError) as error:
         await provider.transcribe(AUDIO, "ogg", "audio/ogg", "fr")
     assert error.value.kind == "unavailable" and error.value.__cause__ is None
+    assert "CANARI" not in str(error.value)
 
 
 @pytest.mark.anyio
@@ -538,6 +577,15 @@ async def test_network_failures_never_carry_the_key(
     assert error.value.kind == "unavailable"
     assert key not in str(error.value) and error.value.__cause__ is None
     assert error.value.__suppress_context__  # la trace affichee ne montre pas l'erreur d'origine
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("adapter", [MistralSpeech, GroqSpeech])
+async def test_a_key_with_an_accent_is_a_readable_refusal(adapter: Any) -> None:
+    provider = engine(adapter, "clé-s3cr3t", lambda _: httpx2.Response(200, json={"text": "x"}))
+    with pytest.raises(SpeechError) as error:
+        await provider.transcribe(AUDIO, "ogg", "audio/ogg", "fr")
+    assert error.value.kind == "misconfigured" and "s3cr3t" not in str(error.value)
 
 
 @pytest.mark.parametrize("adapter", [MistralSpeech, GroqSpeech])

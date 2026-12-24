@@ -80,6 +80,8 @@ async def post_audio(
         raise SpeechError("unavailable", "delai depasse") from None
     except httpx2.HTTPError:
         raise SpeechError("unavailable", "erreur reseau") from None
+    except UnicodeError:  # cle saisie avec un caractere accentue : aucun envoi n'a eu lieu
+        raise SpeechError("misconfigured", "cle illisible") from None
     try:
         return _Response.model_validate_json(body).text
     except ValidationError:

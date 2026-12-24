@@ -135,6 +135,12 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr = SecretStr("")
     telegram_available: bool = False
 
+    @field_validator("speech_provider", mode="before")
+    @classmethod
+    def _speech_provider(cls, value: object) -> object:
+        # Saisi a la main sur le serveur : une majuscule ou une espace n'arrete pas l'application.
+        return value.strip().lower() if isinstance(value, str) else value
+
     @field_validator("telegram_available", mode="before")
     @classmethod
     def _telegram_available(cls, value: object) -> object:

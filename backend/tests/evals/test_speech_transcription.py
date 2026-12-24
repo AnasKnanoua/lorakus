@@ -161,8 +161,9 @@ async def test_the_bench_itself_with_a_fake_engine() -> None:
     assert not (await evaluate("fake", FakeSpeech(talkative)))["passed"]
 
 
-async def measure(engine: str, model: str, speech: SpeechToText, folder: Path | None) -> None:
-    """Mesure un moteur, ecrit son rapport et verifie les objectifs."""
+async def measure(engine: str, model: str, speech: SpeechToText, folder: Path | None) -> str:
+    """Mesure un moteur, ecrit son rapport et verifie les objectifs. Rend la raison pour laquelle
+    il n'est pas mesure, ou une chaine vide."""
 
     def write(report: dict[str, Any]) -> None:
         if folder is not None:
@@ -172,24 +173,25 @@ async def measure(engine: str, model: str, speech: SpeechToText, folder: Path | 
     try:
         report = await evaluate(f"{engine}:{model}", speech)
     except NoCreditError:
-        write({"model": f"{engine}:{model}", "unmeasured": "pas de credits (402)"})
-        if engine == DEFAULT_SPEECH_ENGINE:
-            pytest.fail(f"{engine} non mesure : pas de credits, et c'est le moteur par defaut")
-        pytest.skip(f"{engine} non mesure : pas de credits (402)")
+        reason = "pas de credits (402)"
+        write({"model": f"{engine}:{model}", "unmeasured": reason})
+        assert engine != DEFAULT_SPEECH_ENGINE, f"moteur par defaut non mesure : {reason}"
+        return reason
     write(report)
     assert report["passed"], failures(report)
+    return ""
 
 
 async def test_an_engine_without_credit_is_not_measured(tmp_path: Path) -> None:
     broke = SpeechError("exhausted", "402")
-    with pytest.raises(pytest.skip.Exception):
-        await measure("mistral", "m", FakeSpeech(fail=broke), tmp_path)
+    reason = await measure("mistral", "m", FakeSpeech(fail=broke), tmp_path)
+    assert reason == "pas de credits (402)"
     report = json.loads((tmp_path / "mistral.json").read_text("utf-8"))
-    assert report == {"model": "mistral:m", "unmeasured": "pas de credits (402)"}
-    with pytest.raises(pytest.fail.Exception):  # le moteur par defaut, lui, doit etre mesure
+    assert report == {"model": "mistral:m", "unmeasured": reason}
+    with pytest.raises(AssertionError, match="non mesure"):  # lui doit etre mesure
         await measure(DEFAULT_SPEECH_ENGINE, "m", FakeSpeech(fail=broke), tmp_path)
     # Une autre panne n'est pas « non mesure » : c'est un echec du banc.
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="unavailable"):
         await measure("mistral", "m", FakeSpeech(fail=SpeechError("unavailable", "x")), tmp_path)
 
 
@@ -198,4 +200,6 @@ async def test_a_real_engine_meets_the_objectives(engine: str) -> None:
     key, model, adapter = ENGINES[engine]
     if not key:
         pytest.skip(f"{engine} non mesure : cle d'evaluation absente (model-eval.yml)")
-    await measure(engine, model, adapter(key), Path(REPORTS) if REPORTS else None)
+    unmeasured = await measure(engine, model, adapter(key), Path(REPORTS) if REPORTS else None)
+    if unmeasured:
+        pytest.skip(f"{engine} non mesure : {unmeasured}")
