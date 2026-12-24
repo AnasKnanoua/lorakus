@@ -15,7 +15,8 @@ regle que urgency.assess). Sinon Lorakus insiste, et donne l'heure limite pour c
 
 | intention    | verdict                                                                   |
 |--------------|---------------------------------------------------------------------------|
-| done         | « confirm » : la tache n'est cochee que par l'utilisateur (carte, page)   |
+| done         | « confirm » : la tache n'est cochee que par l'utilisateur (carte, page) ; |
+|              | rappel sans tache (briefing, revision) : « noted », la carte est fermee   |
 | started      | « noted » : plus de relance pour ce rappel                                |
 | postpone     | « accept » jusqu'a T (defaut : dans 3 h), ou « insist »                   |
 | cannot       | comme postpone sans heure ; l'echeance ne change pas                      |
@@ -81,14 +82,18 @@ def judge(
     agenda: Sequence[AgendaView],
     expires_at: datetime,
     requested: datetime | None = None,
+    has_task: bool = True,
 ) -> Verdict:
     """Le verdict pour cette reponse, a l'instant `now`.
 
     `urgency` : l'urgence du rappel maintenant (urgency.assess, ou NORMAL sans tache) ;
     `due_end` : fin du jour d'echeance de la tache (None : rappel sans echeance) ;
-    `requested` : l'heure de reprise dite par l'utilisateur, s'il en a dit une.
+    `requested` : l'heure de reprise dite par l'utilisateur, s'il en a dit une ;
+    `has_task` : faux pour un rappel qui ne vise aucune tache (rien a cocher).
     """
     if intent == "done":
+        if not has_task:
+            return Verdict("noted", "done_closed")
         return Verdict("confirm", "done_unverified")
     if intent == "started":
         return Verdict("noted", "started")

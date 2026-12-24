@@ -2217,6 +2217,106 @@
         "title": "ReminderWhyOut",
         "type": "object"
       },
+      "RevisionSettingsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "items": {
+              "maximum": 7.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Days",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "remind_at": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Remind At",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "enabled",
+          "remind_at",
+          "days"
+        ],
+        "title": "RevisionSettingsIn",
+        "type": "object"
+      },
+      "RevisionSettingsOut": {
+        "properties": {
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "done_today": {
+            "title": "Done Today",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next At"
+          },
+          "remind_at": {
+            "title": "Remind At",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "enabled",
+          "remind_at",
+          "days",
+          "url",
+          "done_today",
+          "next_at"
+        ],
+        "title": "RevisionSettingsOut",
+        "type": "object"
+      },
       "SettingsIn": {
         "additionalProperties": false,
         "properties": {
@@ -6069,6 +6169,88 @@
         "summary": "Finish Task",
         "tags": [
           "Projets"
+        ]
+      }
+    },
+    "/api/v1/revision/done": {
+      "post": {
+        "description": "« Session faite » : plus de rappel ni de notification aujourd'hui.",
+        "operationId": "session_done_api_v1_revision_done_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Session Done",
+        "tags": [
+          "Révisions"
+        ]
+      }
+    },
+    "/api/v1/revision/settings": {
+      "get": {
+        "operationId": "get_settings_api_v1_revision_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "Révisions"
+        ]
+      },
+      "put": {
+        "operationId": "put_settings_api_v1_revision_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Settings",
+        "tags": [
+          "Révisions"
         ]
       }
     },

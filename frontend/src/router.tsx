@@ -92,6 +92,13 @@ const notificationsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/notifications/NotificationsScreen"), "NotificationsScreen"),
 });
 
+// Révisions : cible du rappel quotidien, aussi depuis le pied de la barre latérale. Chargée à la demande.
+const revisionRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/revisions",
+  component: lazyRouteComponent(() => import("@/features/revision/RevisionScreen"), "RevisionScreen"),
+});
+
 // Calendriers (PR 45) : abonnements ICS, dans la barre laterale, apres les destinations de l'assistant.
 const calendarsRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -122,7 +129,7 @@ const todayRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([homeRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute]),
+  appRoute.addChildren([homeRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute]),
 ]);
 
 /** history : barre d'adresse du navigateur par defaut ; historique en memoire dans les tests. */

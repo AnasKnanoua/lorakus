@@ -93,6 +93,9 @@ export interface FakeState {
   clearedDays: string[];
   /** Module projects (PR 51) : idees et projets (taches comprises), tels que l'API les rend. */
   projectsEnabled: boolean;
+  /** Module revision : désactivé (404) par défaut, comme pour un compte existant. */
+  revisionEnabled: boolean;
+  revision: FakeRevision;
   ideas: FakeIdea[];
   /** Textes recus par POST /api/v1/capture, dans l'ordre (PR 62). */
   captures: string[];
@@ -130,6 +133,8 @@ export type FakeTelegram = Schemas["TelegramOut"];
 
 export type FakeIdea = Schemas["IdeaOut"];
 export type FakeProject = Schemas["ProjectOut"];
+
+export type FakeRevision = Schemas["RevisionSettingsOut"];
 
 export type FakeToday = Schemas["TodayOut"];
 
@@ -240,6 +245,7 @@ function fakeModules(state: FakeState): Schemas["ModuleResponse"][] {
     module("calendars", "Calendriers", state.calendarsEnabled),
     module("focus", "Sergent", state.focusEnabled, SERGENT_ESSENTIAL),
     module("projects", "Projets", state.projectsEnabled),
+    module("revision", "Révisions", state.revisionEnabled),
   ];
 }
 
@@ -276,6 +282,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     today: emptyToday(),
     clearedDays: [],
     projectsEnabled: true,
+    revisionEnabled: false,
+    revision: { enabled: false, remind_at: "18:00", days: [1, 2, 3, 4, 5, 6, 7], url: null, done_today: false, next_at: null },
     ideas: [],
     captures: [],
     speechAvailable: true,
@@ -615,6 +623,29 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (path === "/api/v1/modules/projects" && request.method === "PUT") {
       state.projectsEnabled = true;
       return json(200, { id: "projects", enabled: true, config: {} });
+    }
+    if (path === "/api/v1/modules/revision" && request.method === "PUT") {
+      state.revisionEnabled = true;
+      return json(200, { id: "revision", enabled: true, config: {} });
+    }
+    if (path.startsWith("/api/v1/revision/")) {
+      if (!state.revisionEnabled) return json(404, { detail: "Module indisponible." });
+      if (path.endsWith("/done")) {
+        state.revision = { ...state.revision, done_today: true };
+        state.reminders = state.reminders.filter((r) => r.module !== "revision");
+      } else if (request.method === "PUT") {
+        const wanted = body as Schemas["RevisionSettingsIn"];
+        if (wanted.url && !wanted.url.startsWith("https://")) {
+          return json(422, { detail: "Lien refusé : l'adresse doit commencer par https://." });
+        }
+        state.revision = {
+          ...state.revision,
+          ...wanted,
+          url: wanted.url ?? null,
+          next_at: wanted.enabled ? "2026-11-26T15:00:00Z" : null,
+        };
+      }
+      return json(200, state.revision);
     }
     if (path.startsWith("/api/v1/projects/")) {
       return projects(request.method, path, url.searchParams, body);

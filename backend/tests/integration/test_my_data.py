@@ -177,7 +177,7 @@ def test_the_export_holds_everything_and_no_real_secret(owner: TestClient) -> No
     [(details,)] = _sql(
         "SELECT details FROM lorakus.core_audit_events WHERE action = 'data.export'"
     )
-    assert details == {"modules": ["academic", "assistant", "calendars", "projects"]}
+    assert details == {"modules": ["academic", "assistant", "calendars", "projects", "revision"]}
 
 
 def test_the_export_needs_a_recent_proof_of_identity(owner: TestClient) -> None:

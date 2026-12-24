@@ -16,6 +16,7 @@ from lorakus.core.signals.policy import (
     DAILY_PUSH_BUDGET,
     DAILY_PUSH_CEILING,
     LEVEL1_IGNORED_AFTER,
+    NO_CARD_DELAY,
     PENDING_RECHECK,
     TEST_SIGNAL,
     Decision,
@@ -100,6 +101,54 @@ def test_the_card_has_a_delay_set_by_the_urgency(
         assert before.action == "wait"
         assert before.reason == ("level1_pending_high" if level == "high" else "level1_pending")
     assert decide(CARD, around(level=level), due) == Decision("push", reason)
+
+
+# ------------------------------------------- exception nommee : le rappel de revision
+REVISION = replace(CARD, name="revision.daily_session")
+
+
+def test_the_list_of_signals_without_card_delay_is_frozen() -> None:
+    """Une exception NOMMEE (ADR 0044, D-U) : un signal de plus ici est une decision ecrite.
+    Aucun niveau d'urgence n'est assoupli pour elle."""
+    assert frozenset({"revision.daily_session"}) == NO_CARD_DELAY
+    assert {
+        "normal": timedelta(hours=24),
+        "high": timedelta(hours=3),
+        "critical": timedelta(0),
+    } == LEVEL1_IGNORED_AFTER
+
+
+def test_the_revision_reminder_rings_right_after_its_card_and_only_it() -> None:
+    assert decide(replace(REVISION, level1_at=None), around(), at(8)) == Decision("app", "new")
+    assert decide(REVISION, around(), at(8)) == Decision("push", "chosen_time")
+    for name in ("focus.deadline_soon", "focus.briefing", "revision.other", "revision"):
+        assert decide(replace(CARD, name=name), around(), at(8)).reason == "level1_pending"
+
+
+def test_the_revision_reminder_is_never_critical() -> None:
+    """Meme si une urgence critique lui etait donnee : agenda, budget et plafond tiennent."""
+    levels: tuple[Level, ...] = ("normal", "high", "critical")
+    for level in levels:
+        busy = around(level=level, event_until=at(9))
+        assert decide(REVISION, busy, at(8)) == Decision("wait", "in_event", at(9))
+        full = around(level=level, pushes=DAILY_PUSH_BUDGET)
+        assert decide(REVISION, full, at(8)).reason == "budget"
+        over = around(level=level, pushes=DAILY_PUSH_CEILING)
+        assert decide(REVISION, over, at(8)).reason == "ceiling"
+        assert decide(REVISION, around(level=level), at(8)) == Decision("push", "chosen_time")
+
+
+def test_the_revision_reminder_stops_like_any_other() -> None:
+    for card in (
+        replace(REVISION, closed_at=at(9)),
+        replace(REVISION, snoozed_until=at(9)),
+        replace(REVISION, seen_at=at(9)),
+        replace(REVISION, level2_done=True),
+    ):
+        assert decide(card, around(), at(10)).action == "done"
+    assert decide(REVISION, around(devices=0), at(8)) == Decision("done", "no_device")
+    sensitive = replace(REVISION, data_class="sensitive")
+    assert decide(sensitive, around(), at(8)) == Decision("done", "sensitive")
 
 
 def test_a_pending_card_is_looked_at_again_every_hour() -> None:

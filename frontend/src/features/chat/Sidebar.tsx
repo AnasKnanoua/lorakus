@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Bell, LogOut, PanelLeftClose, ShieldCheck, SquarePen } from "lucide-react";
+import { Bell, BookOpenCheck, LogOut, PanelLeftClose, ShieldCheck, SquarePen } from "lucide-react";
 import { useState } from "react";
 
 import { logout } from "@/api/auth";
@@ -125,6 +125,17 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
             {email.split("@")[0]}
           </span>
         </div>
+        {/* Révisions : la page du rappel quotidien, sans entrée dans la navigation. */}
+        <Link
+          to="/revisions"
+          onClick={onNavigate}
+          aria-label="Révisions"
+          title="Révisions"
+          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+          activeProps={{ "aria-current": "page", className: "bg-hover !text-ink" }}
+        >
+          <BookOpenCheck aria-hidden="true" />
+        </Link>
         {/* Notifications (P5) : appareils abonnes et regles, a cote du compte. */}
         <Link
           to="/notifications"

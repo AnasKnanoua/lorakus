@@ -7,6 +7,7 @@ import { listModules } from "@/api/modules";
 import { getToday } from "@/api/planning";
 import { getPushInfo, listReminders } from "@/api/notifications";
 import { listPreparations } from "@/api/preparations";
+import { getRevision } from "@/api/revision";
 import { getTelegram } from "@/api/telegram";
 import { getConversation, listConversations } from "@/api/assistant";
 import { listSubscriptions } from "@/api/calendars";
@@ -134,4 +135,11 @@ export const preparationsQuery = queryOptions({
 export const telegramQuery = queryOptions({
   queryKey: ["telegram"],
   queryFn: getTelegram,
+});
+
+/** Rappel quotidien de révision ; relu chaque minute (« faite » redevient faux à minuit). */
+export const revisionQuery = queryOptions({
+  queryKey: ["revision"],
+  queryFn: getRevision,
+  refetchInterval: 60_000,
 });

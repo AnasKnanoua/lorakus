@@ -16,6 +16,8 @@ Quand une notification peut partir (ADR 0044, remplace D1 : aucune plage de trav
 donner, aucune heure supposee) :
 
 1. delai apres la carte selon l'urgence : 24 h (normale), 3 h (haute), aucun (critique) ;
+   une seule exception, nommee : le rappel quotidien de revision (NO_CARD_DELAY), dont
+   l'utilisateur a choisi l'heure ; toutes les regles suivantes s'appliquent a lui ;
 2. pendant un creneau de l'agenda : attendre sa fin, sauf urgence critique ;
 3. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
 4. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
@@ -40,6 +42,11 @@ LEVEL1_IGNORED_AFTER: Final = {
 # Carte en attente : l'urgence change avec le temps, elle est recalculee au moins chaque heure.
 PENDING_RECHECK: Final = timedelta(hours=1)
 TEST_SIGNAL: Final = "core.push_test"
+# Exception NOMMEE au delai apres la carte (ADR 0044, D-U) : l'utilisateur a choisi l'heure de
+# ce rappel, attendre 24 h le ferait partir le lendemain. Par nom de signal, jamais pour une
+# urgence ou un module entier ; liste figee par un test. Un signal de cette liste n'est jamais
+# critique : il attend la fin d'un creneau et compte dans le budget, toujours.
+NO_CARD_DELAY: Final = frozenset({"revision.daily_session"})
 
 Action = Literal["app", "push", "wait", "done", "expire"]
 
@@ -109,10 +116,12 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     # 6. Une notification par cause, jamais deux.
     if signal.level2_done:
         return Decision("done", "escalated")
-    # 7. La carte a un delai pour etre vue, selon l'urgence (recalculee chaque heure).
+    # 7. La carte a un delai pour etre vue, selon l'urgence (recalculee chaque heure), sauf
+    #    pour les signaux nommes dans NO_CARD_DELAY.
     level = around.urgency.level
+    chosen_time = signal.name in NO_CARD_DELAY
     deadline = signal.level1_at + LEVEL1_IGNORED_AFTER[level]
-    if now < deadline:
+    if not chosen_time and now < deadline:
         reason = "level1_pending_high" if level == "high" else "level1_pending"
         return _wait(reason, min(deadline, now + PENDING_RECHECK), signal)
     # 8. Rien de sensible hors de l'application, et rien sans appareil abonne.
@@ -120,7 +129,7 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
         return Decision("done", "sensitive")
     if around.devices == 0:
         return Decision("done", "no_device")
-    critical = level == "critical"
+    critical = level == "critical" and not chosen_time
     # 9. Creneau de l'agenda en cours : attendre sa fin, sauf urgence critique.
     if not critical and around.event_until is not None and now < around.event_until:
         return _wait("in_event", around.event_until, signal)
@@ -129,6 +138,8 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
         return _wait("ceiling", around.next_day_start, signal)
     if around.pushes_today >= DAILY_PUSH_BUDGET and not critical:
         return _wait("budget", around.next_day_start, signal)
+    if chosen_time:
+        return Decision("push", "chosen_time")
     if critical:
         return Decision("push", "critical")
     return Decision("push", "ignored_3h" if level == "high" else "ignored_24h")
