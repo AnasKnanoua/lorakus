@@ -46,42 +46,36 @@ SPEECH_ADAPTERS: Final[dict[SpeechEngine, Callable[[str], SpeechToText]]] = {
     "mistral": MistralSpeech,
     "groq": GroqSpeech,
 }
-# Moteur de transcription quand LORAKUS_SPEECH_PROVIDER est vide : le premier dont la cle existe
-# (D-P : Voxtral par defaut, Groq en second). Seul endroit ou ce choix est ecrit : pour changer
-# de moteur par defaut, inverser cette ligne.
-DEFAULT_SPEECH_ORDER: Final[tuple[SpeechEngine, ...]] = ("mistral", "groq")
+# Moteur de transcription quand LORAKUS_SPEECH_PROVIDER est vide. Seul endroit ou ce choix est
+# ecrit (decision du proprietaire, 2026-12-24 : l'API de Mistral est payante, et la retention
+# zero est deja activee chez Groq).
+DEFAULT_SPEECH_ENGINE: Final[SpeechEngine] = "groq"
 
 
 def build_speech(settings: Settings) -> SpeechToText | None:
     """Fournisseur de transcription, choisi une fois au demarrage (PR 63 et 63b, ADR 0045).
 
-    - Moteur nomme (LORAKUS_SPEECH_PROVIDER) : celui-la et aucun autre. Sans sa cle : erreur au
-      journal et pas de transcription. L'application demarre quand meme : une cle de voix
-      manquante ne doit pas arreter le chat ni les rappels.
-    - Aucun moteur nomme : le premier de DEFAULT_SPEECH_ORDER dont la cle existe.
-    - Aucune cle : transcription simulee en developpement et en test, aucune en staging et en
-      production (pas de bouton micro ; un message vocal Telegram recoit une explication).
+    Le moteur est celui de LORAKUS_SPEECH_PROVIDER, sinon DEFAULT_SPEECH_ENGINE. Jamais un
+    autre : ni au demarrage si sa cle manque, ni pendant une panne.
 
-    Un seul fournisseur est rendu : aucune bascule vers l'autre pendant une panne.
+    Sans sa cle : erreur au journal et pas de transcription (pas de bouton micro ; un message
+    vocal Telegram recoit une explication). L'application demarre quand meme : une cle de voix
+    manquante ne doit pas arreter le chat ni les rappels. En developpement et en test, sans
+    moteur nomme ni cle, la transcription est simulee.
     """
     keys: dict[SpeechEngine, str] = {
         "mistral": settings.mistral_api_key.get_secret_value(),
         "groq": settings.groq_api_key.get_secret_value(),
     }
     named = settings.speech_provider
-    if named:
-        if not keys[named]:
-            log.error("speech_provider_key_missing", provider=named)
-            return None
-        log.info("speech_provider_selected", provider=named, choice="explicit")
-        return SPEECH_ADAPTERS[named](keys[named])
-    for engine in DEFAULT_SPEECH_ORDER:
-        if keys[engine]:
-            choice = "default" if engine == DEFAULT_SPEECH_ORDER[0] else "fallback"
-            log.info("speech_provider_selected", provider=engine, choice=choice)
-            return SPEECH_ADAPTERS[engine](keys[engine])
-    if settings.environment in FAKE_ALLOWED:
+    engine: SpeechEngine = named if named else DEFAULT_SPEECH_ENGINE
+    choice = "explicit" if named else "default"
+    if keys[engine]:
+        log.info("speech_provider_selected", provider=engine, choice=choice)
+        return SPEECH_ADAPTERS[engine](keys[engine])
+    if not named and settings.environment in FAKE_ALLOWED:
         return FakeSpeech()
+    log.error("speech_provider_key_missing", provider=engine, choice=choice)
     return None
 
 

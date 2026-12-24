@@ -17,7 +17,7 @@ from pydantic import SecretStr, ValidationError
 from structlog.testing import capture_logs
 
 from lorakus.ai.providers import (
-    DEFAULT_SPEECH_ORDER,
+    DEFAULT_SPEECH_ENGINE,
     build_speech,
     groq_speech,
     mistral_speech,
@@ -223,19 +223,20 @@ ONLY_MISTRAL: dict[str, Any] = {"mistral_api_key": SecretStr(MISTRAL_KEY)}
 ONLY_GROQ: dict[str, Any] = {"groq_api_key": SecretStr(GROQ_KEY)}
 
 
-def test_the_default_engine_is_voxtral_then_groq() -> None:
-    """D-P. Un changement de moteur par defaut est une decision : il passe par ce test."""
-    assert DEFAULT_SPEECH_ORDER == ("mistral", "groq")
+def test_the_default_engine_is_groq() -> None:
+    """Decision du proprietaire (2026-12-24). En changer est une decision : ce test la garde."""
+    assert DEFAULT_SPEECH_ENGINE == "groq"
+    assert Settings(environment="test").speech_provider == ""
 
 
 @pytest.mark.parametrize(
     ("named", "keys", "engine", "choice"),
     [
-        ("", BOTH, "mistral", "default"),
-        ("", ONLY_MISTRAL, "mistral", "default"),
-        ("", ONLY_GROQ, "groq", "fallback"),
-        ("mistral", BOTH, "mistral", "explicit"),
+        ("", BOTH, "groq", "default"),
+        ("", ONLY_GROQ, "groq", "default"),
         ("groq", BOTH, "groq", "explicit"),
+        ("mistral", BOTH, "mistral", "explicit"),
+        ("mistral", ONLY_MISTRAL, "mistral", "explicit"),
     ],
 )
 def test_the_engine_is_chosen_at_start_and_logged(
@@ -259,6 +260,14 @@ def test_a_named_engine_without_its_key_is_never_replaced(
     [entry] = logs
     assert entry["event"] == "speech_provider_key_missing"
     assert (entry["provider"], entry["log_level"]) == (named, "error")
+
+
+def test_a_mistral_key_alone_does_not_send_the_voice_to_mistral() -> None:
+    """Mistral ne recoit la voix que si le reglage le nomme : avoir sa cle ne suffit pas."""
+    with capture_logs() as logs:
+        assert build_speech(configured(**ONLY_MISTRAL)) is None
+    [entry] = logs
+    assert (entry["event"], entry["provider"]) == ("speech_provider_key_missing", "groq")
 
 
 def test_an_unknown_engine_is_refused_at_start() -> None:
@@ -304,7 +313,7 @@ async def test_a_failing_engine_never_hands_the_voice_to_the_other(
 
     expected = "exhausted" if failure == 402 else "unavailable"
     assert await refused(transcriber) == expected
-    assert hosts == ["api.groq.com" if named == "groq" else "api.mistral.ai"]
+    assert hosts == ["api.mistral.ai" if named == "mistral" else "api.groq.com"]
 
 
 # ------------------------------------------------------------------ formats de chaque moteur

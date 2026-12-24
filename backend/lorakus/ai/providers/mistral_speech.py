@@ -1,6 +1,7 @@
 """Adaptateur Mistral (Voxtral Mini Transcribe) derriere le port SpeechToText (PR 63b, ADR 0045).
 
-Une seule requete HTTPS vers une adresse fixe (api.mistral.ai), sans SDK, comme pour Groq.
+Une seule requete HTTPS vers une adresse fixe (api.mistral.ai), sans SDK, comme pour Groq. Sert
+seulement si LORAKUS_SPEECH_PROVIDER=mistral : l'API est payante (402 sans credits).
 
 - Modele nomme par sa version exacte, jamais par un alias (`-3`, `-latest`) : il ne change que
   par une PR, apres un passage du banc.

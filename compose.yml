@@ -85,8 +85,8 @@ services:
       LORAKUS_ANTHROPIC_API_KEY: ${LORAKUS_ANTHROPIC_API_KEY:-}
       LORAKUS_AI_KILL_SWITCH: ${LORAKUS_AI_KILL_SWITCH:-false}
       LORAKUS_AI_MONTHLY_BUDGET_USD: ${LORAKUS_AI_MONTHLY_BUDGET_USD:-3.00}
-      # Dictee (PR 63 et 63b, ADR 0045) : transcription du bouton micro. Moteur vide = Mistral si
-      # sa cle existe, sinon Groq ; aucune cle = pas de micro.
+      # Dictee (PR 63 et 63b, ADR 0045) : transcription du bouton micro. Moteur vide = Groq ;
+      # « mistral » = Voxtral (payant). Sans la cle du moteur : pas de micro.
       LORAKUS_SPEECH_PROVIDER: ${LORAKUS_SPEECH_PROVIDER:-}
       LORAKUS_MISTRAL_API_KEY: ${LORAKUS_MISTRAL_API_KEY:-}
       LORAKUS_GROQ_API_KEY: ${LORAKUS_GROQ_API_KEY:-}

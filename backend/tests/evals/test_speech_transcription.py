@@ -1,7 +1,8 @@
 """Banc : transcrire la voix (PR 63 et 63b, ADR 0045), avec les vrais moteurs a la demande.
 
-Un passage et un rapport par moteur dont la cle d'evaluation existe ; un moteur sans cle est
-saute, et le resume du job le dit « non mesure ».
+Un passage et un rapport par moteur dont la cle d'evaluation existe. Un moteur sans cle ou sans
+credit (402) est « non mesure » : saute, et le resume du job le dit. Sauf le moteur par defaut :
+sans mesure de lui, le job echoue.
 
 Clips en voix synthetique (espeak-ng, fr), generes pour ce banc : aucune voix reelle dans le
 depot. Ils sont plus difficiles qu'une vraie voix (prononciation robotique) ; la recette avec
@@ -30,10 +31,16 @@ from typing import Any
 
 import pytest
 
-from lorakus.ai.providers import groq_speech, mistral_speech
+from lorakus.ai.providers import DEFAULT_SPEECH_ENGINE, groq_speech, mistral_speech
 from lorakus.ai.providers.groq_speech import GroqSpeech
 from lorakus.ai.providers.mistral_speech import MistralSpeech
-from lorakus.ai.speech import FakeSpeech, SpeechRefusedError, SpeechToText, Transcriber
+from lorakus.ai.speech import (
+    FakeSpeech,
+    SpeechError,
+    SpeechRefusedError,
+    SpeechToText,
+    Transcriber,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -82,6 +89,10 @@ def test_word_error_rate_counts_words_not_accents() -> None:
     assert wer("un deux", "un deux trois quatre") == 1.0
 
 
+class NoCreditError(Exception):
+    """Le fournisseur refuse faute de credit : le moteur n'est pas mesure."""
+
+
 async def evaluate(name: str, speech: SpeechToText) -> dict[str, Any]:
     """Passage complet du banc pour un moteur : WER moyen, silence, detail de chaque clip."""
     transcriber = Transcriber(speech, Unlimited())
@@ -95,6 +106,8 @@ async def evaluate(name: str, speech: SpeechToText) -> dict[str, Any]:
             )
             refusal = None
         except SpeechRefusedError as refused:
+            if refused.reason == "exhausted":
+                raise NoCreditError from None
             heard, refusal = None, refused.reason
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         expected = case["expected"]
@@ -148,14 +161,41 @@ async def test_the_bench_itself_with_a_fake_engine() -> None:
     assert not (await evaluate("fake", FakeSpeech(talkative)))["passed"]
 
 
+async def measure(engine: str, model: str, speech: SpeechToText, folder: Path | None) -> None:
+    """Mesure un moteur, ecrit son rapport et verifie les objectifs."""
+
+    def write(report: dict[str, Any]) -> None:
+        if folder is not None:
+            text = json.dumps(report, ensure_ascii=False, indent=2)
+            (folder / f"{engine}.json").write_text(text, "utf-8")
+
+    try:
+        report = await evaluate(f"{engine}:{model}", speech)
+    except NoCreditError:
+        write({"model": f"{engine}:{model}", "unmeasured": "pas de credits (402)"})
+        if engine == DEFAULT_SPEECH_ENGINE:
+            pytest.fail(f"{engine} non mesure : pas de credits, et c'est le moteur par defaut")
+        pytest.skip(f"{engine} non mesure : pas de credits (402)")
+    write(report)
+    assert report["passed"], failures(report)
+
+
+async def test_an_engine_without_credit_is_not_measured(tmp_path: Path) -> None:
+    broke = SpeechError("exhausted", "402")
+    with pytest.raises(pytest.skip.Exception):
+        await measure("mistral", "m", FakeSpeech(fail=broke), tmp_path)
+    report = json.loads((tmp_path / "mistral.json").read_text("utf-8"))
+    assert report == {"model": "mistral:m", "unmeasured": "pas de credits (402)"}
+    with pytest.raises(pytest.fail.Exception):  # le moteur par defaut, lui, doit etre mesure
+        await measure(DEFAULT_SPEECH_ENGINE, "m", FakeSpeech(fail=broke), tmp_path)
+    # Une autre panne n'est pas « non mesure » : c'est un echec du banc.
+    with pytest.raises(AssertionError):
+        await measure("mistral", "m", FakeSpeech(fail=SpeechError("unavailable", "x")), tmp_path)
+
+
 @pytest.mark.parametrize("engine", sorted(ENGINES))
 async def test_a_real_engine_meets_the_objectives(engine: str) -> None:
     key, model, adapter = ENGINES[engine]
     if not key:
         pytest.skip(f"{engine} non mesure : cle d'evaluation absente (model-eval.yml)")
-    report = await evaluate(f"{engine}:{model}", adapter(key))
-    if REPORTS:
-        (Path(REPORTS) / f"{engine}.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2), "utf-8"
-        )
-    assert report["passed"], failures(report)
+    await measure(engine, model, adapter(key), Path(REPORTS) if REPORTS else None)
