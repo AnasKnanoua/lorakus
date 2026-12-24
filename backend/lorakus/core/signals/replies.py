@@ -6,7 +6,7 @@ recalculee comme pour la decision de prevenir (meme fonction), le verdict est re
 verdict.judge, et son effet se limite a l'etat du rappel, comme les boutons de sa carte :
 
 - toujours « vu » : aucune notification ne suivra (une reaction suffit, ADR 0042) ;
-- « c'est fait » a un rappel sans tache (revision du jour, briefing) ferme sa carte, comme « OK » ;
+- « c'est fait » a un rappel sans tache (revision du jour) ferme sa carte, comme « OK » ;
 - un report accepte repousse la carte jusqu'a l'heure dite (elle revient dans Ma journee) ;
 - jamais rien sur la tache elle-meme.
 

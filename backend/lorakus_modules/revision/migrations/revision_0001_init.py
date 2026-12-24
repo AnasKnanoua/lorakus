@@ -10,7 +10,7 @@ Contraintes nommees court (la convention de nommage ajoute deja le prefixe ck_<t
 ecrites pour ne jamais valoir NULL.
 
 - rev_settings : une ligne par utilisateur (sa cle). Un rappel active a toujours un lien, et
-  un lien est toujours en https : la base le garantit meme si le code se trompe.
+  un lien est toujours chiffre : la base le garantit meme si le code se trompe.
 """
 
 from collections.abc import Sequence
@@ -32,7 +32,7 @@ def upgrade() -> None:
         sa.Column("enabled", sa.Boolean(), nullable=False),
         sa.Column("remind_at", sa.Time(), nullable=False),
         sa.Column("days", sa.ARRAY(sa.SmallInteger()), nullable=False),
-        sa.Column("url", sa.Text(), nullable=True),
+        sa.Column("url_ciphertext", sa.Text(), nullable=True),
         sa.Column("scheduled_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("last_done_on", sa.Date(), nullable=True),
         sa.ForeignKeyConstraint(
@@ -49,9 +49,9 @@ def upgrade() -> None:
             name="days",
         ),
         sa.CheckConstraint(
-            "url IS NULL OR (url LIKE 'https://%' AND char_length(url) <= 2048)", name="url"
+            "url_ciphertext IS NULL OR url_ciphertext LIKE 'v1:%'", name="url_encrypted"
         ),
-        sa.CheckConstraint("NOT enabled OR url IS NOT NULL", name="enabled"),
+        sa.CheckConstraint("NOT enabled OR url_ciphertext IS NOT NULL", name="enabled"),
         schema="lorakus",
     )
     op.execute("ALTER TABLE lorakus.rev_settings ENABLE ROW LEVEL SECURITY")

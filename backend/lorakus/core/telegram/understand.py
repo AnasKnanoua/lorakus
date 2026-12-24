@@ -83,7 +83,8 @@ MEANING: Final[dict[str, str]] = {
     "after_deadline": "refusé : ce serait après l'échéance ; donne l'heure limite pour commencer.",
     "done_unverified": "bravo ; mais la tâche n'est pas cochée : il doit la cocher dans Ma "
     "journée pour que le rappel s'arrête.",
-    "done_closed": "bravo : c'est noté, ce rappel est terminé, il n'a rien à cocher.",
+    "done_closed": "bravo : le dernier rappel est terminé ; s'il parlait d'une tâche, elle "
+    "n'est pas cochée : c'est à lui de le faire dans Ma journée.",
     "started": "bien : plus de relance pour ce rappel.",
 }
 
@@ -119,7 +120,7 @@ def fixed_reply(verdict: Verdict, now: datetime, tz: ZoneInfo, app_url: str) -> 
             f"Bravo. Coche-la dans Ma journée pour que je ne te la rappelle plus : {app_url}/today"
         )
     if reason == "done_closed":
-        return "Bravo ! Ce rappel est terminé."
+        return "Bravo ! Le dernier rappel est terminé. Une tâche à cocher ? C'est dans Ma journée."
     return "Noté : je ne te relance plus pour ce rappel."
 
 

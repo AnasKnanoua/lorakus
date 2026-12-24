@@ -1,4 +1,8 @@
-"""Export des donnees du module Révisions (« Mes donnees ») : les réglages, lien compris."""
+"""Export des donnees du module Révisions (« Mes donnees ») : les réglages, SANS le lien.
+
+Le lien peut suffire a ouvrir une page privee : « jamais de secret » dans un export
+(MODULE_SYSTEM.md §6.1), comme l'adresse d'un calendrier. L'export dit seulement s'il existe.
+"""
 
 from typing import Any
 
@@ -18,7 +22,7 @@ async def export_revision(context: DataExportContext) -> dict[str, Any]:
             "enabled": row.enabled,
             "remind_at": f"{row.remind_at:%H:%M}",
             "days": sorted(row.days),
-            "url": row.url,
+            "link_saved": row.url_ciphertext is not None,
             "scheduled_at": row.scheduled_at,
             "last_done_on": row.last_done_on,
         }

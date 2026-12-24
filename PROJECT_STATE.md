@@ -119,10 +119,10 @@
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
 - Rappel quotidien de révision (`feat`, **déploiement**, migration `revision_0001`, aucune clé), faite le 2026-12-24, D-U, amendement de l'ADR 0044, `docs/modules/revision.md` :
-  - **Module `revision`** (table `rev_settings`, RLS forcée, export) : heure, jours et lien `https` réglés dans la page « Révisions » (`/revisions`, icône du pied de la barre latérale). Lorakus ouvre la page extérieure, il ne contient pas les révisions.
+  - **Module `revision`** (table `rev_settings`, RLS forcée, lien chiffré avec la clé des connecteurs déjà en place, exporté sans le lien) : heure, jours et lien `https` réglés dans la page « Révisions » (`/revisions`, icône du pied de la barre latérale). Lorakus ouvre la page extérieure, il ne contient pas les révisions.
   - **Job `revision.remind`** (chaque minute) : un signal par jour local, à l'heure due ; « Session faite » l'empêche, même avant l'heure.
   - **Exception nommée `NO_CARD_DELAY`** : carte et notification dans le même passage pour ce seul signal ; agenda, 3 par jour et plafond inchangés.
-  - **« C'est fait »** à un rappel sans tâche (révision, briefing) ferme la carte au lieu de demander de cocher une tâche. Limite : la page Révisions n'affiche pas « Session faite » dans ce cas.
+  - **« C'est fait »** à un rappel sans tâche (la révision) ferme la carte au lieu de demander de cocher une tâche. Limite : la page Révisions n'affiche pas « Session faite » dans ce cas.
   - **Cartes de Ma journée** : bouton « Ouvrir » quand le rappel vise une autre page.
   - **À faire par le propriétaire après le déploiement** : ouvrir Révisions, « Activer », saisir le lien, l'heure et les jours, cocher « Me rappeler ma session », « Enregistrer ».
   - **Non mesuré** : la formulation par le vrai modèle du nouveau verdict `done_closed` (aucun cas de banc ajouté ; sur Telegram, une réponse invalide est remplacée par un texte fixe).

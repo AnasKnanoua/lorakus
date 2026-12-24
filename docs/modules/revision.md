@@ -18,16 +18,18 @@ Un rappel par jour, à l'heure choisie, vers une page de révision **extérieure
 | Heure déjà passée au moment du réglage | Rien ce jour-là : le prochain rappel est au prochain jour choisi (affiché sur la page) |
 | Worker arrêté à l'heure due | Le rappel part à la reprise, le même jour seulement |
 | Rappel arrêté, ou jour retiré | La carte du jour disparaît |
-| Minuit | La carte et la notification en attente expirent : un rappel retenu jusqu'à minuit par l'agenda ou le budget est perdu, sa carte est restée visible |
+| Heure changée pendant qu'une notification attend la fin d'un cours | Elle part à la fin du cours : la cause du jour existe déjà, l'heure nouvelle vaut le lendemain |
+| Module réactivé, ou fuseau changé, après l'heure du jour | Le rappel du jour part aussitôt, une seule fois : il est dû et pas fait |
+| Minuit | La carte et la notification en attente expirent (dix minutes de vie au moins pour un rappel réglé à 23 h 59) : un rappel retenu jusqu'à minuit par l'agenda ou le budget est perdu, sa carte est restée visible |
 | « Plus tard » | La carte revient trois heures après, sans notification ; pas au-delà de minuit |
 
 ## Données
 
-`rev_settings` (classe `personal`, RLS forcée) : une ligne par utilisateur (activation, heure, jours, lien, instant du dernier changement de planning, dernier jour « fait »). Contraintes : lien en `https://`, lien obligatoire si le rappel est activé, 1 à 7 jours valides. Exportée par « Mes données », lien compris.
+`rev_settings` (classe `personal`, RLS forcée) : une ligne par utilisateur (activation, heure, jours, lien chiffré, instant du dernier changement de planning, dernier jour « fait »). Contraintes : lien chiffré, lien obligatoire si le rappel est activé, 1 à 7 jours valides. Exportée par « Mes données », sans le lien (« jamais de secret dans un export ») : l'export dit seulement s'il est enregistré.
 
 ## Sécurité
 
-- **Lien** : vérifié par `parse_public_url` du Core (https, domaine public, ni identifiant ni caractère interdit). Lorakus ne le visite jamais. Il n'est lu que par la page Révisions et l'export : jamais dans un signal, « Pourquoi ? », une notification, Telegram, le journal d'audit ou un appel à un modèle (testé). L'interface revérifie `https://` avant d'en faire un lien.
+- **Lien** : vérifié par `parse_public_url` du Core (https, domaine public, ni identifiant ni caractère interdit). Lorakus ne le visite jamais. La page peut être privée et s'ouvrir avec son seul lien : il est donc chiffré en base comme l'adresse d'un calendrier (AES-256-GCM, clé des connecteurs, lié à l'utilisateur ; ADR 0041). Il n'est déchiffré que pour la page Révisions : jamais dans un signal, « Pourquoi ? », une notification, Telegram, les journaux, l'export ou un appel à un modèle (testé) ; le job du rappel ne le déchiffre pas. L'interface revérifie `https://` avant d'en faire un lien.
 - **Aucun modèle de langage** : contrat import-linter sur `reminder.py` et `service.py`.
 - « Session faite » et le job verrouillent la même ligne : ils ne se croisent jamais.
 

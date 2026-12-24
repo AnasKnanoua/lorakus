@@ -43,8 +43,10 @@ from test_signals import (
 from test_task_tools import set_timezone
 from test_telegram import CHAT, FakeBot, PollState, available, channel, link
 
+from lorakus.core.identity.crypto import FieldCipher
 from lorakus.core.signals.dispatch import dispatch_due
 from lorakus.core.signals.webpush import VapidKeys
+from lorakus.settings import get_settings
 from lorakus_modules.revision import router as revision_router
 from lorakus_modules.revision.reminder import remind, remind_all
 from lorakus_modules.revision.service import mark_done
@@ -187,7 +189,9 @@ def test_one_a_day_even_if_the_time_changes(owner: TestClient, vapid: VapidKeys)
     pusher = FakePusher()
     configure(owner, at(9), remind_at="10:00")
     assert tick(at(10), pusher) == 1
-    configure(owner, at(11), remind_at="18:00")
+    # La page n'annonce pas un second rappel qui ne viendra pas.
+    saved = configure(owner, at(11), remind_at="18:00")
+    assert saved["next_at"] == "2026-11-24T15:00:00Z"
     assert tick(at(18), pusher) == 0
     # Arrete puis reactive le meme jour : toujours un seul.
     configure(owner, at(18, 5), enabled=False)
@@ -302,7 +306,7 @@ def test_it_rings_while_the_owner_sleeps_or_is_away(owner: TestClient, vapid: Va
 
 # ------------------------------------------------------------- le lien reste ici
 def test_the_link_never_leaves_the_module(
-    owner: TestClient, vapid: VapidKeys, available: None
+    owner: TestClient, vapid: VapidKeys, available: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     add_device(owner)
     bot, pusher = FakeBot(), FakePusher()
@@ -325,7 +329,8 @@ def test_the_link_never_leaves_the_module(
         )
     )
     everything = json.dumps([pusher.sent, bot.sent, card, why], default=str, ensure_ascii=False)
-    everything += str(stored)
+    everything += str(stored) + caplog.text  # et les journaux
+    assert "/api/v1/revision/settings" in everything
     assert TITLE in everything
     assert "revisions.example" not in everything and "lien-prive" not in everything
 
@@ -405,8 +410,8 @@ def test_bad_settings_are_refused_and_change_nothing(
 @pytest.mark.parametrize(
     ("sql", "constraint"),
     [
-        ("SET url = 'http://a.example'", "ck_rev_settings_url"),
-        ("SET url = NULL", "ck_rev_settings_enabled"),
+        ("SET url_ciphertext = 'https://a.example'", "ck_rev_settings_url_encrypted"),
+        ("SET url_ciphertext = NULL", "ck_rev_settings_enabled"),
         ("SET days = '{}'", "ck_rev_settings_days"),
         ("SET days = '{1,8}'", "ck_rev_settings_days"),
         ("SET days = '{1,NULL}'", "ck_rev_settings_days"),
@@ -437,13 +442,57 @@ def test_another_account_sees_and_receives_nothing(owner: TestClient) -> None:
     assert len(cards(owner, at(18))) == 1
 
 
+def test_the_link_is_encrypted_and_bound_to_its_owner(owner: TestClient) -> None:
+    configure(owner, at(9))
+    [(stored,)] = asyncio.run(migrator_sql("SELECT url_ciphertext FROM lorakus.rev_settings"))
+    assert str(stored).startswith("v1:") and "revisions" not in str(stored)
+    assert settings(owner, at(9))["url"] == LINK
+    # Recopie sur un autre compte (ou cle changee) : illisible, et la page repond quand meme.
+    asyncio.run(create_user(OTHER_EMAIL, OTHER_PASSWORD))
+    asyncio.run(
+        migrator_sql(
+            "INSERT INTO lorakus.rev_settings (user_id, enabled, remind_at, days, "
+            "url_ciphertext, scheduled_at) SELECT u.id, s.enabled, s.remind_at, s.days, "
+            "s.url_ciphertext, s.scheduled_at FROM lorakus.rev_settings s, lorakus.core_users u "
+            "WHERE u.role <> 'owner'"
+        )
+    )
+    other = TestClient(cast(FastAPI, owner.app), base_url=BASE_URL)
+    login = {"email": OTHER_EMAIL, "password": OTHER_PASSWORD}
+    assert other.post("/api/v1/auth/login", json=login).status_code == 204
+    assert other.put("/api/v1/modules/revision", json={"enabled": True}).status_code == 200
+    assert settings(other, at(9))["url"] is None
+
+
+def test_a_reminder_at_the_last_minute_still_rings(owner: TestClient, vapid: VapidKeys) -> None:
+    add_device(owner)
+    pusher = FakePusher()
+    configure(owner, at(9), remind_at="23:59")
+    dispatch(at(23, 59), pusher)  # le dispatch passe avant le job, dans la meme minute
+    run(lambda db: remind_all(db, at(23, 59)))
+    dispatch(at(0, 0, TUESDAY), pusher)
+    assert len(pusher.sent) == 1
+    assert cards(owner, at(0, 9, TUESDAY)) == []
+
+
+def test_done_after_a_timezone_change_removes_the_card_left(owner: TestClient) -> None:
+    set_timezone(owner, "America/New_York")
+    due = datetime(2026, 11, 23, 23, tzinfo=UTC)  # 18 h a New York, lundi
+    configure(owner, due - timedelta(hours=5))
+    assert tick(due) == 1
+    set_timezone(owner, "Asia/Tokyo")  # deja mardi
+    done(owner, due + timedelta(minutes=5))
+    assert cards(owner, due + timedelta(minutes=6)) == []
+
+
 def test_my_data_contains_the_settings(owner: TestClient) -> None:
     configure(owner, at(9), days=(1,))
     done(owner, at(10))
     proof = {"password": OWNER_PASSWORD}
     assert owner.post("/api/v1/auth/reauth", json=proof).status_code in (200, 204)
     exported = owner.get("/api/v1/data/export").json()["modules_data"]["revision"]["settings"]
-    assert exported["url"] == LINK and exported["last_done_on"] == date(2026, 11, 23).isoformat()
+    assert exported["link_saved"] is True and "revisions.example" not in json.dumps(exported)
+    assert exported["last_done_on"] == date(2026, 11, 23).isoformat()
     assert (exported["enabled"], exported["remind_at"], exported["days"]) == (True, "18:00", [1])
 
 
@@ -453,10 +502,15 @@ def test_the_job_and_done_never_cross(owner: TestClient) -> None:
     [(found,)] = asyncio.run(migrator_sql("SELECT id FROM lorakus.core_users WHERE role = 'owner'"))
     user = cast(uuid.UUID, found)
 
+    def vault() -> FieldCipher:
+        cipher = FieldCipher.for_connectors(get_settings())
+        assert cipher is not None
+        return cipher
+
     async def race(db: Any) -> None:
         async def finish() -> None:
             async with db.transaction(user) as session:
-                await mark_done(session, user, at(18))
+                await mark_done(session, user, vault, at(18))
 
         async with db.transaction(user) as session:
             assert await remind(session, user, at(18)) is True

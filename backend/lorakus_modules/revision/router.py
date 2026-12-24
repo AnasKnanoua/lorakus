@@ -4,6 +4,7 @@ Le Core ajoute la verification de session et d'activation du module. Le jour et 
 lus dans le fuseau du compte, avec l'horloge `get_now` (remplacable en test).
 """
 
+from collections.abc import Callable
 from datetime import UTC, datetime, time
 from typing import Annotated, cast
 
@@ -11,6 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from lorakus.api.auth import current_user
+from lorakus.api.connectors import get_connector_cipher
+from lorakus.core.identity.crypto import FieldCipher
 from lorakus.core.identity.service import CurrentUser
 from lorakus.core.outbound.policy import MAX_URL_CHARS
 from lorakus.db.database import Database
@@ -36,6 +39,10 @@ Now = Annotated[datetime, Depends(get_now)]
 
 def _database(request: Request) -> Database:
     return cast(Database, request.app.state.database)
+
+
+def _vault(request: Request) -> Callable[[], FieldCipher]:
+    return lambda: get_connector_cipher(request)
 
 
 class RevisionSettingsIn(BaseModel):
@@ -71,7 +78,7 @@ def _out(view: SettingsView) -> RevisionSettingsOut:
 @router.get("/settings")
 async def get_settings(request: Request, user: User, now: Now) -> RevisionSettingsOut:
     async with _database(request).transaction(user.id) as session:
-        return _out(await read_settings(session, now))
+        return _out(await read_settings(session, _vault(request), now))
 
 
 @router.put("/settings")
@@ -87,6 +94,7 @@ async def put_settings(
                 time.fromisoformat(body.remind_at),
                 body.days,
                 body.url,
+                _vault(request),
                 now,
             )
     except RevisionError as error:
@@ -98,4 +106,4 @@ async def put_settings(
 async def session_done(request: Request, user: User, now: Now) -> RevisionSettingsOut:
     """« Session faite » : plus de rappel ni de notification aujourd'hui."""
     async with _database(request).transaction(user.id) as session:
-        return _out(await mark_done(session, user.id, now))
+        return _out(await mark_done(session, user.id, _vault(request), now))

@@ -58,11 +58,13 @@ def verdict(
 
 
 def test_done_without_a_task_has_nothing_to_tick() -> None:
-    """Revision du jour, briefing : « c'est fait » termine le rappel, sans tache a cocher."""
+    """Revision du jour : « c'est fait » termine le rappel, sans tache a cocher."""
     found = judge("done", at(20), NORMAL, None, None, (), EXPIRES, has_task=False)
     assert found == Verdict("noted", "done_closed")
     said = fixed_reply(found, at(20), ANKARA, "https://app.lorakus.app")
-    assert said == "Bravo ! Ce rappel est terminé."
+    assert (
+        said == "Bravo ! Le dernier rappel est terminé. Une tâche à cocher ? C'est dans Ma journée."
+    )
 
 
 def test_every_verdict_has_its_words() -> None:

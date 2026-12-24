@@ -16,7 +16,7 @@ regle que urgency.assess). Sinon Lorakus insiste, et donne l'heure limite pour c
 | intention    | verdict                                                                   |
 |--------------|---------------------------------------------------------------------------|
 | done         | « confirm » : la tache n'est cochee que par l'utilisateur (carte, page) ; |
-|              | rappel sans tache (briefing, revision) : « noted », la carte est fermee   |
+|              | rappel sans tache (revision du jour) : « noted », sa carte est fermee     |
 | started      | « noted » : plus de relance pour ce rappel                                |
 | postpone     | « accept » jusqu'a T (defaut : dans 3 h), ou « insist »                   |
 | cannot       | comme postpone sans heure ; l'echeance ne change pas                      |

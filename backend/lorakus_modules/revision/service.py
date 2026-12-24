@@ -6,7 +6,7 @@ faite » et l'emission du rappel ne se croisent jamais.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Final
@@ -18,14 +18,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.account.clock import local_today
 from lorakus.core.account.service import user_timezone
+from lorakus.core.identity.crypto import FieldCipher
 from lorakus.core.outbound.policy import InvalidUrlError, parse_public_url
-from lorakus.core.signals.service import withdraw
+from lorakus.core.signals.service import emitted, live_keys, withdraw
 from lorakus_modules.revision.models import RevisionSettings
 
 MODULE: Final = "revision"
 SIGNAL: Final = "revision.daily_session"
 DEFAULT_TIME: Final = time(18, 0)
 EVERY_DAY: Final = (1, 2, 3, 4, 5, 6, 7)
+
+
+# La cle n'est demandee que s'il y a un lien a chiffrer ou a dechiffrer.
+Vault = Callable[[], FieldCipher]
 
 
 class RevisionError(ValueError):
@@ -57,6 +62,20 @@ def check_url(raw: str) -> str:
     except InvalidUrlError as error:
         raise RevisionError(f"Lien refusé : {error}.") from None
     return "https://" + url[len("https://") :]
+
+
+def _context(user_id: uuid.UUID) -> bytes:
+    """Le chiffre ne vaut que pour CET utilisateur (copie inutilisable)."""
+    return f"revision:{user_id}".encode()
+
+
+def _open_url(row: RevisionSettings, vault: Vault) -> str | None:
+    if row.url_ciphertext is None:
+        return None
+    try:
+        return vault().decrypt(row.url_ciphertext, _context(row.user_id)).decode()
+    except ValueError:  # cle changee : le lien est a saisir de nouveau, la page reste lisible
+        return None
 
 
 def due_at(row: RevisionSettings, day: date, tz: ZoneInfo) -> datetime | None:
@@ -94,25 +113,30 @@ async def locked_settings(session: AsyncSession) -> RevisionSettings | None:
     return await session.scalar(select(RevisionSettings).with_for_update())
 
 
-def _view(row: RevisionSettings, now: datetime, tz: ZoneInfo) -> SettingsView:
+async def _view(
+    session: AsyncSession, row: RevisionSettings, vault: Vault, now: datetime
+) -> SettingsView:
+    tz = await user_timezone(session)
     today = local_today(now, tz)
-    # 8 jours : le meme jour de la semaine suivante, si celui d'aujourd'hui est passe.
-    upcoming = (due_at(row, today + timedelta(days=n), tz) for n in range(8))
+    # Un rappel deja emis aujourd'hui (meme retire) n'aura pas de second. 8 jours : le meme
+    # jour de la semaine suivante, si celui d'aujourd'hui est passe.
+    first = 1 if await emitted(session, MODULE, dedup_key(today)) else 0
+    upcoming = [due_at(row, today + timedelta(days=n), tz) for n in range(first, 8)]
     return SettingsView(
         enabled=row.enabled,
         remind_at=row.remind_at,
         days=sorted(row.days),
-        url=row.url,
+        url=_open_url(row, vault),
         done_today=row.last_done_on == today,
         next_at=next((due for due in upcoming if due is not None and due > now), None),
     )
 
 
-async def read_settings(session: AsyncSession, now: datetime) -> SettingsView:
+async def read_settings(session: AsyncSession, vault: Vault, now: datetime) -> SettingsView:
     row = await session.scalar(select(RevisionSettings))
     if row is None:
         return SettingsView(False, DEFAULT_TIME, EVERY_DAY, None, False, None)
-    return _view(row, now, await user_timezone(session))
+    return await _view(session, row, vault, now)
 
 
 async def save_settings(
@@ -122,6 +146,7 @@ async def save_settings(
     remind_at: time,
     days: Sequence[int],
     url: str | None,
+    vault: Vault,
     now: datetime,
 ) -> SettingsView:
     """Enregistre les réglages. Rappel arrete, ou jour retire : celui du jour disparait."""
@@ -134,21 +159,28 @@ async def save_settings(
     row = await _locked(session, user_id, now)
     if (row.enabled, row.remind_at, sorted(row.days)) != (enabled, remind_at, chosen):
         row.scheduled_at = now
-    row.enabled, row.remind_at, row.days, row.url = enabled, remind_at, chosen, link
+    row.enabled, row.remind_at, row.days = enabled, remind_at, chosen
+    row.url_ciphertext = vault().encrypt(link.encode(), _context(user_id)) if link else None
     await session.flush()
-    tz = await user_timezone(session)
-    today = local_today(now, tz)
+    today = local_today(now, await user_timezone(session))
     if not enabled or today.isoweekday() not in chosen:
-        await withdraw(session, MODULE, dedup_key(today), "reminder_off")
-    return _view(row, now, tz)
+        await _withdraw_all(session, "reminder_off")
+    return await _view(session, row, vault, now)
 
 
-async def mark_done(session: AsyncSession, user_id: uuid.UUID, now: datetime) -> SettingsView:
+async def _withdraw_all(session: AsyncSession, reason: str) -> None:
+    """Tout rappel encore vivant, pas seulement celui du jour : apres un changement de fuseau,
+    celui qui reste peut porter la date de la veille ou du lendemain."""
+    for key in await live_keys(session, MODULE, SIGNAL):
+        await withdraw(session, MODULE, key, reason)
+
+
+async def mark_done(
+    session: AsyncSession, user_id: uuid.UUID, vault: Vault, now: datetime
+) -> SettingsView:
     """« Session faite » : retire le rappel du jour, et empeche celui qui n'est pas parti."""
     row = await _locked(session, user_id, now)
-    tz = await user_timezone(session)
-    today = local_today(now, tz)
-    row.last_done_on = today
+    row.last_done_on = local_today(now, await user_timezone(session))
     await session.flush()
-    await withdraw(session, MODULE, dedup_key(today), "session_done")
-    return _view(row, now, tz)
+    await _withdraw_all(session, "session_done")
+    return await _view(session, row, vault, now)

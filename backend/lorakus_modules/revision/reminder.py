@@ -11,7 +11,7 @@ et le plafond s'appliquent comme a tous.
 """
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
 import structlog
@@ -36,6 +36,9 @@ from lorakus_modules.revision.service import (
 log = structlog.get_logger("lorakus.revision")
 
 DAY_NAMES: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+# Duree de vie minimale : regle a 23 h 59, le rappel expirerait a minuit, parfois avant le
+# passage suivant de signals.dispatch (chaque minute lui aussi).
+MIN_LIFETIME: Final = timedelta(minutes=10)
 RULE: Final = (
     "Révisions : un seul rappel par jour choisi, à l'heure choisie, sauf si la session est "
     "déjà faite. La notification suit la carte sans attendre 24 h, mais jamais pendant un "
@@ -62,7 +65,7 @@ def draft(row: RevisionSettings, day: date, due: datetime, end_of_day: datetime)
         rule=RULE,
         url="/revisions",
         not_before=due,
-        expires_at=end_of_day,
+        expires_at=max(end_of_day, due + MIN_LIFETIME),
         facts=(
             Fact("Jour", french_date(day), "Révisions"),
             Fact("Heure choisie", f"{row.remind_at:%H:%M}", "Révisions"),

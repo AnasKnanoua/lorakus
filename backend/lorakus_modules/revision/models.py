@@ -22,9 +22,10 @@ class RevisionSettings(Base):
     enabled: Mapped[bool] = mapped_column(Boolean)
     remind_at: Mapped[time] = mapped_column(Time)
     days: Mapped[list[int]] = mapped_column(ARRAY(SmallInteger))
-    # Page de révision du proprietaire : https seulement. Jamais dans un signal, une
-    # notification, un journal ni un appel a un modele.
-    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Page de révision : une page privee, dont l'adresse peut suffire a l'ouvrir. Comme une
+    # adresse ICS : chiffree (AES-256-GCM, cle des connecteurs, liee a l'utilisateur).
+    # Jamais dans un signal, une notification, un journal, l'export ni un appel a un modele.
+    url_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Dernier changement de l'heure, des jours ou de l'activation : une heure deja passee a ce
     # moment-la ne declenche rien le jour meme.
     scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
