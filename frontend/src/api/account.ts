@@ -32,25 +32,3 @@ export function deviceTimezone(): string | null {
     return null;
   }
 }
-
-/** Éveil estimé (PR 60, ADR 0044) : ce que Lorakus croit, d'après ton activité récente. */
-export type Presence = Schemas["PresenceOut"];
-
-export async function getPresence(): Promise<Presence> {
-  const { data, response, error } = await api.GET("/api/v1/account/presence");
-  if (data === undefined) {
-    throw new ApiError(response.status, error);
-  }
-  return data;
-}
-
-/** « Je vais dormir » ou « je suis debout ». */
-export async function declarePresence(state: "asleep" | "awake"): Promise<Presence> {
-  const { data, response, error } = await api.PUT("/api/v1/account/presence", {
-    body: { state },
-  });
-  if (data === undefined) {
-    throw new ApiError(response.status, error);
-  }
-  return data;
-}

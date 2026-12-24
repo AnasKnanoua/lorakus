@@ -6,18 +6,16 @@ Regles, dans l'ordre :
 - un code de liaison (« /start K7QM-2XPH », ou le code seul) lie la discussion au compte qui
   l'a demande ; 5 codes faux par discussion et par heure, puis plus aucune tentative ;
 - une discussion non liee recoit une seule explication (comment lier), rien d'autre ;
-- une discussion liee : « /aide » explique ; « /dodo » et « /debout » disent « je vais dormir »
-  et « je suis debout » (PR 60, ADR 0044 : l'eveil estime decide quand une notification peut
-  partir) ; tout autre texte devient une idee (capture du module qui la declare, aujourd'hui
-  projects), sous la RLS de l'utilisateur.
+- une discussion liee : « /aide » explique ; tout autre texte devient une idee (capture du
+  module qui la declare, aujourd'hui projects), sous la RLS de l'utilisateur.
 
 Texte libre (PR 61, D-M) : si le worker a le modele (`Understanding`), il comprend d'abord le
-message. « bon je dors » ou « je suis debout » appliquent la meme declaration que /dodo et
-/debout ; une reponse au dernier rappel notifie (12 h au plus) est jugee par les regles du
-Core (signals.replies) puis formulee ; tout le reste reste une idee, rangee telle quelle. Le
-modele ne decide de rien : il choisit une intention dans une liste fermee, et l'effet se
-limite au rappel (vu, repousse) ou a l'eveil. Sans modele (coupe, budget, erreur) : une idee,
-comme avant.
+message. « bon je dors » ou « je suis debout » recoivent une politesse, sans aucun effet (D-T :
+le sommeil ne retient plus rien) et sans finir dans la boite a idees ; une reponse au dernier
+rappel notifie (12 h au plus) est jugee par les regles du Core (signals.replies) puis
+formulee ; tout le reste reste une idee, rangee telle quelle. Le modele ne decide de rien : il
+choisit une intention dans une liste fermee, et l'effet se limite au rappel (vu, repousse).
+Sans modele (coupe, budget, erreur) : une idee, comme avant.
 
 Messages vocaux (PR 63, ADR 0045) : un message vocal d'une discussion liee est telecharge puis
 transcrit (meme moteur que la dictee de l'application), et le texte suit exactement le chemin
@@ -42,8 +40,6 @@ from lorakus.core.account.service import user_timezone
 from lorakus.core.capture import capture_text
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.outbound import OutboundError
-from lorakus.core.presence.rules import Declared
-from lorakus.core.presence.service import declare
 from lorakus.core.signals.models import SignalRow
 from lorakus.core.signals.replies import (
     ReminderNotFoundError,
@@ -73,14 +69,12 @@ HELP: Final = (
     "Envoie-moi une idée, en un message écrit ou vocal : je la range dans ta boîte à idées "
     "de Lorakus. "
     "Les rappels peuvent aussi arriver ici, sans aucun détail, si tu l'as choisi dans "
-    "Lorakus (page Notifications). /dodo : tu vas dormir, Lorakus ne te dérange plus sauf "
-    "urgence critique. /debout : tu es réveillé."
+    "Lorakus (page Notifications), de jour comme de nuit."
 )
-ASLEEP: Final = "Bonne nuit. Plus de notification jusqu'à ton réveil, sauf urgence critique."
-AWAKE: Final = "Bonjour. Les rappels peuvent de nouveau te notifier."
-PRESENCE_COMMANDS: Final[dict[str, tuple[Declared, str]]] = {
-    "dodo": ("asleep", ASLEEP),
-    "debout": ("awake", AWAKE),
+# « bon je dors », « je suis levé » : (issue, reponse). Aucun effet, et aucune promesse de silence.
+GREETINGS: Final[dict[str, tuple[str, str]]] = {
+    "dormir": ("good_night", "Bonne nuit. Un rappel peut quand même arriver pendant ton sommeil."),
+    "debout": ("good_morning", "Bonjour."),
 }
 LINKED: Final = "C'est fait : ce compte Telegram est lié à Lorakus. " + HELP
 BAD_CODE: Final = (
@@ -195,12 +189,6 @@ async def handle(
         name = command.group(1).lower()
         if name in ("aide", "help", "start"):
             return "help", HELP
-        if name in PRESENCE_COMMANDS:
-            state, reply = PRESENCE_COMMANDS[name]
-            async with database.transaction(user) as session:
-                await touch(session, now)
-                await declare(session, user, state, "telegram", now)
-            return f"presence_{state}", reply
         return "unknown_command", UNKNOWN_COMMAND
     return await _free_text(database, registry, user, text, now, understanding)
 
@@ -284,11 +272,8 @@ async def _understood(
     understood = await understanding.understand(user, text, now, tz, level)
     if understood is None:
         return None
-    if understood.intent in ("dormir", "debout"):
-        state, reply = PRESENCE_COMMANDS["dodo" if understood.intent == "dormir" else "debout"]
-        async with database.transaction(user) as session:
-            await declare(session, user, state, "telegram", now)
-        return f"presence_{state}", reply
+    if understood.intent in GREETINGS:
+        return GREETINGS[understood.intent]
     intent = REMINDER_INTENTS.get(understood.intent)
     if intent is None or reminder is None:
         return None  # une idee, ou une « reponse » sans rappel recent : rangee telle quelle

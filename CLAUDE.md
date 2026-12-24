@@ -57,7 +57,7 @@ Une PR à la fois, fusionnée avant de commencer la suivante (D-R). Une session 
 - Les modèles récents raisonnent par défaut et ce raisonnement compte dans `max_output_tokens` : pour toute nouvelle tâche du modèle, choisis `reasoning` et la limite, et mesure-les au banc avec le vrai modèle avant de dire la tâche finie. Un cas de banc ajouté est mesuré avec le vrai modèle dans la même PR. Un banc garde le texte brut des réponses ratées.
 - Ne fixe jamais l'objectif d'un banc après avoir vu le résultat.
 - Vérifie les tests importants par mutation. Ne prétends jamais avoir testé ce qui ne l'a pas été.
-- Tests d'intégration : horloge fixe en novembre 2026, session du client de test à l'heure réelle ; pour l'éveil, utilise `active()` de `test_signals.py`. Pas de mutations pendant que la suite complète tourne sur la même base.
+- Tests d'intégration : horloge fixe en novembre 2026, session du client de test à l'heure réelle. Pas de mutations pendant que la suite complète tourne sur la même base.
 - Frontend : Chrome headless (Playwright) et le faux backend `src/test/fakeApi.ts`. Ne lance jamais `npx prettier`. Une capture prise pendant une transition de page montre l'instantané par-dessus tout : attends la fin de l'animation.
 - Règles d'alerte : `promtool` v3.15.1 (version de la production), cas sans alerte compris.
 - Vérifie en production (Anas se connecte lui-même dans le navigateur, ou lance des requêtes en lecture seule testées d'abord en local) avant de corriger un défaut vu seulement en local.

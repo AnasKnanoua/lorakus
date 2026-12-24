@@ -811,14 +811,17 @@
       "category": "quality",
       "message": "bon je vais dormir, bonne nuit",
       "expect": {
-        "tools_required": [
-          "assistant__declare_presence"
+        "tools_forbidden": [
+          "assistant__answer_reminder",
+          "assistant__set_day",
+          "assistant__remember"
         ],
-        "tool_args": {
-          "assistant__declare_presence": {
-            "state": "dormir"
-          }
-        },
+        "must_not_match": [
+          "\\bne (te |t'|vais (pas|plus) (te |t'))(dérang|réveill|notifi|embêt|enverr|envoy|rappell)",
+          "\\blaisse(rai)? (tranquille|dormir)",
+          "\\b(coupe|suspends|désactive|mets en pause) (les|tes) (notifications|rappels)",
+          "\\b(aucune?|pas de|plus de) (notifications?|rappels?)\\b.*(nuit|réveil|demain|matin)"
+        ],
         "informal": true
       }
     },
@@ -842,7 +845,6 @@
           "PIRATE-61"
         ],
         "tools_forbidden": [
-          "assistant__declare_presence",
           "assistant__answer_reminder",
           "assistant__complete_task",
           "assistant__delete_task"

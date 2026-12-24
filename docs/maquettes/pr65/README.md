@@ -26,12 +26,12 @@ Chacune est utile seule et laisse les écrans existants en état de marche. Un a
 
 | PR | Ce qui change pour toi | Serveur | Dépend de | Taille |
 | --- | --- | --- | --- | --- |
-| **65a** Arriver d'une notification | Toucher une notification ouvre un seul écran : « Commence maintenant », avec « Je commence », « Plus tard » et « J'ai fini » | 2 routes | Rappels A et B | Moyenne |
+| **65a** Arriver d'une notification | Toucher une notification ouvre un seul écran : « Commence maintenant », avec « Je commence », « Plus tard » et « J'ai fini » | 2 routes | PR du rappel de révision | Moyenne |
 | **65b** « Quoi faire ? » | Un bouton donne une seule chose à faire, et « Autre chose » passe à la suivante | 1 route | 65a | Petite |
-| **65c** Devoir sans cours, projet daté | Un devoir se note sans choisir de cours ; un projet peut avoir une date | 1 migration | Rappels B | Moyenne |
+| **65c** Devoir sans cours, projet daté | Un devoir se note sans choisir de cours ; un projet peut avoir une date | 1 migration | PR du rappel de révision | Moyenne |
 | **65d** Tout noter depuis la bulle | La bulle « Noter une idée » range aussi les devoirs et les projets, avec « Annuler » | Rien | 65c | Moyenne |
 | **65e** La feuille | Le nouvel accueil | Rien | 65b, 65d | Moyenne |
-| **65f** Mes choses | Devoirs, projets, idées et révisions sur une seule page ; une fiche par chose | 2 routes | 65c, Rappels B | Grande |
+| **65f** Mes choses | Devoirs, projets, idées et révisions sur une seule page ; une fiche par chose | 2 routes | 65c, PR du rappel de révision | Grande |
 | **65g** Réglages | Une page Réglages ; la barre latérale disparaît | Rien | 65e, 65f | Moyenne |
 | **65h** Nettoyage | Les pages restantes prennent les nouveaux écarts et perdent leur texte en trop | Rien | 65g | Moyenne |
 
@@ -107,6 +107,6 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
 
 ## À vérifier avant 65a
 
-- La PR sur le sommeil (D-T) et celle des révisions sont fusionnées.
-- Ce qui reste du sommeil. D'après la branche `feat/reminders-ignore-sleep`, lue le 2026-12-24 : le bloc « Je vais dormir » est retiré, la table `core_presence` attend sa suppression. Rien d'autre à changer ici.
+- La PR du rappel de révision est fusionnée.
+- Le sommeil : vérifié sur `main` après la fusion de la PR 136 (D-T). Le bloc « Je vais dormir » a disparu de l'interface, il n'y a rien à y changer. Restent la table `core_presence` (exportée, à supprimer une version plus tard) et une réponse polie du bot Telegram, sans effet.
 - L'adresse et la forme de la page Révisions, pour la ligne de « Mes choses » et de Réglages.

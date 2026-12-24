@@ -1,10 +1,6 @@
 """Proactivite (P5, ADR 0042 puis 0044) de bout en bout : regle du Sergent, politique, cartes,
 notifications.
 
-Eveil (ADR 0044) : le client de test s'est connecte a l'heure reelle, bien apres l'horloge fixe
-des tests ; chaque test fixe donc la derniere activite (`active`) pour que l'eveil estime soit
-celui qu'il veut verifier.
-
 Sur PostgreSQL, en lorakus_app (RLS), avec le vrai job de dispatch et un faux envoi (aucun
 service de notification n'est contacte : FakePusher note ce qui serait parti). Horloge fixe.
 
@@ -31,7 +27,6 @@ from sqlalchemy.exc import IntegrityError
 from test_chat_tools import OTHER_EMAIL, OTHER_PASSWORD
 from test_task_tools import seed, set_timezone
 
-from lorakus.api.routes import account as account_route
 from lorakus.api.routes import notifications as notifications_route
 from lorakus.core.identity.passwords import HASHER
 from lorakus.core.planning.days import build_frame, set_frame
@@ -89,35 +84,15 @@ def fix_now(client: TestClient, now: datetime) -> None:
     app.dependency_overrides[notifications_route.get_now] = lambda: now
 
 
-ACTIVITY_TOKEN = b"session-factice-activite" + bytes(8)
-
-
-def active(moment: datetime) -> None:
-    """Derniere activite dans l'application fixee a `moment` (ADR 0044) : une seconde session,
-    factice (un autre appareil). Celle du client de test, ouverte a l'heure reelle, est dans le
-    futur de l'horloge des tests : ignoree par l'estimation."""
+def old_sleep(moment: datetime) -> None:
+    """Un « je vais dormir » d'avant D-T, reste dans core_presence (plus rien ne l'ecrit)."""
     asyncio.run(
         migrator_sql(
-            "DELETE FROM lorakus.core_sessions WHERE token_hash = :t",
-            {"t": ACTIVITY_TOKEN},
+            "INSERT INTO lorakus.core_presence (user_id, state, declared_at, source) "
+            "SELECT id, 'asleep', :m, 'app' FROM lorakus.core_users WHERE role = 'owner'",
+            {"m": at(3, 0, TUESDAY)},
         )
     )
-    asyncio.run(
-        migrator_sql(
-            "INSERT INTO lorakus.core_sessions (id, user_id, token_hash, created_at, last_seen_at, "
-            "expires_at) SELECT gen_random_uuid(), id, :t, :m, :m, :m + interval '30 days' "
-            "FROM lorakus.core_users WHERE role = 'owner'",
-            {"t": ACTIVITY_TOKEN, "m": moment},
-        )
-    )
-
-
-def declare(client: TestClient, state: str, now: datetime) -> dict[str, Any]:
-    app = cast(FastAPI, client.app)
-    app.dependency_overrides[account_route.get_now] = lambda: now
-    response = client.put("/api/v1/account/presence", json={"state": state})
-    assert response.status_code == 200, response.text
-    return cast(dict[str, Any], response.json())
 
 
 def lesson(start: datetime, end: datetime) -> None:
@@ -240,14 +215,9 @@ def test_scenario_4_one_reminder_then_one_notification_only_if_ignored(
     assert card["url"] == "/today" and card["module"] == "focus"
 
     add_device(owner)
-    active(at(22))  # lundi soir, puis plus rien : la nuit
-    # Moins de 24 h : rien. Puis 24 h passees, mais sans activite depuis 3 h : rien.
+    # Moins de 24 h : rien. Puis 24 h passees : une notification, une seule.
     dispatch(at(8, 0, TUESDAY), pusher)
-    dispatch(at(8, 30, TUESDAY), pusher)
     assert pusher.sent == []
-    assert signals()[0][2] == "silent"
-    # Une activite (il ouvre Telegram, une autre page...) : une notification, une seule.
-    active(at(8, 50, TUESDAY))
     assert dispatch(at(9, 0, TUESDAY), pusher) == {"ignored_24h": 1}
     [(label, payload, ttl)] = pusher.sent
     assert label == "Chrome sur Android"
@@ -260,7 +230,6 @@ def test_scenario_4_one_reminder_then_one_notification_only_if_ignored(
     assert payload["url"] == f"/today?signal={card['id']}" and payload["tag"] == card["id"]
     assert ttl == 24 * 3600
     for moment in (at(9, 1, TUESDAY), at(10, 0, WEDNESDAY), at(10, 0, THURSDAY)):
-        active(moment)
         dispatch(moment, pusher)
         watch(moment)
     assert len(pusher.sent) == 1
@@ -296,7 +265,6 @@ def test_a_card_seen_or_postponed_never_rings(owner: TestClient, vapid: VapidKey
     watch(at(8))
     dispatch(at(8, 1), None)
     add_device(owner)
-    active(at(9, 55, TUESDAY))  # eveille avant 10 h (ADR 0044)
     seen, later = sorted(cards(owner, at(8, 2)), key=lambda c: c["body"], reverse=True)
     assert owner.post(f"{BASE}/cards/{seen['id']}/seen").status_code == 204
     fix_now(owner, at(8, 3))
@@ -314,29 +282,32 @@ def test_a_card_seen_or_postponed_never_rings(owner: TestClient, vapid: VapidKey
     assert [c["id"] for c in cards(owner, at(10, 2, TUESDAY))] == [later["id"]]
 
 
-def test_going_to_sleep_waits_until_an_activity(owner: TestClient, vapid: VapidKeys) -> None:
+def test_neither_sleep_nor_inactivity_holds_a_notification(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """D-T : en pleine nuit, sans aucune activite depuis deux semaines, et apres un ancien « je
+    vais dormir » reste en base, le rappel part a l'heure ou son delai est ecoule."""
     task("Rapport", THURSDAY)
-    watch(at(8))
-    dispatch(at(8, 1), None)
+    watch(at(3, 30))
+    dispatch(at(3, 31), None)
     add_device(owner)
+    old_sleep(at(3, 0, TUESDAY))
+    asyncio.run(
+        migrator_sql(
+            "UPDATE lorakus.core_sessions SET last_seen_at = :m",
+            {"m": at(12) - timedelta(days=14)},
+        )
+    )
     pusher = FakePusher()
-    active(at(23))
-    assert declare(owner, "asleep", at(23, 30))["state"] == "asleep"
-    active(at(23, 40))  # l'onglet appelle encore l'API juste apres : pas un reveil
-    dispatch(at(10, 0, TUESDAY), pusher)
-    assert pusher.sent == [] and signals()[0][2] == "asleep"
-    found = declare(owner, "awake", at(10, 5, TUESDAY))
-    assert found["state"] == "awake"
-    dispatch(at(10, 15, TUESDAY), pusher)
+    dispatch(at(3, 30, TUESDAY), pusher)
+    assert pusher.sent == []  # 23 h 59 apres la carte
+    assert dispatch(at(3, 31, TUESDAY), pusher) == {"ignored_24h": 1}
     assert len(pusher.sent) == 1
 
 
-def test_an_overdue_task_rings_at_once_even_asleep(owner: TestClient, vapid: VapidKeys) -> None:
-    # Choix du proprietaire (ADR 0044) : une urgence critique passe meme apres « je dors ».
+def test_an_overdue_task_rings_at_once_even_at_night(owner: TestClient, vapid: VapidKeys) -> None:
     late = task("Devoir oublie", MONDAY - timedelta(days=1))
     add_device(owner)
-    active(at(1))
-    declare(owner, "asleep", at(1, 5))
     assert watch(at(3))["emitted"] == 1
     pusher = FakePusher()
     assert dispatch(at(3, 1), pusher) == {"critical": 1}
@@ -366,11 +337,9 @@ def test_an_agenda_slot_holds_the_notification_until_it_ends(
     dispatch(at(8, 1), None)
     add_device(owner)
     lesson(at(9, 0, TUESDAY), at(12, 0, TUESDAY))
-    active(at(9, 30, TUESDAY))  # eveille, mais en cours
     pusher = FakePusher()
     dispatch(at(10, 0, TUESDAY), pusher)
     assert pusher.sent == [] and signals()[0][2] == "in_event"
-    active(at(11, 55, TUESDAY))
     dispatch(at(12, 0, TUESDAY), pusher)
     assert len(pusher.sent) == 1
 
@@ -381,22 +350,17 @@ def test_three_notifications_a_day_at_most(owner: TestClient, vapid: VapidKeys) 
     watch(at(8))
     dispatch(at(8, 1), None)
     add_device(owner)
-    active(at(22))
     pusher = FakePusher()
     # Un test demande par l'utilisateur ne compte pas dans le budget du jour.
-    # (sans activite depuis la veille : les rappels attendent, le test part).
-    fix_now(owner, at(8, 30, TUESDAY))
+    fix_now(owner, at(7, 30, TUESDAY))  # les cartes n'ont pas encore 24 h : seul le test part
     assert owner.post(f"{BASE}/push/test").status_code == 202
-    dispatch(at(8, 31, TUESDAY), pusher)
+    dispatch(at(7, 31, TUESDAY), pusher)
     assert [p["title"] for _, p, _ in pusher.sent] == ["Notification de test"]
     pusher.sent.clear()
-    active(at(9, 55, TUESDAY))
     dispatch(at(10, 0, TUESDAY), pusher)
-    active(at(14, 55, TUESDAY))
     dispatch(at(15, 0, TUESDAY), pusher)
     assert len(pusher.sent) == DAILY_PUSH_BUDGET
     assert sorted(s[2] for s in signals()).count("budget") == 2
-    active(at(8, 55, WEDNESDAY))
     dispatch(at(9, 0, WEDNESDAY), pusher)
     assert len(pusher.sent) == 5
     assert len({p["tag"] for _, p, _ in pusher.sent}) == 5  # une par cause
@@ -418,7 +382,6 @@ def test_a_finished_task_loses_its_card_at_once_and_its_signal_next(
     seed(finish)
     assert [c["body"].split(" ·")[0] for c in cards(owner, at(8, 3))] == ["Reste"]
     add_device(owner)
-    active(at(9, 55, TUESDAY))  # eveille avant 10 h (ADR 0044)
     pusher = FakePusher()
     dispatch(at(10, 0, TUESDAY), pusher)
     first = next(p["body"] for _, p, _ in pusher.sent)
@@ -474,7 +437,6 @@ def test_two_dispatchers_at_once_send_only_once(owner: TestClient, vapid: VapidK
     watch(at(8))
     dispatch(at(8, 1), None)
     add_device(owner)
-    active(at(9, 55, TUESDAY))  # eveille avant 10 h (ADR 0044)
     pusher = FakePusher()
 
     async def both(db: Database) -> None:
@@ -556,7 +518,6 @@ def test_a_gone_device_is_forgotten_and_failures_are_counted(
     add_device(owner, "Ancien téléphone")
     add_device(owner, "Ordinateur")
     add_device(owner, "Téléphone")
-    active(at(9, 55, TUESDAY))  # eveille avant 10 h (ADR 0044)
     pusher = FakePusher({"Ancien téléphone": 410, "Ordinateur": 500})
     dispatch(at(10, 0, TUESDAY), pusher)
     assert len(pusher.sent) == 3
@@ -656,7 +617,6 @@ def test_sensitive_causes_stay_in_the_app(owner: TestClient, vapid: VapidKeys) -
     seed(make)
     dispatch(at(8, 1), None)
     add_device(owner)
-    active(at(9, 55, TUESDAY))  # eveille avant 10 h (ADR 0044)
     pusher = FakePusher()
     dispatch(at(10, 0, TUESDAY), pusher)
     assert pusher.sent == [] and signals()[0][1:3] == ("done", "sensitive")
@@ -697,6 +657,7 @@ def test_my_data_lists_notifications_without_device_secrets(
     watch(at(8))
     dispatch(at(8, 1), None)
     add_device(owner)
+    old_sleep(at(3))
     secrets = [
         str(value)
         for value in asyncio.run(
@@ -709,6 +670,8 @@ def test_my_data_lists_notifications_without_device_secrets(
     assert [s["title"] for s in data["signals"]] == ["À rendre dans 3 jours"]
     assert [i["level"] for i in data["interventions"]] == [1]
     assert data["devices"][0]["service"] == "fcm.googleapis.com"
+    # Plus utilisee (D-T), mais exportee tant que la table existe.
+    assert [(p["state"], p["source"]) for p in data["presence"]] == [("asleep", "app")]
     for secret in secrets:
         assert secret not in response.text
 
