@@ -241,6 +241,7 @@
 
 ## Décisions prises récemment
 
+- 2026-12-24 — D-U : interface simplifiée, maquette « La feuille » (PR 65) ; tri des phrases par des règles, sans IA.
 - 2026-12-24 — D-R : les PR sont ouvertes et fusionnées sans demander quand la CI est verte ; seul le déploiement demande l'accord du propriétaire.
 - 2026-12-13 — D-M : rappels intelligents (remplace D1) ; D-N : gel des fonctionnalités levé, découpage PR 59 à 64 (`ROADMAP.md`).
 - 2026-11-25 — D-L : UptimeRobot pour la disponibilité vue d'Internet (sonde HTTP sur `/api/health/ready`, 5 minutes, Discord et e-mail) ; libellé « D-F » abandonné, déjà pris le 2026-11-18. Délais mesurés à l'exercice du 2026-11-27.
@@ -334,7 +335,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
-3. PR 65 : simplifier l'interface (maquettes validées avant tout code).
+3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h dans `docs/maquettes/pr65/README.md`, à relire par le propriétaire ; aucun code avant la fusion des deux PR de rappels.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).
