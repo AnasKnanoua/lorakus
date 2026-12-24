@@ -22,7 +22,7 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 
 | `outcome` | Ce qui se passe |
 | --- | --- |
-| `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure |
+| `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure. Jamais pour `revision.daily_session`, qui part à l'heure choisie (raison `chosen_time`) |
 | `in_event` | Un créneau de l'agenda est en cours ; la notification attend sa fin, sauf urgence critique |
 | `budget` | Déjà 3 notifications aujourd'hui (jour local) ; seule une urgence critique passe |
 | `ceiling` | Déjà 10 notifications aujourd'hui : plafond de sûreté, aucune exception ; voir `lorakus_interventions_total` (une boucle ?) |
