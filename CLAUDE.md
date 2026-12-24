@@ -27,7 +27,7 @@ La session principale est le **chef de projet** : elle découpe, décide, intèg
 - `verificateur` : lance les tests, les mutations, les contrôles ; rapporte ce qui a réellement tourné.
 - `documentaliste` : met à jour PROJECT_STATE, ROADMAP, DECISIONS, ADR et runbooks.
 
-Une PR à la fois ; Anas valide entre chaque. Deux sous-agents ne modifient jamais le même fichier.
+Une PR à la fois, fusionnée avant de commencer la suivante (D-R). Une session « chef de projet » confie chaque tâche à une sous-conversation. Deux sous-agents ne modifient jamais le même fichier.
 
 ## Livrer une PR
 
@@ -35,8 +35,9 @@ Une PR à la fois ; Anas valide entre chaque. Deux sous-agents ne modifient jama
 2. Commits et titre de PR en anglais, au format Conventional Commits (`feat(speech): …`).
 3. `make check` et `make front-check` (ou la partie qui concerne le changement) ; les hooks pre-commit tournent au commit (gitleaks compris) : ne les contourne jamais (`--no-verify` interdit).
 4. `git push -u origin HEAD` puis `gh pr create`, et `gh pr checks --watch`. Si la CI échoue : corrige sur la même branche.
-5. **Fusion et déploiement seulement après le « ok » d'Anas** (`make merge`, `make deploy`). Dis toujours si un déploiement est nécessaire, et s'il y a une clé ou une action à faire de son côté.
-6. Mets à jour la documentation dans la même PR (PROJECT_STATE, DECISIONS, ADR, runbooks).
+5. **Fusion sans demander, quand la CI est verte** sur une branche à jour avec `main` (`make merge`) ; vérifie ensuite que la CI de `main` passe (D-R).
+6. **Déploiement seulement après le « ok » d'Anas** (`make deploy`), demandé avec la liste de ce qui change pour lui. Dis toujours si un déploiement est nécessaire, et s'il y a une clé ou une action à faire de son côté.
+7. Mets à jour la documentation dans la même PR (PROJECT_STATE, DECISIONS, ADR, runbooks).
 
 ## Principes (à respecter strictement)
 
