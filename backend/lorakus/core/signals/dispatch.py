@@ -5,8 +5,7 @@ Chaque minute, `signals.dispatch` reserve les signaux dont le prochain examen es
 de son utilisateur :
 
 1. verifie que la cause existe encore (module toujours active, tache toujours ouverte) ;
-2. rassemble ce qu'il faut a la politique (eveil estime, urgence, agenda, budget, appareils :
-   ADR 0044) ;
+2. rassemble ce qu'il faut a la politique (urgence, agenda, budget, appareils : ADR 0044) ;
 3. applique la decision : carte (niveau 1), notification (niveau 2), attente, fin, expiration.
 
 Jamais deux fois la meme notification : la decision d'envoyer est enregistree (une ligne par
@@ -35,7 +34,6 @@ from lorakus.core.account.clock import day_bounds, local_today
 from lorakus.core.account.service import user_timezone
 from lorakus.core.modules.models import UserModule
 from lorakus.core.outbound import OutboundError, OutboundHttp, PostResult
-from lorakus.core.presence.service import read_presence
 from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
 from lorakus.core.signals.policy import TEST_SIGNAL, Decision, SignalState, Surroundings, decide
 from lorakus.core.signals.replies import task_urgency
@@ -214,7 +212,6 @@ async def _surroundings(
     # pour juger une reponse a un rappel : replies.task_urgency).
     context = await task_urgency(session, row, now)
     return Surroundings(
-        presence=await read_presence(session, now),
         next_day_start=next_day,
         pushes_today=pushes or 0,
         devices=devices,
@@ -240,15 +237,11 @@ async def _gone(session: AsyncSession, row: SignalRow) -> str | None:
 def _record(decision: Decision, around: Surroundings) -> dict[str, Any]:
     """Ce qui justifie la decision (ADR 0044) : jamais un texte de l'utilisateur, ni le titre
     d'un evenement de l'agenda."""
-    presence, urgency = around.presence, around.urgency
+    urgency = around.urgency
     return {
         "reason": decision.reason,
         "pushes_today": around.pushes_today,
         "devices": around.devices,
-        "presence": {
-            "state": presence.state,
-            "last_activity": presence.last_activity.isoformat() if presence.last_activity else None,
-        },
         "urgency": {
             "level": urgency.level,
             "overdue": urgency.overdue,

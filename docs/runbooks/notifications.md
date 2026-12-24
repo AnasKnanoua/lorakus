@@ -2,7 +2,7 @@
 
 Alertes (avertissements, composant `worker` : `LorakusWorkerDown` les masque) : `LorakusSignalsDispatchLate`, `LorakusSignalsDispatchErrors`, `LorakusInterventionDuplicate`, `LorakusNotificationsFailing`, `LorakusTelegramPollStopped`.
 
-Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements, puis ADR 0044 (quand prévenir : éveil estimé, urgence, agenda ; plus de plage de travail).
+Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements, puis ADR 0044 (quand prévenir : urgence, agenda, budget ; plus de plage de travail, et le sommeil ne retient plus rien depuis D-T : une notification en pleine nuit est normale).
 
 ## Symptôme
 
@@ -23,17 +23,9 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 | `outcome` | Ce qui se passe |
 | --- | --- |
 | `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure |
-| `asleep` | « Je vais dormir » dit (Ma journée ou `/dodo`), aucune activité depuis ; seule une urgence critique passe |
-| `silent` | Aucune activité (application, Telegram) depuis plus de 3 heures ; seule une urgence critique passe |
 | `in_event` | Un créneau de l'agenda est en cours ; la notification attend sa fin, sauf urgence critique |
 | `budget` | Déjà 3 notifications aujourd'hui (jour local) ; seule une urgence critique passe |
 | `ceiling` | Déjà 10 notifications aujourd'hui : plafond de sûreté, aucune exception ; voir `lorakus_interventions_total` (une boucle ?) |
-
-Ce que Lorakus croit de l'éveil (dernière déclaration et dernière activité ; aucun texte) :
-
-```bash
-dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select state, declared_at, source from lorakus.core_presence" -c "select max(last_seen_at) as derniere_activite_application from lorakus.core_sessions" -c "select last_message_at as dernier_message_telegram from lorakus.core_telegram_links" </dev/null
-```
 
 ## Vérifications
 
@@ -87,7 +79,7 @@ dc exec -T worker python -c 'import json, os, urllib.request; t = os.environ["LO
 | `telegram_poll_failed reason=conflict` (409), ou `webhook: True` | Un autre programme relève les messages du même bot, ou un webhook est actif |
 | `telegram_poll_failed reason=unauthorized` (401) | Jeton révoqué dans BotFather |
 | `telegram_poll_failed reason=unreadable` ou `rejected` | Réponse inattendue de Telegram (changement d'API) |
-| Une réponse au bot (« je sors, je ferai en rentrant », « bon je dors ») est rangée comme idée | Voulu si aucun rappel n'a été notifié dans les 12 dernières heures. Sinon, le modèle n'a pas pu répondre : `telegram_understand_skipped reason=kill_switch`, `budget`, `rate_limited` ou `no_provider`, ou `telegram_understand_invalid` (réponse illisible) ; au démarrage du worker, `telegram_understanding enabled=false` = aucune clé d'IA dans le worker. Rien n'est perdu : le message est dans la boîte à idées |
+| Une réponse au bot (« je sors, je ferai en rentrant ») est rangée comme idée | Voulu si aucun rappel n'a été notifié dans les 12 dernières heures. Sinon, le modèle n'a pas pu répondre : `telegram_understand_skipped reason=kill_switch`, `budget`, `rate_limited` ou `no_provider`, ou `telegram_understand_invalid` (réponse illisible) ; au démarrage du worker, `telegram_understanding enabled=false` = aucune clé d'IA dans le worker. Rien n'est perdu : le message est dans la boîte à idées |
 | `telegram_understand_crashed` | Erreur inattendue en comprenant un message ; le message a été rangé comme idée. Ouvrir une PR avec un test qui reproduit le cas |
 
 ## Actions

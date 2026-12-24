@@ -1,8 +1,8 @@
 """InterventionPolicy (ADR 0014, 0019, 0029, 0042 et 0044) : le seul composant qui decide
 d'interrompre l'utilisateur.
 
-Des fonctions pures : elles recoivent l'etat d'un signal, ce qui l'entoure (eveil estime,
-urgence, agenda, budget) et l'instant, et rendent une decision. Aucune base, aucun reseau,
+Des fonctions pures : elles recoivent l'etat d'un signal, ce qui l'entoure (urgence, agenda,
+budget) et l'instant, et rendent une decision. Aucune base, aucun reseau,
 aucun LLM : la decision est reproductible et se teste scenario par scenario, horloge fixe.
 
 Deux niveaux (le niveau 3, les pactes, arrive en P12) :
@@ -16,17 +16,18 @@ Quand une notification peut partir (ADR 0044, remplace D1 : aucune plage de trav
 donner, aucune heure supposee) :
 
 1. delai apres la carte selon l'urgence : 24 h (normale), 3 h (haute), aucun (critique) ;
-2. endormi (declare) ou sans activite depuis 3 h : attendre, sauf urgence critique ;
-3. pendant un creneau de l'agenda : attendre sa fin, sauf urgence critique ;
-4. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
-5. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
+2. pendant un creneau de l'agenda : attendre sa fin, sauf urgence critique ;
+3. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
+4. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
+
+Le sommeil et l'inactivite ne retiennent rien (D-T, 2026-12-24) : une notification peut partir
+la nuit. Aucune regle ne lit l'heure de la journee ni l'activite de l'utilisateur.
 """
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
 
-from lorakus.core.presence.rules import Presence
 from lorakus.core.signals.urgency import NORMAL, Urgency
 
 DAILY_PUSH_BUDGET: Final = 3
@@ -36,8 +37,6 @@ LEVEL1_IGNORED_AFTER: Final = {
     "high": timedelta(hours=3),
     "critical": timedelta(0),
 }
-# Endormi ou silencieux : on regarde de nouveau un peu plus tard (une activite peut arriver).
-RECHECK: Final = timedelta(minutes=15)
 # Carte en attente : l'urgence change avec le temps, elle est recalculee au moins chaque heure.
 PENDING_RECHECK: Final = timedelta(hours=1)
 TEST_SIGNAL: Final = "core.push_test"
@@ -64,7 +63,6 @@ class SignalState:
 class Surroundings:
     """Ce qui entoure la decision."""
 
-    presence: Presence
     next_day_start: datetime  # debut du jour local suivant (instant UTC)
     pushes_today: int
     devices: int
@@ -123,13 +121,10 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     if around.devices == 0:
         return Decision("done", "no_device")
     critical = level == "critical"
-    # 9. Endormi (declare) ou silencieux : attendre, sauf urgence critique.
-    if not critical and around.presence.state in ("asleep", "silent"):
-        return _wait(around.presence.state, now + RECHECK, signal)
-    # 10. Creneau de l'agenda en cours : attendre sa fin, sauf urgence critique.
+    # 9. Creneau de l'agenda en cours : attendre sa fin, sauf urgence critique.
     if not critical and around.event_until is not None and now < around.event_until:
         return _wait("in_event", around.event_until, signal)
-    # 11. Plafond de surete, puis budget du jour (une urgence critique le depasse).
+    # 10. Plafond de surete, puis budget du jour (une urgence critique le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:
         return _wait("ceiling", around.next_day_start, signal)
     if around.pushes_today >= DAILY_PUSH_BUDGET and not critical:

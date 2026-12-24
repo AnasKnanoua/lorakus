@@ -1,24 +1,22 @@
 """Politique d'intervention (ADR 0042, puis 0044) : chaque regle, puis des semaines simulees.
 
 Horloge fixe. Repere : lundi 23 novembre 2026, Ankara (UTC+3). Aucune plage de travail :
-l'eveil estime, l'urgence et l'agenda decident (ADR 0044, remplace D1).
+l'urgence, l'agenda et le budget decident (ADR 0044) ; le sommeil ne retient rien (D-T).
 """
 
 import random
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from lorakus.core.account.clock import day_bounds
-from lorakus.core.presence.rules import Presence, State
 from lorakus.core.signals.policy import (
     DAILY_PUSH_BUDGET,
     DAILY_PUSH_CEILING,
     LEVEL1_IGNORED_AFTER,
     PENDING_RECHECK,
-    RECHECK,
     TEST_SIGNAL,
     Decision,
     SignalState,
@@ -51,7 +49,6 @@ def urgency(level: Level) -> Urgency:
 
 
 def around(
-    state: State = "awake",
     level: Level = "normal",
     pushes: int = 0,
     devices: int = 1,
@@ -59,7 +56,6 @@ def around(
     event_until: datetime | None = None,
 ) -> Surroundings:
     return Surroundings(
-        presence=Presence(state, LATER - timedelta(minutes=30)),
         next_day_start=day_bounds(day + timedelta(days=1), TZ)[0],
         pushes_today=pushes,
         devices=devices,
@@ -73,9 +69,9 @@ def test_a_new_cause_first_becomes_a_card() -> None:
     assert decide(SIGNAL, around(), at(8)) == Decision("app", "new")
 
 
-def test_a_card_shows_even_asleep_or_in_class_it_never_rings() -> None:
-    assert decide(SIGNAL, around("asleep"), at(3)).action == "wait"  # trop tot (not_before)
-    assert decide(SIGNAL, around("asleep", event_until=at(9)), at(8)) == Decision("app", "new")
+def test_a_card_shows_even_in_class_it_never_rings() -> None:
+    assert decide(SIGNAL, around(), at(3)).action == "wait"  # trop tot (not_before)
+    assert decide(SIGNAL, around(event_until=at(9)), at(8)) == Decision("app", "new")
 
 
 def test_too_early_waits_until_not_before() -> None:
@@ -140,13 +136,24 @@ def test_nothing_sensitive_and_nothing_without_a_device() -> None:
     assert decide(CARD, around(devices=0), LATER) == Decision("done", "no_device")
 
 
-@pytest.mark.parametrize("state", ["asleep", "silent"])
-def test_asleep_or_silent_waits_unless_critical(state: State) -> None:
-    for level in ("normal", "high"):
-        decision = decide(CARD, around(state, level), LATER)
-        assert decision == Decision("wait", state, LATER + RECHECK)
-    # Choix du proprietaire (ADR 0044) : une urgence critique passe, meme apres « je dors ».
-    assert decide(CARD, around(state, "critical"), LATER) == Decision("push", "critical")
+@pytest.mark.parametrize("hour", range(24))
+def test_no_hour_of_the_day_holds_a_notification(hour: int) -> None:
+    """D-T : la nuit comme le jour, une carte ignoree 24 h (ou 3 h) donne sa notification."""
+    now = at(hour, day=DAY + timedelta(days=2))
+    assert decide(CARD, around(), now) == Decision("push", "ignored_24h")
+    assert decide(CARD, around(level="high"), now) == Decision("push", "ignored_3h")
+
+
+def test_the_policy_is_told_nothing_about_sleep_or_activity() -> None:
+    """Liste figee : ce que la politique sait. Y remettre l'eveil, l'activite ou une plage
+    horaire serait revenir sur D-T : une decision ecrite, pas un parametre de plus."""
+    assert {f.name for f in fields(Surroundings)} == {
+        "next_day_start",
+        "pushes_today",
+        "devices",
+        "urgency",
+        "event_until",
+    }
 
 
 def test_an_agenda_slot_waits_for_its_end_unless_critical() -> None:
@@ -174,12 +181,13 @@ def test_never_wait_past_the_expiry() -> None:
     short = replace(CARD, expires_at=LATER + timedelta(minutes=5))
     decision = decide(short, around(pushes=DAILY_PUSH_BUDGET), LATER)
     assert decision == Decision("wait", "budget", short.expires_at)
-    assert decide(short, around("silent"), LATER) == Decision("wait", "silent", short.expires_at)
+    in_class = around(event_until=LATER + timedelta(hours=2))
+    assert decide(short, in_class, LATER) == Decision("wait", "in_event", short.expires_at)
 
 
-def test_a_test_notification_goes_now_outside_budget_and_sleep() -> None:
+def test_a_test_notification_goes_now_outside_budget_and_agenda() -> None:
     test = replace(SIGNAL, name=TEST_SIGNAL, not_before=at(3))
-    assert decide(test, around("asleep", pushes=99), at(3)) == Decision("push", "test")
+    assert decide(test, around(pushes=99, event_until=at(9)), at(3)) == Decision("push", "test")
     assert decide(test, around(devices=0), at(3)) == Decision("done", "no_device")
     assert decide(replace(test, level2_done=True), around(), at(3)) == Decision("done", "tested")
 
@@ -187,19 +195,13 @@ def test_a_test_notification_goes_now_outside_budget_and_sleep() -> None:
 # --------------------------------------------------------- semaines simulees
 @pytest.mark.parametrize("seed", range(40))
 def test_simulated_weeks_never_break_a_rule(seed: int) -> None:
-    """Une semaine, toutes les 5 minutes, avec un eveil, des creneaux d'agenda et des
-    urgences tires au hasard, et des causes nombreuses : jamais deux notifications pour une
-    cause ; jamais endormi, silencieux ou en cours sans urgence critique ; jamais plus de 3 par
-    jour sans urgence critique, jamais plus de 10 ; jamais avant le delai de la carte ;
-    jamais pour une cause expiree, vue ou sensible."""
+    """Une semaine, toutes les 5 minutes, avec des creneaux d'agenda et des urgences tires au
+    hasard, et des causes nombreuses : jamais deux notifications pour une cause ; jamais en
+    cours sans urgence critique ; jamais plus de 3 par jour sans urgence critique, jamais plus
+    de 10 ; jamais avant le delai de la carte ; jamais pour une cause expiree, vue ou
+    sensible."""
     rng = random.Random(seed)  # noqa: S311 (tirage de test reproductible)
     start = at(0)
-    # Eveil : change toutes les 1 a 8 heures (nuits blanches, siestes, journees normales).
-    presence: list[tuple[datetime, State]] = []
-    cursor = start
-    while cursor < start + timedelta(days=8):
-        presence.append((cursor, rng.choice(["awake", "awake", "silent", "asleep"])))
-        cursor += timedelta(minutes=rng.randrange(60, 8 * 60, 5))
     events = []
     for _ in range(20):
         begin = start + timedelta(minutes=rng.randrange(0, 7 * 24 * 60, 15))
@@ -223,13 +225,11 @@ def test_simulated_weeks_never_break_a_rule(seed: int) -> None:
     end = start + timedelta(days=7)
     while now < end:
         today = now.astimezone(TZ).date()
-        awake: State = next(s for t, s in reversed(presence) if t <= now)
         ongoing = max((e for b, e in events if b <= now < e), default=None)
         for i, state in enumerate(states):
             if done[i] or now < next_check[i]:
                 continue
             surroundings = Surroundings(
-                presence=Presence(awake, None),
                 next_day_start=day_bounds(today + timedelta(days=1), TZ)[0],
                 pushes_today=pushes.get(today, 0),
                 devices=1,
@@ -248,7 +248,7 @@ def test_simulated_weeks_never_break_a_rule(seed: int) -> None:
                 assert now >= state.level1_at + LEVEL1_IGNORED_AFTER[levels[i]]
                 assert now < state.expires_at and state.data_class != "sensitive"
                 assert state.seen_at is None and not state.level2_done
-                assert critical or (awake == "awake" and ongoing is None), (now, awake, ongoing)
+                assert critical or ongoing is None, (now, ongoing)
                 pushes[today] = pushes.get(today, 0) + 1
                 assert pushes[today] <= DAILY_PUSH_CEILING
                 assert critical or pushes[today] <= DAILY_PUSH_BUDGET

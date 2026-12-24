@@ -399,7 +399,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Messages reçus par le bot Telegram, par issue",
-      "description": "captured : idée rangée ; reminder_accept, reminder_insist, reminder_confirm, reminder_noted : réponse à un rappel (PR 61) ; presence_asleep, presence_awake : sommeil ou réveil ; linked : liaison ; bad_code, blocked, not_linked, ignored… Par heure.",
+      "description": "captured : idée rangée ; reminder_accept, reminder_insist, reminder_confirm, reminder_noted : réponse à un rappel (PR 61) ; good_night, good_morning : une politesse, sans effet ; linked : liaison ; bad_code, blocked, not_linked, ignored… Par heure.",
       "gridPos": {
         "h": 8,
         "w": 12,

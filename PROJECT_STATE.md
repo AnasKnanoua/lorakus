@@ -118,6 +118,12 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- Rappels la nuit (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-24, D-T, amendements des ADR 0044 et 0040. **Remplace ce que la PR 60 dit de l'éveil** :
+  - **Le sommeil et l'inactivité ne retiennent plus aucune notification**, quel que soit le niveau. Inchangé : carte d'abord, délais (24 h, 3 h, aucun), créneaux de l'agenda, 3 par jour, plafond de 10, une par cause.
+  - **Retiré, plus rien ne s'en servait** : règles et service de `lorakus/core/presence/`, routes `/api/v1/account/presence`, bloc « Je vais dormir » de Ma journée, outil `assistant.declare_presence`, `/dodo` et `/debout`. Sur Telegram, « bon je dors » reçoit une politesse, sans effet.
+  - **Textes corrigés** : page Notifications (elle parlait encore de la plage de travail), « Pourquoi ? », aide du bot.
+  - **Reste** : supprimer la table `core_presence` et sa ligne d'export dans une version suivante (ADR 0011) ; après la fusion, lancer `model-eval.yml` (la consigne du chat a changé, et ce banc ne tourne que sur `main`).
+
 - PR 61 — Rappels intelligents (2) : répondre à un rappel (`feat`, **déploiement**, aucune migration, aucun secret à saisir : la clé d'IA déjà dans `.env` va aussi au worker), faite le 2026-12-13, amendements des ADR 0044 et 0040 :
   - **Partage des rôles (D-M)** : le modèle comprend la réponse (intention d'une liste fermée : reporter avec l'heure dite, fait, commencé, pas possible ; « je vais dormir », « je suis debout ») et formule le verdict ; le verdict est calculé par des règles (`lorakus/core/signals/verdict.py`, sans modèle, contrat import-linter) : un report à l'heure T est accepté si, en commençant à T, l'urgence reste sous « critique » ; sinon Lorakus insiste et donne l'heure limite pour commencer (à 5 minutes près). Urgence critique ou retard : toujours insister. Sans heure : 3 h, comme « Plus tard ».
   - **Effet** : le rappel est vu (aucune notification ne suit) et, si le report est accepté, sa carte revient dans Ma journée à l'heure dite. Jamais la tâche : « fait » ne coche rien (carte « terminer » du chat, ou Ma journée), « pas possible » ne déplace ni n'abandonne l'échéance. Journal `signal.reply` (intention, verdict, urgence ; jamais le texte).
@@ -325,7 +331,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
-2. PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
+2. Rappel quotidien de révision (page « Révisions », lien privé réglé dans l'application), puis PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
 3. PR 65 : simplifier l'interface (maquettes validées avant tout code).
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 

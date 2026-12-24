@@ -3,13 +3,9 @@
 Le fuseau horaire : l'interface envoie le fuseau du navigateur et propose de le changer s'il
 differe ; jamais de changement silencieux, car les travaux de nuit (sans navigateur) lisent ce
 reglage.
-
-L'eveil (PR 60, ADR 0044) : `GET /presence` dit ce que Lorakus estime (eveille, endormi,
-sans nouvelles) ; `PUT /presence` enregistre « je vais dormir » ou « je suis debout ».
 """
 
-from datetime import UTC, datetime
-from typing import Annotated, Literal, cast
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,8 +14,6 @@ from lorakus.api.auth import client_ip, current_user
 from lorakus.core.account.clock import DEFAULT_TIMEZONE, MAX_TZ_CHARS, InvalidTimezoneError
 from lorakus.core.account.service import set_timezone, timezone_name
 from lorakus.core.identity.service import CurrentUser
-from lorakus.core.presence.rules import AWAKE_WINDOW, Presence
-from lorakus.core.presence.service import declare, read_presence
 from lorakus.db.database import Database
 
 router = APIRouter(prefix="/v1/account", tags=["compte"])
@@ -29,14 +23,8 @@ def get_database(request: Request) -> Database:
     return cast(Database, request.app.state.database)
 
 
-def get_now() -> datetime:
-    """Horloge des routes (remplacee dans les tests)."""
-    return datetime.now(UTC)
-
-
 User = Annotated[CurrentUser, Depends(current_user)]
 Db = Annotated[Database, Depends(get_database)]
-Now = Annotated[datetime, Depends(get_now)]
 
 
 class AccountSettingsOut(BaseModel):
@@ -69,35 +57,3 @@ async def update_timezone(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Fuseau horaire inconnu."
         ) from None
     return AccountSettingsOut(timezone=name, default_timezone=DEFAULT_TIMEZONE)
-
-
-class PresenceOut(BaseModel):
-    state: Literal["asleep", "awake", "silent"]
-    last_activity: datetime | None
-    awake_window_minutes: int
-
-
-class PresenceIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    state: Literal["asleep", "awake"]
-
-
-def _presence(found: Presence) -> PresenceOut:
-    return PresenceOut(
-        state=found.state,
-        last_activity=found.last_activity,
-        awake_window_minutes=int(AWAKE_WINDOW.total_seconds() // 60),
-    )
-
-
-@router.get("/presence")
-async def read_presence_route(user: User, database: Db, now: Now) -> PresenceOut:
-    async with database.transaction(user.id) as session:
-        return _presence(await read_presence(session, now))
-
-
-@router.put("/presence")
-async def update_presence(body: PresenceIn, user: User, database: Db, now: Now) -> PresenceOut:
-    async with database.transaction(user.id) as session:
-        return _presence(await declare(session, user.id, body.state, "app", now))

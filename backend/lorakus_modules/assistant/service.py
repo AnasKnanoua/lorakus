@@ -91,11 +91,10 @@ CHAT_TOOLS: Final = (
     "assistant.plan_today",
     "assistant.set_day",
     "assistant.set_estimate",
-    # Rappels (PR 61), revus : lecture en donnees inertes ; reponse et eveil avec l'effet
+    # Rappels (PR 61), revus : lecture en donnees inertes ; reponse avec l'effet
     # d'un bouton sans confirmation (rappel vu ou repousse, verdict calcule par le Core).
     "assistant.list_reminders",
     "assistant.answer_reminder",
-    "assistant.declare_presence",
     # Module academic (PR 46), revu : une carte, rien sans clic.
     "academic.add_assessment",
     # Sergent (PR 50), revu : decoupage valide par le code, une carte, rien sans clic.

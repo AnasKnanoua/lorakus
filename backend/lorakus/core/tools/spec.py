@@ -2,8 +2,8 @@
 
 - read : lit seulement ; execute directement.
 - button : le meme effet qu'un bouton de l'interface qui n'a pas de confirmation (PR 61 :
-  rappel vu ou repousse, « je vais dormir ») ; execute directement. Jamais une donnee de
-  l'utilisateur (tache, souvenir, agenda...) : ce serait write.
+  rappel vu ou repousse) ; execute directement. Jamais une donnee de l'utilisateur (tache,
+  souvenir, agenda...) : ce serait write.
 - write : modifie les donnees de l'utilisateur ; exige sa confirmation.
 - sensitive : argent, sante, suppression, envoi a un tiers... ; confirmation ET preuve
   d'identite recente (re-authentification de moins de 10 minutes), sauf pour un outil

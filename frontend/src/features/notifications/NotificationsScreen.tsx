@@ -111,11 +111,12 @@ export function NotificationsScreen() {
           <section className="flex flex-col gap-2 text-base text-ink-muted">
             <p>
               Un rappel apparaît d'abord dans <strong className="font-medium text-ink">Ma journée</strong>. Une
-              notification ne part que s'il n'a pas été vu pendant 24 heures, une seule fois par rappel.
+              notification ne part que s'il n'a pas été vu : après 24 heures, 3 heures si l'échéance approche, tout de
+              suite si le temps manque. Une seule fois par rappel.
             </p>
             <p>
-              Jamais en dehors de la plage de travail que tu as donnée pour la journée, ni pendant tes pauses, et trois
-              par jour au plus. Sans journée donnée, ou un jour sans travail, aucune notification.
+              Elle peut arriver à toute heure, même la nuit, mais attend la fin d'un cours ou d'un rendez-vous de ton
+              agenda. Trois par jour au plus. Seul un rappel critique passe outre ces deux limites.
             </p>
           </section>
 

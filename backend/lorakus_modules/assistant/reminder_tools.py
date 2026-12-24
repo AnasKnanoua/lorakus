@@ -10,8 +10,6 @@ ensuite, sans pouvoir le changer.
   pour commencer. Titres passes par inert() : ce sont des donnees.
 - `assistant.answer_reminder` (button) : la reponse de l'utilisateur. Effet limite au
   rappel, comme les boutons de sa carte (vu, repousse) ; jamais la tache.
-- `assistant.declare_presence` (button) : « je vais dormir », « je suis debout » (comme les
-  boutons de Ma journee).
 """
 
 import uuid
@@ -23,8 +21,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from lorakus.core.account.dates import day_and_time, duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
-from lorakus.core.presence.rules import Declared
-from lorakus.core.presence.service import declare
 from lorakus.core.signals.replies import (
     ReminderNotFoundError,
     TaskUrgency,
@@ -85,14 +81,6 @@ class AnswerIn(BaseModel):
     )
     day: Literal["aujourd_hui", "demain"] | None = Field(
         default=None, description="Le jour de cette heure, s'il l'a dit."
-    )
-
-
-class PresenceIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    state: Literal["dormir", "debout"] = Field(
-        description="dormir : il va se coucher maintenant ; debout : il est réveillé."
     )
 
 
@@ -179,19 +167,6 @@ async def _answer(call: ToolCall, args: AnswerIn) -> dict[str, Any]:
     return reply
 
 
-STATES: Final[dict[str, Declared]] = {"dormir": "asleep", "debout": "awake"}
-PRESENCE_SAID: Final[dict[str, str]] = {
-    "asleep": "Noté : il dort. Plus de notification jusqu'à son réveil, sauf urgence critique.",
-    "awake": "Noté : il est debout. Les rappels peuvent de nouveau le notifier.",
-}
-
-
-async def _presence(call: ToolCall, args: PresenceIn) -> dict[str, Any]:
-    state = STATES[args.state]
-    await declare(call.session, call.user_id, state, "app", call.ports.clock())
-    return {"message": PRESENCE_SAID[state]}
-
-
 REMINDER_TOOLS: Final = [
     ToolSpec(
         "assistant.list_reminders",
@@ -213,15 +188,5 @@ REMINDER_TOOLS: Final = [
         AnswerIn,
         _answer,
         activity="A noté ta réponse au rappel",
-    ),
-    ToolSpec(
-        "assistant.declare_presence",
-        "Enregistre que l'utilisateur va dormir maintenant (« bon je dors », « je vais me "
-        "coucher ») ou qu'il est réveillé (« je suis debout »). Pas pour une intention future "
-        "(« je dormirai tard ce soir »).",
-        "button",
-        PresenceIn,
-        _presence,
-        activity="A noté que tu dors ou que tu es debout",
     ),
 ]

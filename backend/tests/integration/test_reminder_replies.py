@@ -28,7 +28,6 @@ from test_signals import (
     THURSDAY,
     TUESDAY,
     FakePusher,
-    active,
     add_device,
     at,
     cards,
@@ -56,7 +55,7 @@ from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.signals.dispatch import TelegramChannel, dispatch_due
 from lorakus.core.signals.webpush import VapidKeys
 from lorakus.core.telegram.bot import Voice
-from lorakus.core.telegram.inbox import ASLEEP, PollState, poll_round
+from lorakus.core.telegram.inbox import GREETINGS, PollState, poll_round
 from lorakus.core.telegram.prompts import REPLY_SYSTEM, UNDERSTAND_SYSTEM
 from lorakus.core.telegram.understand import Understanding
 from lorakus.db.database import Database
@@ -161,7 +160,6 @@ def test_owner_example_going_out_is_accepted_and_nothing_rings(
     # Aucune notification ne suit, meme reveille et le lendemain.
     add_device(owner)
     pusher = FakePusher()
-    active(at(9, 55, TUESDAY))
     dispatch(at(10, 0, TUESDAY), pusher)
     assert pusher.sent == [] and signals()[0][2] == "postponed"
     # La tache n'a pas bouge.
@@ -307,22 +305,13 @@ async def create_user(email: str, password: str) -> None:
     )
 
 
-def test_going_to_sleep_from_the_chat(owner: TestClient) -> None:
-    response = call(owner, "assistant.declare_presence", {"state": "dormir"}, at(23))
-    assert response.status_code == 200 and response.json()["confirmation_id"] is None
-    assert response.json()["result"]["message"].startswith("Noté : il dort")
-    assert asyncio.run(migrator_sql("SELECT state, source FROM lorakus.core_presence")) == [
-        ("asleep", "app")
-    ]
-
-
 def test_only_reply_tools_skip_the_card() -> None:
-    """Le niveau « button » n'est donne qu'a ces deux outils (revue de CHAT_TOOLS)."""
+    """Le niveau « button » n'est donne qu'a cet outil (revue de CHAT_TOOLS)."""
     registry = ModuleRegistry.from_entry_points()
     buttons = sorted(
         tool.name for manifest in registry for tool in manifest.tools if tool.risk == "button"
     )
-    assert buttons == ["assistant.answer_reminder", "assistant.declare_presence"]
+    assert buttons == ["assistant.answer_reminder"]
 
 
 # =============================================================== Telegram
@@ -391,7 +380,6 @@ def notified_on_telegram(owner: TestClient, title: str, due: date, minutes: int)
     watch(at(8))
     channel = TelegramChannel(bot, APP)
     run(lambda db: dispatch_due(db, None, at(8, 1), telegram=channel))
-    active(at(9, 55, TUESDAY))
     run(lambda db: dispatch_due(db, None, at(10, 0, TUESDAY), telegram=channel))
     assert bot.sent[-1][1].startswith("Lorakus : un rappel t'attend")
     return bot
@@ -481,17 +469,17 @@ def test_on_telegram_done_adds_the_link_written_by_the_code(
     assert tasks()[0][1] == "open"
 
 
-def test_on_telegram_a_free_sleep_phrase_sets_the_presence(
-    projects: TestClient, available: None
+@pytest.mark.parametrize("intent", ["dormir", "debout"])
+def test_on_telegram_a_sleep_phrase_only_gets_a_polite_reply(
+    projects: TestClient, available: None, intent: str
 ) -> None:
-    bot = FakeBot()
-    link(projects, bot, PollState(), at(7))
-    model = Model('{"intent": "dormir"}')
-    assert say(bot, PollState(), "bon je dors", at(23), model) == ASLEEP
-    assert asyncio.run(migrator_sql("SELECT state, source FROM lorakus.core_presence")) == [
-        ("asleep", "telegram")
-    ]
+    """D-T : aucun effet (le rappel en cours reste ouvert), et pas une idee non plus."""
+    bot = notified_on_telegram(projects, "Rapport", THURSDAY, 60)
+    model = Model(json.dumps({"intent": intent}))
+    assert say(bot, PollState(), "bon je dors", at(23, 0, TUESDAY), model) == GREETINGS[intent][1]
+    assert asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.core_presence")) == [(0,)]
     assert asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.proj_ideas")) == [(0,)]
+    assert state()[0][0] is None and replies_audited() == []
 
 
 @pytest.mark.parametrize(
@@ -542,7 +530,6 @@ def test_on_telegram_without_the_model_every_text_is_an_idea(
     say(bot, PollState(), "bon je dors", at(20, 0, TUESDAY), None)
     assert "telegram_understand" not in caplog.text  # rien d'essaye, rien de casse
     assert asyncio.run(migrator_sql("SELECT text FROM lorakus.proj_ideas")) == [("bon je dors",)]
-    assert asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.core_presence")) == [(0,)]
 
 
 # ======================================================== corpus d'attaques
