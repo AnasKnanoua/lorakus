@@ -261,6 +261,15 @@ Sans jeton, la page dit que le bot n'est pas configuré et rien ne tourne. Rotat
 
 Sans clé, l'assistant répond par son message de secours et tout message Telegram devient une idée ; la clé va aux services `api` (chat) et `worker` (messages Telegram, PR 61), à aucun autre (test `test_compose_environment.py`). Rotation ou fuite : `docs/runbooks/ai.md`.
 
+### Clé d'API Groq (PR 63, ADR 0045)
+
+1. Console Groq (https://console.groq.com) : compte **sans moyen de paiement** (offre gratuite : il ne peut pas être facturé) ; *Settings → Data Controls* : activer **Zero Data Retention** ; *API Keys* : clé `lorakus-prod` (commence par `gsk_`), copiée dans le gestionnaire de mots de passe.
+2. Après le déploiement de la PR 63 (qui apporte la nouvelle version du script), sur le serveur en tant que `deploy` : `/opt/lorakus/app/infra/deploy/init-env.sh` ne demande que la clé (saisie masquée, format vérifié).
+3. Recréer l'API et le worker pour qu'ils la lisent : `dc up -d --force-recreate api worker`.
+4. Évaluation : une **seconde** clé `lorakus-eval`, donnée à GitHub depuis le Dell : `gh secret set GROQ_EVAL_API_KEY --env model-eval` (saisie masquée), puis `gh workflow run model-eval.yml`.
+
+Sans clé, le bouton micro n'apparaît pas et un message vocal Telegram reçoit une explication ; la clé va aux services `api` (dictée) et `worker` (messages vocaux), à aucun autre (test `test_compose_environment.py`). Rotation ou fuite : `docs/runbooks/ai.md`.
+
 ### Mémoire du modèle d'embeddings (PR 37a)
 
 Mesure faite après le déploiement de la PR 37a, sur le serveur en tant que `deploy` (raccourci `dc` : `docs/runbooks/README.md`) :

@@ -106,6 +106,16 @@ class Settings(BaseSettings):
     # Reponses IA simultanees par utilisateur (dans ce processus).
     ai_concurrent_calls: int = Field(default=2, ge=1)
 
+    # --- Voix (PR 63, ADR 0045) ---
+    # Cle de l'API Groq (transcription Whisper) ; vide = pas de dictee ni de messages vocaux
+    # (faux fournisseur en developpement). Fournie a l'API (bouton micro) et au worker
+    # (messages vocaux Telegram). `ai_kill_switch` coupe aussi la transcription.
+    groq_api_key: SecretStr = SecretStr("")
+    # Rythme par utilisateur, compte en base comme les appels au modele. 150 dictees de deux
+    # minutes au plus font 5 h d'audio : sous la limite gratuite de Groq (8 h par jour).
+    speech_calls_per_minute: int = Field(default=10, ge=1)
+    speech_calls_per_day: int = Field(default=150, ge=1)
+
     # --- Notifications Web Push (P5, ADR 0042) ---
     # Paire VAPID creee par init-env.sh (P-256, en hexadecimal). Le worker, qui envoie, recoit
     # les deux ; l'API ne recoit que la publique (donnee aux navigateurs a l'abonnement).

@@ -176,6 +176,10 @@ jobs:
         method: GET
         headers:
           - "Cookie: __Host-lorakus_session=${LORAKUS_ZAP_SESSION}"
+      - url: https://lorakus.localhost/api/v1/speech
+        method: GET
+        headers:
+          - "Cookie: __Host-lorakus_session=${LORAKUS_ZAP_SESSION}"
       - url: https://lorakus.localhost/api/v1/telegram
         method: GET
         headers:

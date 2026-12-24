@@ -19,8 +19,9 @@ import structlog
 from prometheus_client import Gauge
 
 from lorakus.ai.catalog import Catalog
-from lorakus.ai.providers import build_providers
+from lorakus.ai.providers import build_providers, build_speech
 from lorakus.ai.router import ModelRouter
+from lorakus.ai.speech import Transcriber
 from lorakus.ai.usage import UsageStore
 from lorakus.core.events.bus import bus
 from lorakus.core.events.relay import OutboxRelay
@@ -28,7 +29,7 @@ from lorakus.core.identity.crypto import FieldCipher
 from lorakus.core.jobs.port import registry as job_registry
 from lorakus.core.jobs.procrastinate_queue import ProcrastinateQueue
 from lorakus.core.modules.registry import ModuleRegistry
-from lorakus.core.ratelimit.service import AICallQuota, RateLimiter
+from lorakus.core.ratelimit.service import AICallQuota, RateLimiter, SpeechCallQuota
 from lorakus.core.signals import jobs as signal_jobs
 from lorakus.core.telegram import jobs as telegram_jobs
 from lorakus.core.telegram import setup as telegram_setup
@@ -87,6 +88,8 @@ async def run() -> None:
         instrument_database(database.engine)
     telegram_jobs.UNDERSTANDING = understanding(settings, database)
     log.info("telegram_understanding", enabled=telegram_jobs.UNDERSTANDING is not None)
+    telegram_jobs.TRANSCRIBER = transcriber(settings, database)
+    log.info("telegram_voice", enabled=telegram_jobs.TRANSCRIBER.available)
     queue = ProcrastinateQueue(settings, database, job_registry)
     relay = OutboxRelay(database, bus)
     stop = asyncio.Event()
@@ -127,6 +130,20 @@ def understanding(settings: Settings, database: Database) -> Understanding | Non
         max_concurrent_per_user=settings.ai_concurrent_calls,
     )
     return Understanding(router, settings.public_origin or telegram_jobs.DEFAULT_APP_URL)
+
+
+def transcriber(settings: Settings, database: Database) -> Transcriber:
+    """La transcription des messages vocaux Telegram (PR 63) : meme fournisseur, meme coupure
+    et memes limites par utilisateur que la dictee de l'application (comptes en base)."""
+    return Transcriber(
+        build_speech(settings),
+        SpeechCallQuota(
+            RateLimiter(database),
+            per_minute=settings.speech_calls_per_minute,
+            per_day=settings.speech_calls_per_day,
+        ),
+        kill_switch=settings.ai_kill_switch,
+    )
 
 
 def healthy() -> bool:
