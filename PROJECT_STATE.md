@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-24 (passage à Claude Code, D-Q ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-24 (passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -241,6 +241,7 @@
 
 ## Décisions prises récemment
 
+- 2026-12-24 — D-R : les PR sont ouvertes et fusionnées sans demander quand la CI est verte ; seul le déploiement demande l'accord du propriétaire.
 - 2026-12-13 — D-M : rappels intelligents (remplace D1) ; D-N : gel des fonctionnalités levé, découpage PR 59 à 64 (`ROADMAP.md`).
 - 2026-11-25 — D-L : UptimeRobot pour la disponibilité vue d'Internet (sonde HTTP sur `/api/health/ready`, 5 minutes, Discord et e-mail) ; libellé « D-F » abandonné, déjà pris le 2026-11-18. Délais mesurés à l'exercice du 2026-11-27.
 - 2026-11-21 — P5 (ADR 0042) : un module propose (signal), le Core décide (politique pure) ; niveau 1 = carte dans Ma journée, niveau 2 = notification Web Push après 24 h sans réponse, une fois par cause ; heures calmes = tout ce qui est hors de la plage de travail donnée pour le jour (rien de supposé) ; 3 notifications par jour ; jamais deux fois (contrainte d'unicité avant l'envoi, aucune reprise) ; Web Push maison sur `cryptography` plutôt que `pywebpush` (SSRF) ; clé VAPID privée au seul worker ; pas de Context Engine ; Telegram en second canal sans contenu. PR 52 et 53 proposées regroupées en une seule à la demande du propriétaire.
@@ -315,18 +316,27 @@
 - Exception Trivy pour le SDK Anthropic : `infra/ci/trivy-secret.yaml`, à revoir à chaque mise à jour du SDK (`docs/runbooks/pitfalls.md`).
 - Clé B2 par machine (`DEPLOYMENT.md` §7.2) : état inconnu au 2026-11-28, le propriétaire ne se souvient pas de l'avoir fait. À vérifier sur la page « Application Keys » de Backblaze (présence de `lorakus-prod-backup` et `lorakus-dell-restore`) ; tant que ce n'est pas vérifié, la considérer comme encore partagée.
 
+- **Alertes Dependabot : aucune ouverte au 2026-12-24.** Corrigées ce jour-là : `vite` 8.3.7 (PR #123), `cross-spawn` 7.1.2 (#116), `filelock` 4.3.0 (#107) et `minimatch` 11.0.12, amené par une mise à jour normale d'ESLint et de typescript-eslint, sans `overrides` (#133). Seul `filelock` est dans une image de production (API), et le code de Lorakus ne l'importe pas directement : il part au prochain déploiement. Trois alertes sur des outils de développement (`semver` deux fois, `parse5`) ont été fermées automatiquement par GitHub, sans correctif.
+- **Images de production en retard sur des correctifs de sécurité** (vu le 2026-12-24 ; Dependabot ne crée pas d'alerte pour les images Docker, seulement des PR) :
+  - PostgreSQL 18.6 → 18.7 (PR #102) : une cinquantaine de CVE dans les notes de version. À faire en premier. Pas de restauration nécessaire. Les index que les notes demandent de reconstruire (`bpchar`, `gist_trgm_ops`) n'existent pas dans les migrations de Lorakus, qui n'a que des index ordinaires (btree).
+  - Caddy 2.11.7 → 2.11.9 (PR #100), seul service public : les failles corrigées touchent surtout PHP/FastCGI et des options que le `Caddyfile` n'utilise pas ; aucune ne paraît exploitable ici (lecture des notes, pas d'essai).
+  - Grafana 13.3.1 (PR #103), Loki 3.7.10 (#99) et Alertmanager 0.35.0 (#88) : correctifs de sécurité aussi, sur des services qui ne sont pas publics.
+- Tests frontend en local : avec le réglage normal de Vitest (24 processus sur le Dell), 3 à 7 tests échouent parce que le premier affichage dépasse une seconde (vu le 2026-12-24, sur `main` aussi) ; `pnpm vitest run --maxWorkers=4` passe (191 sur 191), la CI aussi.
+
 ## Dette technique acceptée
 
 - Aucune.
 
 ## Pour reprendre
 
-Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est chargé à chaque session et dit comment travailler ; ce fichier dit où on en est.
+Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est chargé à chaque session et dit comment travailler ; ce fichier dit où on en est. Les PR sont fusionnées sans demander, le déploiement attend l'accord du propriétaire (D-R).
 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
 3. PR 65 : simplifier l'interface (maquettes validées avant tout code).
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
+
+**À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).
 
 **Constaté le 2026-12-20 et 2026-12-21** : rétention zéro activée chez Groq (2026-12-21) ; clé d'évaluation Anthropic expirée le 2026-12-18 (`lorakus-model-eval`), remplacée par `lorakus-eval` (expiration choisie par le propriétaire) ; la clé de production `lokarus-prod` n'expire pas ; banc `speech` : 23 % de mots faux sur la voix de synthèse (Groq turbo, résultat identique sur deux passages) ; message vocal Telegram vérifié par le propriétaire.
