@@ -38,6 +38,8 @@ class ModuleResponse(BaseModel):
     permissions: list[str]
     depends_on: list[str]
     frontend: FrontendResponse | None
+    # Module indispensable (PR 59) : ce que l'utilisateur perd s'il est desactive.
+    essential: str | None
 
 
 class ModuleUpdateRequest(BaseModel):
@@ -62,6 +64,7 @@ def _response(state: ModuleState) -> ModuleResponse:
         frontend=(
             FrontendResponse(**manifest.frontend.model_dump()) if manifest.frontend else None
         ),
+        essential=manifest.essential,
     )
 
 

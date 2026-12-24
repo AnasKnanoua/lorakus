@@ -100,6 +100,10 @@ jobs:
         method: GET
         headers:
           - "Cookie: __Host-lorakus_session=${LORAKUS_ZAP_SESSION}"
+      - url: https://lorakus.localhost/api/v1/account/presence
+        method: GET
+        headers:
+          - "Cookie: __Host-lorakus_session=${LORAKUS_ZAP_SESSION}"
       - url: https://lorakus.localhost/api/v1/account/settings
         method: GET
         headers:
@@ -169,6 +173,10 @@ jobs:
         headers:
           - "Cookie: __Host-lorakus_session=${LORAKUS_ZAP_SESSION}"
       - url: https://lorakus.localhost/api/v1/projects/projects
+        method: GET
+        headers:
+          - "Cookie: __Host-lorakus_session=${LORAKUS_ZAP_SESSION}"
+      - url: https://lorakus.localhost/api/v1/speech
         method: GET
         headers:
           - "Cookie: __Host-lorakus_session=${LORAKUS_ZAP_SESSION}"

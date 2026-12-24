@@ -18,6 +18,7 @@ from anthropic.types import (
     AssistantMessageParam,
     MessageParam,
     TextBlockParam,
+    ThinkingConfigDisabledParam,
     ToolChoiceAutoParam,
     ToolChoiceNoneParam,
     ToolParam,
@@ -138,6 +139,10 @@ class AnthropicProvider:
                 if request.tool_choice == "none"
                 else ToolChoiceAutoParam(type="auto")
             )
+        if request.reasoning == "off":
+            # Accepte par Claude Haiku 5.5 a l'effort par defaut (medium) : documentation
+            # « What's new in Claude Haiku 5.5 », consultee le 2026-12-13.
+            extra["thinking"] = ThinkingConfigDisabledParam(type="disabled")
         try:
             stream = await self._client.messages.create(
                 model=model,

@@ -14,6 +14,7 @@ Boîte d'idées, projets et tâches de projet. Chaque tâche de projet crée **s
 Non couvert pour l'instant (aucun consommateur) : renommer un projet ou une tâche, rouvrir, désarchiver une idée, rappel proactif d'un projet qui dort (signaux, P5), découpage d'une tâche de projet par le Sergent depuis la page (il passe par le chat, `focus.split_task`).
 
 - **Capture par Telegram** (PR 54) : le module fournit le port `capture` du Core (`capture.py`). Un message envoyé au bot lié devient une idée de la boîte, provenance `telegram` (migration `projects_0002`, contrainte `ck_proj_ideas_source` ; la descente les range en `user`), sans carte ; mêmes règles que la page (500 caractères, pas de doublon, 300 au plus), refus renvoyés tels quels au bot. Le texte n'est jamais lu par un modèle à la réception ; l'outil de liste le rend par `inert()`.
+- **Bouton « Noter une idée »** (PR 62) : le même port `capture`, appelé par la route du Core `POST /api/v1/capture` (canal `app`). L'idée garde la provenance `user`, comme dans la page (c'est l'utilisateur qui écrit dans l'application) ; seul le journal d'audit (`projects.idea_add`) note le canal `app`. Mêmes règles et mêmes refus, renvoyés tels quels à l'interface (422), ou 409 si le module est désactivé.
 
 ## Approche (programmation classique, ML ou LLM)
 

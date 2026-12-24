@@ -52,3 +52,15 @@ Le briefing du lendemain est une préparation (ADR 0028) montrée en tête de Ma
 - **Capture** : le Core définit un port `Capture` (`lorakus/core/capture.py`), fourni par un seul module au plus (`manifest.capture`, vérifié au chargement). `projects` le fournit : le texte devient une idée de la boîte (provenance `telegram`), sans carte de confirmation (D7 : une idée n'engage rien, elle s'archive ou se supprime). Le texte reste une donnée : il n'est jamais lu par un modèle à la réception ; il est rendu par `inert()` quand l'outil de liste le montre au modèle (31 attaques du corpus rejouées dans un message). Module désactivé : « Boîte d'idées désactivée », rien n'est écrit.
 - **Second canal** : la case « rappels sans détail » ajoute la discussion aux appareils du niveau 2. Le message ne dit jamais la cause (« Lorakus : un rappel t'attend. Ouvre Ma journée : … ») : les serveurs de Telegram lisent les messages d'un bot. Même budget, mêmes heures, même règle « jamais deux fois » : une intervention, plusieurs appareils.
 - **Rejeté** : webhook (route publique et secret partagé de plus, pour un seul utilisateur) ; liaison par `/start <jeton>` dans un lien profond (le jeton finirait dans l'historique de Telegram) ; le détail du rappel sur Telegram.
+
+## Amendement du 2026-12-13 : D1 remplacée (rappels intelligents)
+
+La recette du 2026-12-13 a montré que D1 (aucune notification sans cadre du jour donné par l'utilisateur) ne marche pas en usage réel : le propriétaire ne donne pas de plage de travail, et ses horaires vont de la nuit blanche au coucher à 22 h. D1 est remplacée par D-M (`DECISIONS.md`) : quand prévenir est décidé par des règles, d'après l'agenda, l'activité récente et l'urgence calculée ; la réponse à un rappel est comprise et formulée par le modèle, le verdict reste calculé par des règles. La règle « aucun modèle de langage dans les rappels » devient : aucun modèle de langage dans la décision de prévenir ni dans le verdict. Détail dans l'ADR 0044 (PR 60).
+
+## Amendement du 2026-12-14 (PR 62) : le bouton de capture
+
+Le port `Capture` sert un second canal : le bouton « Noter une idée », toujours visible en bas à droite de l'application, envoie son texte à `POST /api/v1/capture`. Le Core retrouve le module de capture et vérifie qu'il est activé (`lorakus.core.capture.capture_text`, partagé avec le bot Telegram), puis lui confie le texte avec le canal `app`. La décision D6 tient : aucune carte, aucun modèle, c'est l'utilisateur qui écrit. L'interface ne connaît aucun module ; la dictée (PR 63) passera par la même route.
+
+## Amendement du 2026-12-20 (PR 63) : la voix dans la capture
+
+Le bouton « Noter une idée » a un micro : le texte dicté arrive dans le champ, l'utilisateur le relit puis l'envoie par la même route (`POST /api/v1/capture`) ; la dictée elle-même passe par `POST /api/v1/speech/transcriptions`, qui ne garde rien. Un message vocal au bot Telegram est transcrit par le même moteur, puis traité comme un message écrit (compris, ou rangé comme idée) ; la réponse dit ce qui a été entendu. D6 tient : rien n'est rangé sans que l'utilisateur l'ait dit ou envoyé lui-même. Détail dans l'ADR 0045.

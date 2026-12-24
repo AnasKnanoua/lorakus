@@ -1,6 +1,6 @@
 # ADR-0040 — Outils dans le chat : cartes de confirmation
 
-- **Statut** : Accepté (2026-11-14, plan validé par le propriétaire le 2026-11-13, PR 38)
+- **Statut** : Accepté (2026-11-14, plan validé par le propriétaire le 2026-11-13, PR 38 ; amendé le 2026-12-14, PR 62 : deux suppressions confirmées d'un clic)
 - **Date** : 2026-11-14
 - **Revue prévue** : à chaque nouvel outil proposé au chat ; avant toute ouverture commerciale
 
@@ -87,3 +87,17 @@ Ajoutés à `CHAT_TOOLS` après revue, proposés seulement si le module `project
 - `projects.add_task` (`write`) : une tâche dans un projet existant, retrouvé par son nom sans casse ni accents ; projet inconnu ou terminé, doublon, échéance passée : refusés avant toute carte.
 
 Pas de changement de prompt système : les consignes sont dans les descriptions des outils. Corpus : position 9 (idée, nom de projet et titre de tâche piégés). Banc : 3 cas (36 au total : 13 de sécurité, 23 de qualité, non encore mesurés avec le vrai modèle).
+
+## Amendement du 2026-12-13 (PR 61) : le niveau `button`
+
+Nouveau niveau de risque, entre `read` et `write` : `button`. Un outil `button` s'exécute sans carte, parce qu'il a **l'effet exact d'un bouton de l'interface qui n'a pas de confirmation**, et rien d'autre ; il ne touche jamais une donnée de l'utilisateur (tâche, souvenir, agenda, cadre du jour : ce serait `write`). Il est montré dans le chat comme un outil `read` (« A noté… ») et audité (`tools.execute` avec `risk`). Seuls deux outils l'ont, vérifié par un test : `assistant.answer_reminder` (rappel vu, ou repoussé jusqu'à une heure bornée, verdict calculé par le Core : ADR 0044) et `assistant.declare_presence` (« je vais dormir », « je suis debout »). Ils ne comptent pas dans les 3 cartes par message. Le modèle ne peut toujours confirmer aucune carte.
+
+## Amendement du 2026-12-14 (PR 62) : une suppression se confirme d'un clic
+
+Le point 2 exigeait, pour confirmer toute carte `sensitive`, une preuve d'identité de moins de 10 minutes. Aujourd'hui, les seuls outils `sensitive` du chat sont deux suppressions (`assistant.forget_memory`, `assistant.delete_task`), et le propriétaire veut les confirmer par un simple « Es-tu sûr ? » (amendement de l'ADR 0039). Décision :
+
+- **Exemption par outil, jamais par niveau** : `ToolSpec.proof_exempt` (refusé au chargement pour un outil qui n'est pas `sensitive`). Ces deux suppressions l'ont ; la route de confirmation demande au `ToolRuntime` si l'action exige une preuve (`needs_identity_proof`) au lieu de lire seulement son niveau. Un nouvel outil `sensitive` (argent, envoi à un tiers…) garde la preuve **par défaut** : l'exempter est une décision écrite ici, et la liste est figée par un test (`tests/contract/test_reauth_routes.py`). Écarté : retirer la preuve pour tout le niveau `sensitive`, que le test du faux outil de paiement (`alpha.pay`) a montré dangereux pour un futur outil.
+- **La carte est le « Es-tu sûr ? »** : une carte `sensitive` s'intitule « Action définitive à confirmer », avec un bouton « Confirmer » rouge ; le mot de passe n'y est demandé que si le serveur l'exige (plus jamais pour ces deux suppressions).
+- Inchangé : le modèle ne reçoit jamais l'identifiant de la carte et ne peut rien confirmer ; une carte ne sert qu'une fois ; tout est audité. La preuve d'identité reste exigée pour l'export des données et les changements du compte.
+
+Tests : `test_forget_is_confirmed_by_the_card_alone` et `test_delete_is_confirmed_by_the_card_alone` (preuve vieille d'une heure, rien avant le clic, une seule exécution), `test_sensitive_tool_needs_a_recent_proof_of_identity` inchangé, liste des exemptions et garde du `ToolSpec`, carte du chat (`actions.test.tsx`, les deux cas). Mutations : exemption retirée de chaque outil, exemption ignorée, plus jamais de preuve, garde du `ToolSpec` retirée, exemption ajoutée à un autre outil, branche de la preuve retirée de la carte : toutes détectées.

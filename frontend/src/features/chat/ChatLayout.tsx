@@ -6,6 +6,8 @@ import { useCallback, useMemo, useState } from "react";
 import { AssistantDisabledError } from "@/api/assistant";
 import { Orb } from "@/components/Orb";
 import { TimezoneBanner } from "@/features/account/TimezoneBanner";
+import { CaptureButton } from "@/features/capture/CaptureButton";
+import { EssentialModulesBanner } from "@/features/modules/EssentialModulesBanner";
 import { cn } from "@/lib/cn";
 import { conversationsQuery } from "@/lib/queries";
 import { useSwipeToClose, useSwipeToOpen } from "@/lib/useSwipeToClose";
@@ -108,12 +110,20 @@ export function ChatLayout() {
               <Orb thinking className="size-8" />
               <span className="sr-only">Chargement…</span>
             </div>
-          ) : disabled ? (
-            <EnableAssistant />
           ) : (
             <>
-              <TimezoneBanner />
-              <Outlet />
+              {/* Au-dessus de tout, ecran d'activation de l'assistant compris (PR 59). */}
+              <EssentialModulesBanner />
+              {/* Noter une idée depuis n'importe quelle page, assistant désactivé compris (PR 62). */}
+              <CaptureButton />
+              {disabled ? (
+                <EnableAssistant />
+              ) : (
+                <>
+                  <TimezoneBanner />
+                  <Outlet />
+                </>
+              )}
             </>
           )}
         </main>

@@ -36,6 +36,7 @@ from lorakus.core.memory.service import MemoryService
 from lorakus.core.modules.service import ModuleService
 from lorakus.core.planning.models import AgendaEntry, PlanningDay, Task
 from lorakus.core.preparations.models import PreparationRow
+from lorakus.core.presence.models import PresenceRow
 from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
 from lorakus.core.signals.webpush import push_host
 from lorakus.core.telegram.models import TelegramLink
@@ -335,8 +336,19 @@ class DataExportService:
                 .mappings()
                 .all()
             )
+            presence = (
+                (
+                    await session.execute(
+                        select(PresenceRow.state, PresenceRow.declared_at, PresenceRow.source)
+                    )
+                )
+                .mappings()
+                .all()
+            )
         return {
             "telegram": [dict(row) for row in telegram],
+            # Derniere declaration « je vais dormir » / « je suis debout » (PR 60, ADR 0044).
+            "presence": [dict(row) for row in presence],
             "preparations": [dict(row) for row in preparations],
             "signals": [dict(row) for row in signals],
             "interventions": [dict(row) for row in interventions],

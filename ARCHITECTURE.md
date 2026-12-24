@@ -80,7 +80,7 @@ Le DDD complet (agrégats, repositories systématiques) n'est appliqué que là 
 | `modules` | Découverte (entry points `lorakus.modules`), manifeste, résolution des dépendances, config validée, activation par utilisateur, health checks | `ModuleContext` | 2 |
 | `events` | Outbox transactionnelle relayée par le worker, livraison au moins une fois, handlers idempotents | `EventPublisher`, décorateur `@on` | 2 |
 | `jobs` | Jobs différés et périodiques, port `JobQueue` (implémentation Procrastinate) | `@job`, `@periodic` | 2 |
-| `tools` | Registre des outils IA, validation des arguments, permission, niveau de risque (`read`, `write`, `sensitive`), confirmation utilisateur, audit | `@tool` | 2 |
+| `tools` | Registre des outils IA, validation des arguments, permission, niveau de risque (`read`, `button`, `write`, `sensitive`), confirmation utilisateur, audit | `@tool` | 2 |
 | `audit` | Journal append-only des actions sensibles | `Audit.record` | 2 |
 | `storage` | Fichiers (pièces jointes, médias, imports, exports) derrière le port `BlobStore` : disque local puis stockage compatible S3 (ADR 0024) | `BlobStore` | 3 |
 | `agents` | Registre des spécialistes, contrat question/rapport, orchestrateur, filtre de confidentialité, préparations, file d'approbation, traçabilité `core_agent_runs` (ADR 0025 à 0028) | `SpecialistProfile`, `Orchestrator` | 2 → 5 |

@@ -2,7 +2,8 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { listAssessments, listCourses } from "@/api/academic";
 import { listIdeas, listProjects } from "@/api/projects";
-import { getAccountSettings } from "@/api/account";
+import { getAccountSettings, getPresence } from "@/api/account";
+import { listModules } from "@/api/modules";
 import { getToday } from "@/api/planning";
 import { getPushInfo, listReminders } from "@/api/notifications";
 import { listPreparations } from "@/api/preparations";
@@ -49,6 +50,22 @@ export const memorySearchQuery = (q: string) =>
     queryFn: () => searchFacts(q),
     staleTime: 30_000,
   });
+
+/** Modules et leur etat (PR 59) : le bandeau des modules indispensables les relit au retour
+ * sur l'onglet, pour voir un module desactive ailleurs (chat, autre appareil). */
+export const modulesQuery = queryOptions({
+  queryKey: ["modules"],
+  queryFn: listModules,
+  staleTime: 60_000,
+});
+
+/** Eveil estime (PR 60) : relu chaque minute, il change avec l'activite. */
+export const presenceQuery = queryOptions({
+  queryKey: ["account", "presence"],
+  queryFn: getPresence,
+  staleTime: 30_000,
+  refetchInterval: 60_000,
+});
 
 export const accountSettingsQuery = queryOptions({
   queryKey: ["account", "settings"],

@@ -1,9 +1,14 @@
 """Outils : ce qu'un module permet de FAIRE, declare avec son niveau de risque (ADR 0012).
 
 - read : lit seulement ; execute directement.
+- button : le meme effet qu'un bouton de l'interface qui n'a pas de confirmation (PR 61 :
+  rappel vu ou repousse, « je vais dormir ») ; execute directement. Jamais une donnee de
+  l'utilisateur (tache, souvenir, agenda...) : ce serait write.
 - write : modifie les donnees de l'utilisateur ; exige sa confirmation.
 - sensitive : argent, sante, suppression, envoi a un tiers... ; confirmation ET preuve
-  d'identite recente (re-authentification de moins de 10 minutes).
+  d'identite recente (re-authentification de moins de 10 minutes), sauf pour un outil
+  declare `proof_exempt` : une suppression qui se confirme par la carte seule (PR 62, ADR 0040).
+  Par defaut, un nouvel outil sensitive exige la preuve : l'exemption est une decision ecrite.
 Les arguments sont valides par un schema avant toute execution.
 
 Un outil write ou sensitive fournit `summary` : le texte de la carte de confirmation, ecrit
@@ -23,7 +28,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.memory.service import MemoryService
 
-Risk = Literal["read", "write", "sensitive"]
+Risk = Literal["read", "button", "write", "sensitive"]
+# Executes sans carte de confirmation.
+DIRECT: Final = frozenset({"read", "button"})
 TOOL_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{1,30}\.[a-z][a-z0-9_]{1,60}$")
 MAX_RESULT_CHARS: Final = 4000
 MAX_SUMMARY_CHARS: Final = 700
@@ -68,6 +75,8 @@ class ToolSpec:
 
     activity : courte phrase affichee quand un outil read a servi (ex. « A consulté ta
     mémoire ») ; par defaut, la description.
+    proof_exempt : outil sensitive confirme par le seul clic sur sa carte, sans preuve
+    d'identite recente (PR 62 : les suppressions de souvenirs et de taches).
     """
 
     name: str
@@ -77,16 +86,19 @@ class ToolSpec:
     handler: ToolHandler
     summary: ToolSummary | None = None
     activity: str | None = None
+    proof_exempt: bool = False
 
     def __post_init__(self) -> None:
         if not TOOL_NAME.fullmatch(self.name):
             raise ValueError(f"nom d'outil invalide : {self.name} (forme module.action)")
         if not self.description.strip():
             raise ValueError(f"outil {self.name} : description obligatoire")
-        if self.risk != "read" and self.summary is None:
+        if self.risk not in DIRECT and self.summary is None:
             raise ValueError(
                 f"outil {self.name} : une action {self.risk} decrit sa carte (summary)"
             )
+        if self.proof_exempt and self.risk != "sensitive":
+            raise ValueError(f"outil {self.name} : seule une action sensitive peut etre exemptee")
 
 
 class ToolError(Exception):

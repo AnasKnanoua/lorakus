@@ -1,6 +1,8 @@
 import { ArrowUp } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import { COMPOSER_CLEARANCE_VAR } from "@/features/capture/CaptureButton";
+import { DictationButton } from "@/features/speech/DictationButton";
 import { cn } from "@/lib/cn";
 
 export const MAX_MESSAGE_CHARS = 8000;
@@ -17,8 +19,9 @@ function enterSends(): boolean {
  *   fondu qui laisse deviner les messages qui defilent derriere (aucune ligne de separation).
  * - Les deux portent le nom de transition « composer » : en passant de l'accueil a la
  *   conversation, le navigateur fait glisser le champ du centre vers le bas.
- * - leading / trailing : emplacements reserves aux futurs outils (piece jointe, micro, choix
- *   du modele). Rien n'y est affiche tant que la fonction n'existe pas.
+ * - Micro (PR 63) : la dictee ajoute le texte entendu au champ, sans l'envoyer ; on le relit.
+ * - leading / trailing : emplacements reserves aux futurs outils (piece jointe, choix du
+ *   modele). Rien n'y est affiche tant que la fonction n'existe pas.
  */
 export function Composer({
   onSend,
@@ -41,7 +44,9 @@ export function Composer({
   footer?: ReactNode;
 }) {
   const [text, setText] = useState("");
+  const [dictationError, setDictationError] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const docked = useRef<HTMLDivElement>(null);
   const labelId = useId();
   const errorId = useId();
   const trimmed = text.trim();
@@ -57,12 +62,35 @@ export function Composer({
     }
   }, [text]);
 
+  // Champ en bas de la conversation : le bouton « Noter une idée » se pose juste au-dessus
+  // (PR 62), quelle que soit la hauteur du champ (texte sur plusieurs lignes, erreur).
+  useEffect(() => {
+    const el = docked.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const update = () => {
+      root.style.setProperty(COMPOSER_CLEARANCE_VAR, `${String(el.offsetHeight)}px`);
+    };
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty(COMPOSER_CLEARANCE_VAR);
+    };
+  }, [variant]);
+
   function send() {
     if (canSend) {
       onSend(trimmed);
       setText("");
       area.current?.focus();
     }
+  }
+
+  function dictated(heard: string) {
+    setText((current) => (current.trim() === "" ? heard : `${current.trimEnd()} ${heard}`));
+    area.current?.focus();
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -105,6 +133,7 @@ export function Composer({
         className="max-h-56 min-h-10 flex-1 resize-none bg-transparent py-2 text-reading leading-6 text-ink outline-none placeholder:text-ink-faint disabled:opacity-60"
       />
       {trailing}
+      <DictationButton onText={dictated} onError={setDictationError} disabled={disabled} />
       <button
         type="button"
         aria-label="Envoyer"
@@ -121,10 +150,19 @@ export function Composer({
     </div>
   );
 
-  const error = tooLong && (
-    <p id={errorId} role="alert" className="mt-2 px-4 text-sm text-danger">
-      Message trop long : {text.length} caractères sur {MAX_MESSAGE_CHARS} au maximum.
-    </p>
+  const error = (
+    <>
+      {tooLong && (
+        <p id={errorId} role="alert" className="mt-2 px-4 text-sm text-danger">
+          Message trop long : {text.length} caractères sur {MAX_MESSAGE_CHARS} au maximum.
+        </p>
+      )}
+      {dictationError !== null && (
+        <p role="alert" className="mt-2 px-4 text-sm text-danger">
+          {dictationError}
+        </p>
+      )}
+    </>
   );
 
   if (variant === "hero") {
@@ -138,7 +176,7 @@ export function Composer({
   }
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
+    <div ref={docked} className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
       {/* Fondu : les messages s'effacent sous le champ au lieu d'etre coupes par une ligne. */}
       <div className="h-8 bg-gradient-to-t from-background to-transparent" />
       <div className="pointer-events-auto bg-background px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">

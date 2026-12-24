@@ -29,3 +29,16 @@ max_output_tokens = 1024
 chain = ["anthropic:claude-haiku-5-5", "fake:echo"]
 max_input_tokens = 8000
 max_output_tokens = 600
+
+# Messages Telegram (PR 61) : comprendre la reponse a un rappel (intention d'une liste fermee,
+# JSON court), puis formuler le verdict calcule par les regles. Sans reponse du modele : le
+# message devient une idee, ou la reponse est un texte fixe.
+[tasks."telegram.understand"]
+chain = ["anthropic:claude-haiku-5-5", "fake:echo"]
+max_input_tokens = 2000
+max_output_tokens = 300
+
+[tasks."telegram.reply"]
+chain = ["anthropic:claude-haiku-5-5", "fake:echo"]
+max_input_tokens = 2000
+max_output_tokens = 160

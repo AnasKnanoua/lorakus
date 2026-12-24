@@ -21,6 +21,7 @@ import { todayQuery } from "@/lib/queries";
 import { NAV_ITEMS } from "@/navigation";
 
 import { Briefing } from "./Briefing";
+import { Presence } from "./Presence";
 import { Reminders } from "./Reminders";
 
 /** Premier message envoyé par « Organiser ma journée avec Lorakus ». */
@@ -40,13 +41,14 @@ export function TodayScreen() {
     <>
       <TopBar />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-16 sm:px-6">
+        <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-24 sm:px-6">
           <header className="pt-2 pb-6">
             <h1 className="text-2xl font-semibold">Ma journée</h1>
             <p className="mt-1 text-sm text-ink-faint first-letter:uppercase">
               {today.data ? longDate(today.data.day) : " "}
             </p>
           </header>
+          <Presence />
           {today.isPending ? (
             <p className="text-sm text-ink-faint" aria-busy="true">
               Chargement…

@@ -158,6 +158,9 @@ def test_the_model_sees_only_the_chat_tools_with_wire_names(
             "assistant__plan_today",
             "assistant__set_day",
             "assistant__set_estimate",
+            "assistant__list_reminders",
+            "assistant__answer_reminder",
+            "assistant__declare_presence",
         ]
     )
     assert "Une carte s'affiche" in requests(provider)[0].system
@@ -318,7 +321,8 @@ def test_update_card_shows_before_and_after(owner: TestClient, conversation: str
     assert facts(owner) == ["Révise le matin"]
 
 
-def test_forget_needs_a_recent_proof_of_identity(owner: TestClient, conversation: str) -> None:
+def test_forget_is_confirmed_by_the_card_alone(owner: TestClient, conversation: str) -> None:
+    """PR 62 : oublier se confirme par le clic sur la carte, sans preuve d'identite."""
     fact_id = add_fact(owner, "Habite à Clichy", "identity")
     use_model(owner, FakeReply("", tool_calls=((FORGET, {"fact_id": fact_id}),)), "Voilà.")
     card = of(send(owner, conversation, "Oublie où j'habite"), "card")[0]
@@ -329,15 +333,11 @@ def test_forget_needs_a_recent_proof_of_identity(owner: TestClient, conversation
             "UPDATE lorakus.core_sessions SET reauthenticated_at = now() - interval '1 hour'"
         )
     )
+    assert facts(owner) == ["Habite à Clichy"]  # rien sans le clic
     url = f"/api/v1/tools/confirmations/{card['confirmation_id']}"
-    refused = owner.post(url)
-    assert refused.status_code == 403
-    assert refused.json()["detail"]["code"] == "reauth_required"
-    assert facts(owner) == ["Habite à Clichy"]
-    reauth = owner.post("/api/v1/auth/reauth", json={"password": OWNER_PASSWORD})
-    assert reauth.status_code == 204
     assert owner.post(url).status_code == 200
     assert facts(owner) == []
+    assert owner.post(url).status_code == 409  # une seule fois
 
 
 def test_unknown_fact_gives_no_card_and_an_error_to_the_model(

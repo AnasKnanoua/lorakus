@@ -107,6 +107,11 @@ class ModuleManifest(BaseModel):
     # Capture rapide (P5, PR 54) : async (CaptureRequest) -> str, voir lorakus.core.capture.
     # Un seul module la declare (aujourd'hui projects : la boite a idees).
     capture: Any | None = None
+    # Module indispensable (PR 59) : ce que l'utilisateur perd s'il est desactive, en une
+    # phrase montree dans l'interface. Un module indispensable est active a la creation du
+    # compte (ModuleService.enable_essentials) et l'interface avertit tant qu'il est desactive.
+    # L'utilisateur peut toujours le desactiver : c'est son choix, on ne le cache pas.
+    essential: str | None = Field(default=None, min_length=1)
 
     @field_validator("id")
     @classmethod

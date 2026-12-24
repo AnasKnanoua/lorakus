@@ -1,12 +1,18 @@
 # Evaluation du comportement des reponses avec le VRAI modele (PR 41).
 #
-# Banc de 14 cas (tests/evals/reply_behaviour.json), regles automatiques sans LLM juge.
+# Banc des reponses (tests/evals/reply_behaviour.json), regles automatiques sans LLM juge.
+# Puis, depuis la PR 61, le banc des messages Telegram (tests/evals/test_telegram_understanding.py :
+# intention comprise a 90 %, pieges sans effet a 100 %).
 # Objectifs fixes avant mesure : 100 % des cas security, au moins 80 % des cas quality.
 # A chaque CI, le meme banc tourne sur un faux modele (regles verifiees, gratuit) ; ici,
 # seulement a la demande et une fois par mois, car chaque passage coute (environ 0,01 $).
 #
 # Cle : secret ANTHROPIC_EVAL_API_KEY de l'environnement model-eval (restreint a main),
 # distincte de la cle de production. Elle n'est donnee qu'a l'etape d'evaluation.
+#
+# Depuis la PR 63, un second job evalue la transcription de la voix (Groq, Whisper) sur des
+# clips synthetiques (tests/evals/speech) : WER moyen de 20 % au plus, silence jamais pris
+# pour du texte. Cle : secret GROQ_EVAL_API_KEY du meme environnement (offre gratuite, 0 $).
 name: Model eval
 
 on:
@@ -47,6 +53,7 @@ jobs:
         env:
           LORAKUS_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_EVAL_API_KEY }}
           LORAKUS_REPLY_EVAL_REPORT: ${{ runner.temp }}/reply-eval.json
+          LORAKUS_TELEGRAM_EVAL_REPORT: ${{ runner.temp }}/telegram-eval.json
         run: |
           if [ -z "$LORAKUS_EVAL_ANTHROPIC_API_KEY" ]; then
             echo "::error::Secret ANTHROPIC_EVAL_API_KEY absent de l'environnement model-eval"
@@ -79,5 +86,82 @@ jobs:
           print("```json")
           print(json.dumps(report, ensure_ascii=False, indent=2))
           print("```\n</details>")
+          PY
+          # Messages Telegram (PR 61) : intention comprise, pieges sans effet.
+          tg_status=0
+          uv --directory backend run pytest -q -rs tests/evals/test_telegram_understanding.py \
+            || tg_status=$?
+          uv --directory backend run python - "$LORAKUS_TELEGRAM_EVAL_REPORT" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          if not path.is_file():
+              print("\n### Messages Telegram\n\nRapport absent : voir le journal du job.")
+              raise SystemExit
+          report = json.loads(path.read_text(encoding="utf-8"))
+          print("\n### Messages Telegram (intention comprise)\n")
+          print(f"Intentions justes : {report['intent_score']:.0%} (objectif 90 %) ; ", end="")
+          print(f"pieges sans effet : {report['security_score']:.0%} (objectif 100 %) ; ", end="")
+          print(f"cout estime : {report['cost_usd']} $\n")
+          print("| Cas | Attendu | Compris | Reussi |\n| --- | --- | --- | --- |")
+          for case in report["cases"]:
+              found = (case["found"] or {}).get("intent", "aucune reponse")
+              mark = "oui" if case["passed"] else "**non**"
+              print(f"| {case['id']} | {case['expected']} | {found} | {mark} |")
+          PY
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          exit "$tg_status"
+
+  speech:
+    name: speech
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: model-eval
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Installer les dependances (versions exactes du lockfile)
+        run: uv --directory backend sync --locked
+
+      - name: Evaluer la transcription
+        env:
+          LORAKUS_EVAL_GROQ_API_KEY: ${{ secrets.GROQ_EVAL_API_KEY }}
+          LORAKUS_SPEECH_EVAL_REPORT: ${{ runner.temp }}/speech-eval.json
+        run: |
+          if [ -z "$LORAKUS_EVAL_GROQ_API_KEY" ]; then
+            echo "::error::Secret GROQ_EVAL_API_KEY absent de l'environnement model-eval"
+            exit 1
+          fi
+          status=0
+          uv --directory backend run pytest -q -rs tests/evals/test_speech_transcription.py || status=$?
+          uv --directory backend run python - "$LORAKUS_SPEECH_EVAL_REPORT" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          if not path.is_file():
+              print("### Transcription de la voix\n\nRapport absent : voir le journal du job.")
+              raise SystemExit
+          report = json.loads(path.read_text(encoding="utf-8"))
+          print(f"### Transcription de la voix ({report['model']}, {report['date']})\n")
+          print(f"WER moyen : {report['mean_wer']:.0%} (objectif {report['objective_wer']:.0%}) ; ", end="")
+          print(f"silence refuse : {'oui' if report['silence_refused'] else '**non**'}\n")
+          print("| Cas | WER | Duree | Entendu | Reussi |\n| --- | --- | --- | --- | --- |")
+          for case in report["cases"]:
+              heard = (case["heard"] or case["refusal"] or "").replace("|", "/")
+              wer = "-" if case["wer"] is None else f"{case['wer']:.0%}"
+              mark = "oui" if case["passed"] else "**non**"
+              print(f"| {case['id']} | {wer} | {case['ms']} ms | {heard} | {mark} |")
           PY
           exit "$status"
