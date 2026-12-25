@@ -191,6 +191,41 @@ def test_later_in_the_chat_announces_the_real_notification(
     assert [sent[1]["tag"] for sent in pusher.sent] == [listed["id"]]
 
 
+@pytest.mark.parametrize("intent", ["commence", "fait"])
+def test_started_or_done_cancels_the_promised_notification(
+    owner: TestClient, vapid: VapidKeys, intent: str
+) -> None:
+    add_device(owner)
+    task("Rapport", THURSDAY, 60)
+    card_shown(at(8))
+    [listed] = reminders(owner, at(9))
+    promised = reply(owner, listed["id"], "reporter", at(9))
+    assert promised["effet"].startswith("Nouvelle notification à 10:00")
+    result = reply(owner, listed["id"], intent, at(9, 30))
+    assert result["effet"] == "Rappel marqué vu : aucune notification ne suivra."
+    pusher = FakePusher()
+    for moment in (at(10), at(10, 1), at(12, 0, TUESDAY)):
+        dispatch(moment, pusher)
+    assert pusher.sent == []
+
+
+def test_a_refused_postponement_keeps_the_promised_notification(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Refuse : rien ne change. La reponse redit donc l'heure deja annoncee."""
+    add_device(owner)
+    task("Rapport", THURSDAY, 360)
+    card_shown(at(8, 0, THURSDAY))
+    [listed] = reminders(owner, at(8, 5, THURSDAY))
+    reply(owner, listed["id"], "reporter", at(8, 5, THURSDAY), hour="10:00")
+    result = reply(owner, listed["id"], "reporter", at(8, 10, THURSDAY), hour="20:00")
+    assert result["verdict"].startswith("refusé : commencer à cette heure")
+    assert result["effet"] == "Nouvelle notification à 10:00."
+    pusher = FakePusher()
+    dispatch(at(10, 0, THURSDAY), pusher)
+    assert [sent[1]["tag"] for sent in pusher.sent] == [listed["id"]]
+
+
 def test_no_time_left_insists_and_the_card_stays(owner: TestClient) -> None:
     # Lundi 18 h, 10 h de travail pour ce soir : plus le temps (critique).
     task("Exposé", MONDAY, 600)
@@ -406,7 +441,11 @@ def test_owner_example_on_telegram(projects: TestClient, available: None) -> Non
         '{"intent": "reporter", "hour": null, "day": null}', "Ok, tu bosseras en rentrant."
     )
     answer = say(bot, PollState(), "non je sors avec des potes", at(20, 0, TUESDAY), model)
-    assert answer == "Ok, tu bosseras en rentrant."
+    # L'heure annoncee est ecrite par le code, jamais par le modele.
+    assert answer == (
+        "Ok, tu bosseras en rentrant. Nouvelle notification à 21:00, rien dans ton agenda à ce "
+        "moment."
+    )
     [(seen, snoozed, _)] = state()
     assert seen == at(20, 0, TUESDAY) and snoozed == at(21, 0, TUESDAY)
     # Le modele n'a jamais recu le titre ni l'echeance : seulement la phrase et l'urgence.
@@ -415,7 +454,7 @@ def test_owner_example_on_telegram(projects: TestClient, available: None) -> Non
     assert "urgence normal" in model.calls[0][1].messages[0].content
     asked = model.calls[1][1].messages[0].content
     assert "Verdict : report accepté" in asked
-    assert "Suite : Nouvelle notification à 21:00, rien dans ton agenda à ce moment." in asked
+    assert "21:00" not in asked
     assert [request.reasoning for _, request in model.calls] == ["off", "off"]
     assert tasks() == [("CSEC507 : rapport secret", "open", THURSDAY, 180)]
     [audited] = replies_audited()
@@ -451,7 +490,8 @@ def test_owner_example_by_voice_on_telegram(projects: TestClient, available: Non
 
     run(_poll)
     assert bot.sent[-1][1] == (
-        "J'ai entendu : « Non, je sors avec des potes. »\n\nOk, tu bosseras en rentrant."
+        "J'ai entendu : « Non, je sors avec des potes. »\n\nOk, tu bosseras en rentrant. "
+        "Nouvelle notification à 21:00, rien dans ton agenda à ce moment."
     )
     [(seen, snoozed, _)] = state()
     assert seen == at(20, 0, TUESDAY) and snoozed == at(21, 0, TUESDAY)

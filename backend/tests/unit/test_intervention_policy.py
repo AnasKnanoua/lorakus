@@ -195,9 +195,11 @@ def test_a_postponed_reminder_still_stops() -> None:
     assert decide(POSTPONED, around(), POSTPONED.expires_at).action == "expire"
 
 
-def test_later_respects_the_budget_and_the_ceiling() -> None:
-    full = around(pushes=DAILY_PUSH_BUDGET, day=DAY)
-    assert decide(POSTPONED, full, at(12)) == Decision("wait", "budget", full.next_day_start)
+def test_a_promise_is_kept_up_to_the_ceiling() -> None:
+    """Le budget est verifie quand l'heure est annoncee (postpone.py), pas une seconde fois :
+    une urgence partie entre-temps ne fait pas mentir l'ecran. Le plafond, lui, tient."""
+    full = around(pushes=DAILY_PUSH_CEILING - 1)
+    assert decide(POSTPONED, full, at(12)) == Decision("push", "postponed_due")
     over = around(level="critical", pushes=DAILY_PUSH_CEILING)
     assert decide(POSTPONED, over, at(12)).reason == "ceiling"
 

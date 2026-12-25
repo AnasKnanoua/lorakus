@@ -235,7 +235,7 @@ async def later(
 ) -> LaterOut:
     async with database.transaction(user.id) as session:
         try:
-            found = await postpone_card(session, card_id, body.hour if body else None, now)
+            found = await postpone_card(session, user.id, card_id, body.hour if body else None, now)
         except TooLateError:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "Ce rappel s'arrête avant cette heure."

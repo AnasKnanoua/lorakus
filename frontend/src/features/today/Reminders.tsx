@@ -11,8 +11,8 @@ import { WhyDialog } from "./WhyDialog";
 
 /**
  * « À noter » (P5, ADR 0042) : les rappels de niveau 1, en tête de Ma journée. Une carte
- * affichée compte comme vue : aucune notification ne la suivra. « OK » la ferme, « Plus tard »
- * la cache et en demande une nouvelle, à l'heure dite sous la liste. Trois au plus, choisies par le serveur.
+ * affichée compte comme vue : aucune notification ne la suivra, sauf après « Plus tard », qui
+ * la cache et en demande une, à l'heure dite sous la liste. Trois au plus, choisies par le serveur.
  */
 export function Reminders({ timeZone }: { timeZone: string }) {
   const reminders = useQuery(remindersQuery);

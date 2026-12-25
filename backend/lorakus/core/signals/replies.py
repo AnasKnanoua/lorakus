@@ -29,8 +29,10 @@ from lorakus.core.signals.policy import TEST_SIGNAL
 from lorakus.core.signals.postpone import (
     Comeback,
     TaskUrgency,
+    lock_budget,
     postpone,
     propose,
+    standing,
     task_urgency,
 )
 from lorakus.core.signals.service import task_ref
@@ -120,7 +122,9 @@ class Answer:
     verdict: Verdict
     context: TaskUrgency
     title: str  # titre de la carte : pour le chat seulement, jamais pour Telegram
-    comeback: Comeback | None  # report accepte : quand la carte et la notification reviennent
+    # La notification qui suivra : celle du report accepte, ou celle deja annoncee si un
+    # nouveau report est refuse. None : aucune.
+    comeback: Comeback | None
 
 
 async def answer(
@@ -133,6 +137,7 @@ async def answer(
     source: str,
 ) -> Answer:
     """Juge la reponse et l'applique au rappel. ReminderNotFoundError si rien a repondre."""
+    await lock_budget(session, user_id)
     row = await session.scalar(
         select(SignalRow).where(SignalRow.id == signal_id, *_answerable(now)).with_for_update()
     )
@@ -166,6 +171,10 @@ async def answer(
     if verdict.snooze_until is not None:
         why = None if later is None else later.why
         comeback = await postpone(session, row, verdict.snooze_until, why, context, now)
+    elif verdict.decision == "insist":
+        comeback = standing(row)  # refuse : rien ne change, une heure annoncee tient toujours
+    elif standing(row) is not None:  # commence ou fini : l'heure annoncee est annulee
+        row.status, row.outcome, row.next_check_at = "done", "answered", None
     await audit(
         session,
         user_id,

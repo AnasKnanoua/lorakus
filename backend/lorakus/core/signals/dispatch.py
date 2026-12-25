@@ -37,7 +37,7 @@ from lorakus.core.modules.models import UserModule
 from lorakus.core.outbound import OutboundError, OutboundHttp, PostResult
 from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
 from lorakus.core.signals.policy import TEST_SIGNAL, Decision, SignalState, Surroundings, decide
-from lorakus.core.signals.postpone import promised, pushes_between, task_urgency
+from lorakus.core.signals.postpone import lock_budget, promised, pushes_between, task_urgency
 from lorakus.core.signals.service import open_tasks_among, task_ref
 from lorakus.core.signals.webpush import VapidKeys, check_endpoint, encrypt
 from lorakus.core.telegram.service import notify_chat
@@ -183,9 +183,10 @@ async def _state(session: AsyncSession, row: SignalRow) -> SignalState:
         data_class=row.data_class,
         not_before=row.not_before,
         expires_at=row.expires_at,
-        seen_at=row.seen_at,
+        seen_at=row.seen_at or row.snoozed_until,
         closed_at=row.closed_at,
-        snoozed_until=row.snoozed_until,
+        # Repousse avant D-Y (aucun report compte) : l'ecran avait dit « sans notification ».
+        snoozed_until=row.snoozed_until if row.postponements else None,
         level1_at=done.get((1, 0)),
         level2_done=(2, row.postponements) in done,
     )
@@ -298,10 +299,14 @@ async def process(
 ) -> str:
     """Examine un signal ; rend l'issue (pour les metriques)."""
     async with database.transaction(user_id) as session:
+        await lock_budget(session, user_id)
         row = await session.scalar(
             select(SignalRow).where(SignalRow.id == signal_id).with_for_update()
         )
         if row is None or row.status != "active":
+            return "skipped"
+        if row.next_check_at is not None and row.next_check_at > now:
+            row.locked_until = None  # repousse depuis qu'il a ete reserve : son heure est dite
             return "skipped"
         gone = await _gone(session, row)
         if gone is not None:

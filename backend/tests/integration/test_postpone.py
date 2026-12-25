@@ -12,6 +12,7 @@ from typing import Any, cast
 import pytest
 import test_chat_tools
 import test_signals
+import test_telegram
 from conftest import migrator_sql
 from fastapi.testclient import TestClient
 from test_signals import (
@@ -28,21 +29,28 @@ from test_signals import (
     fix_now,
     interventions,
     lesson,
+    run,
     signals,
     task,
     watch,
     work,
 )
 from test_task_tools import seed, set_timezone
+from test_telegram import FakeBot, link
 
 from lorakus.core.planning.service import complete_task
+from lorakus.core.signals.dispatch import process
+from lorakus.core.signals.postpone import postpone_card
 from lorakus.core.signals.webpush import VapidKeys
+from lorakus.core.telegram.inbox import PollState
+from lorakus.db.database import Database
 
 pytestmark = pytest.mark.integration
 
 owner = test_chat_tools.owner
 sergent = test_signals.sergent
 vapid = test_signals.vapid
+available = test_telegram.available
 
 
 def shown(client: TestClient, title: str, due: date, minutes: int | None = 60) -> str:
@@ -64,6 +72,12 @@ def later(client: TestClient, card: str, now: datetime, hour: str | None = None)
     for key in ("returns_at", "notify_at"):
         found[key] = None if found[key] is None else datetime.fromisoformat(found[key])
     return found
+
+
+def account(signal: uuid.UUID) -> uuid.UUID:
+    sql = "SELECT user_id FROM lorakus.core_signals WHERE id = :id"
+    [(user_id,)] = asyncio.run(migrator_sql(sql, {"id": signal}))
+    return cast(uuid.UUID, user_id)
 
 
 def tags(pusher: FakePusher) -> list[str]:
@@ -165,6 +179,103 @@ def test_an_hour_across_the_clock_change(owner: TestClient, vapid: VapidKeys) ->
 
 
 # --------------------------------------------------------------- la promesse
+def test_an_urgent_reminder_in_between_does_not_break_the_promise(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """2 parties, 1 promise a 20 h, un retard notifie a 15 h : la promesse part quand meme."""
+    add_device(owner)
+    pusher = FakePusher()
+    spend(owner, pusher, 2)
+    card = shown(owner, "Rapport", MONDAY, 60)  # apres minuit, il serait trop tard
+    assert later(owner, card, at(8, 10), "20:00")["notify_at"] == at(20)
+    task("Retard de 15 h", MONDAY - timedelta(days=1))
+    watch(at(15))
+    dispatch(at(15), pusher)
+    assert len(pusher.sent) == 1 and card not in tags(pusher)
+    dispatch(at(20), pusher)
+    assert tags(pusher)[1:] == [card]
+
+
+def test_two_postponements_at_once_do_not_share_the_last_place(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Deux « Plus tard » en meme temps : le second attend le premier, et voit sa promesse."""
+    add_device(owner)
+    pusher = FakePusher()
+    spend(owner, pusher, 2)
+    ids = [uuid.UUID(shown(owner, title, THURSDAY)) for title in ("Un", "Deux")]
+    user_id = account(ids[0])
+
+    async def _race(db: Database) -> tuple[bool, list[datetime | None]]:
+        async def _one(signal: uuid.UUID) -> datetime | None:
+            async with db.transaction(user_id) as session:
+                found = await postpone_card(session, user_id, signal, None, at(8, 10))
+                return None if found is None else found.notify_at
+
+        async with db.transaction(user_id) as session:
+            first = await postpone_card(session, user_id, ids[0], None, at(8, 10))
+            second = asyncio.create_task(_one(ids[1]))
+            waited = not (await asyncio.wait({second}, timeout=1))[0]
+        assert first is not None
+        return waited, [first.notify_at, await second]
+
+    assert run(_race) == (True, [at(9, 10), at(0, 0, TUESDAY)])
+
+
+def test_postponed_while_the_worker_was_about_to_look(owner: TestClient, vapid: VapidKeys) -> None:
+    """Reserve par le worker, puis repousse avant l'examen : l'heure annoncee n'est pas
+    ecrasee."""
+    add_device(owner)
+    pusher = FakePusher()
+    spend(owner, pusher, 3)
+    card = shown(owner, "Rapport", THURSDAY)
+    assert later(owner, card, at(8, 10), "10:00")["notify_at"] == at(0, 0, TUESDAY)
+    user_id = account(uuid.UUID(card))
+    looked = run(lambda db: process(db, pusher, uuid.UUID(card), user_id, at(10)))
+    assert looked == "skipped" and pusher.sent == []
+    dispatch(at(0, 0, TUESDAY), pusher)
+    assert tags(pusher) == [card]
+
+
+def test_postponed_before_this_version_stays_silent(owner: TestClient, vapid: VapidKeys) -> None:
+    """L'ancien ecran avait dit « sans nouvelle notification » : aucun report compte."""
+    add_device(owner)
+    card = shown(owner, "Rapport", THURSDAY)
+    later(owner, card, at(8, 10))
+    asyncio.run(
+        migrator_sql(
+            "UPDATE lorakus.core_signals SET postponements = 0, seen_at = NULL WHERE id = :id",
+            {"id": card},
+        )
+    )
+    pusher = FakePusher()
+    dispatch(at(9, 10), pusher)
+    dispatch(at(12, 0, TUESDAY), pusher)
+    assert pusher.sent == [] and signals()[0][1:3] == ("done", "seen")
+
+
+def test_two_promised_notifications_keep_their_distance(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    add_device(owner)
+    first, second = (shown(owner, title, THURSDAY) for title in ("Un", "Deux"))
+    assert later(owner, first, at(8, 10))["notify_at"] == at(9, 10)
+    assert later(owner, second, at(8, 10))["notify_at"] == at(9, 25)
+
+
+def test_telegram_alone_is_enough_and_a_sensitive_reminder_never_leaves(
+    owner: TestClient, available: None
+) -> None:
+    card = shown(owner, "Rapport", THURSDAY)
+    bot = FakeBot()
+    link(owner, bot, PollState(), at(8, 5))
+    assert owner.put("/api/v1/telegram", json={"notify": True}).status_code == 200
+    assert later(owner, card, at(8, 10))["notify_at"] == at(9, 10)
+    asyncio.run(migrator_sql("UPDATE lorakus.core_signals SET data_class = 'sensitive'"))
+    found = later(owner, card, at(8, 11))
+    assert found["returns_at"] is not None and found["notify_at"] is None
+
+
 def test_a_full_day_never_promises_a_notification_today(
     owner: TestClient, vapid: VapidKeys
 ) -> None:

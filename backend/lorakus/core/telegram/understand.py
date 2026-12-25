@@ -111,13 +111,16 @@ def fixed_reply(
             "renoncer, c'est dans Ma journée."
         )
     if reason == "no_time":
-        return "Non : il ne te reste plus assez de temps avant l'échéance. Mets-t'y maintenant."
+        return (
+            "Non : il ne te reste plus assez de temps avant l'échéance. Mets-t'y maintenant. "
+            f"{again}"
+        ).rstrip()
     if reason == "overdue":
-        return "Non : c'est déjà en retard. Mets-t'y dès que tu peux."
+        return f"Non : c'est déjà en retard. Mets-t'y dès que tu peux. {again}".rstrip()
     if reason in ("too_late", "after_deadline"):
         if latest is None:
-            return "Non : ce serait trop tard. Mets-t'y maintenant."
-        return f"Trop tard : commence au plus tard {latest} pour finir à temps."
+            return f"Non : ce serait trop tard. Mets-t'y maintenant. {again}".rstrip()
+        return f"Trop tard : commence au plus tard {latest} pour finir à temps. {again}".rstrip()
     if reason == "done_unverified":
         return (
             f"Bravo. Coche-la dans Ma journée pour que je ne te la rappelle plus : {app_url}/today"
@@ -209,8 +212,6 @@ class Understanding:
         trop, ou un lien."""
         fixed = fixed_reply(verdict, comeback, now, tz, self.app_url)
         facts = [f"Verdict : {MEANING.get(verdict.reason, 'noté.')}", f"Urgence : {urgency}."]
-        if comeback is not None:
-            facts.append(f"Suite : {describe(comeback, now, tz)}")
         if verdict.latest_start is not None and verdict.decision == "insist":
             facts.append(f"Heure limite pour commencer : {_clock(verdict.latest_start, now, tz)}.")
         request = ChatRequest(
@@ -248,5 +249,7 @@ class Understanding:
             return fixed
         if verdict.reason == "done_unverified":
             reply += f" {self.app_url}/today"  # le lien est ajoute par le code, jamais ecrit
+        if comeback is not None:  # l'heure annoncee aussi : le modele pourrait se tromper
+            reply += f" {describe(comeback, now, tz)}"
         REPLIES.labels(source="model").inc()
         return reply

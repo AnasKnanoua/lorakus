@@ -184,10 +184,14 @@ Repli quand on ne sait rien (agenda vide, aucune plage) : dans 1 h. Aucune heure
 - sinon : au début du premier jour qui a de la place, et l'écran dit que la notification attendra ;
 - aucun appareil, ou aucun jour avant la fin du rappel : « sans notification ».
 
-La place annoncée est gardée : les autres rappels non critiques la comptent comme prise (`Surroundings.reserved_today`). Le total ne change pas : 3 par jour, plafond de 10.
+La place annoncée est prise à ce moment-là : les autres rappels non critiques la comptent (`Surroundings.reserved_today`), et le budget n'est pas vérifié une seconde fois à l'heure dite, sinon une urgence partie entre-temps ferait mentir l'écran. Le plafond de 10, lui, est vérifié à l'envoi. Un seul calcul du budget à la fois par compte (verrou `lock_budget`, pris avant la ligne du rappel) : deux « Plus tard » touchés ensemble ne se partagent pas la dernière place.
+
+**Répondre après un « Plus tard »** (chat, Telegram) : « je m'y suis mis » ou « c'est fait » annule la notification annoncée ; un nouveau report refusé ne change rien, et la réponse redit l'heure déjà annoncée. Sur Telegram, l'heure et la raison sont ajoutées par le code après la phrase du modèle, qui ne les connaît pas.
 
 **Dans la politique** : avant l'heure, attendre (`postponed`) ; à l'heure, envoyer (`postponed_due`) sans délai après la carte, même si elle a été revue ; une carte fermée, un contenu `sensitive` et l'expiration arrêtent toujours tout.
 
-**Limites** : une urgence critique partie entre-temps peut prendre la dernière place ; la notification part alors à minuit. L'heure du rappel de révision n'est pas connue du Core avant qu'il soit dû : deux notifications peuvent se suivre de près. Un « jour sans travail » n'écarte pas ce jour. Un rappel repoussé avant le déploiement et encore en attente donnera aussi sa notification.
+**Ce qui part chez Telegram** : l'heure de la notification et sa raison (« quand ton agenda se libère »), donc parfois l'heure de fin d'un cours ; jamais son nom, ni rien du rappel. Le modèle ne les reçoit pas.
+
+**Limites** : sans place aujourd'hui, la notification part au début du premier jour qui en a, minuit, sans regarder l'agenda de ce jour. Au-delà de 10 notifications dans la journée, une heure annoncée peut être repoussée à minuit. L'heure du rappel de révision n'est pas connue du Core avant qu'il soit dû : deux notifications peuvent se suivre de près. Un « jour sans travail » n'écarte pas ce jour. Un rappel repoussé avant le déploiement reste sans notification, comme l'écran l'avait dit.
 
 **Écarté** : une heure fixe (3 h, 1 h) ; un modèle de langage (D-M) ; l'apprentissage de ses heures (trop peu de notifications réelles : `ROADMAP.md`, « Idées ») ; un second signal pour la relance (ADR 0042).

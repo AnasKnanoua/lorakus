@@ -139,13 +139,13 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     # 9. Plafond de surete, puis budget du jour (une urgence critique le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:
         return _wait("ceiling", around.next_day_start, signal)
-    #    Les places promises comptent pour les autres rappels, pas entre rappels repousses :
-    #    chacun a deja la sienne.
-    taken = around.pushes_today + (0 if postponed else around.reserved_today)
-    if taken >= DAILY_PUSH_BUDGET and not critical:
-        return _wait("budget", around.next_day_start, signal)
+    #    Un rappel repousse a deja pris sa place dans le budget quand son heure a ete annoncee
+    #    (postpone.py) : la verifier de nouveau ferait mentir l'ecran. Les autres comptent
+    #    cette place comme prise.
     if postponed:
         return Decision("push", "postponed_due")
+    if around.pushes_today + around.reserved_today >= DAILY_PUSH_BUDGET and not critical:
+        return _wait("budget", around.next_day_start, signal)
     if chosen_time:
         return Decision("push", "chosen_time")
     if critical:

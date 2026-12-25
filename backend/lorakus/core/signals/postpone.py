@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.account.clock import day_bounds, local_instant, local_today
@@ -97,6 +97,17 @@ async def pushes_between(session: AsyncSession, start: datetime, end: datetime) 
     return count or 0
 
 
+async def lock_budget(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Un seul calcul du budget a la fois par compte : sans ce verrou, deux « Plus tard »
+    touches ensemble se verraient promettre la meme derniere place. A prendre avant de
+    verrouiller la ligne du rappel, toujours dans cet ordre ; relache a la fin de la
+    transaction."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"signals.budget:{user_id}"},
+    )
+
+
 async def promised(session: AsyncSession, but: uuid.UUID) -> list[datetime]:
     """Heures des notifications promises apres un « Plus tard » et pas encore parties, sauf
     celle du signal `but`."""
@@ -104,7 +115,7 @@ async def promised(session: AsyncSession, but: uuid.UUID) -> list[datetime]:
         select(SignalRow.next_check_at).where(
             SignalRow.status == "active",
             SignalRow.closed_at.is_(None),
-            SignalRow.snoozed_until.is_not(None),
+            SignalRow.postponements > 0,
             SignalRow.next_check_at.is_not(None),
             SignalRow.id != but,
         )
@@ -203,12 +214,24 @@ async def postpone(
     return Comeback(at, why, notify_at)
 
 
+def standing(row: SignalRow) -> Comeback | None:
+    """La notification deja annoncee pour ce rappel et pas encore partie."""
+    if row.status != "active" or row.postponements == 0 or row.next_check_at is None:
+        return None
+    return Comeback(row.snoozed_until, None, row.next_check_at)
+
+
 async def postpone_card(
-    session: AsyncSession, signal_id: uuid.UUID, hour: str | None, now: datetime
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    signal_id: uuid.UUID,
+    hour: str | None,
+    now: datetime,
 ) -> Comeback | None:
     """« Plus tard » touche sur une carte, a l'heure choisie par Lorakus ou a `hour` (« 21:00 »,
     demain si elle est passee). None : rappel inconnu. Un rappel sans carte, ou qui n'attend
     plus de reponse, ne change pas. TooLateError si `hour` tombe apres la fin du rappel."""
+    await lock_budget(session, user_id)
     row = await session.scalar(
         select(SignalRow)
         .where(SignalRow.id == signal_id, SignalRow.name != TEST_SIGNAL)
