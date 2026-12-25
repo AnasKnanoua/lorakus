@@ -151,7 +151,7 @@ export function CaptureForm({
               <Chip
                 key={key}
                 pressed={key === kind}
-                className="rounded-field px-1"
+                className="rounded-[0.875rem] px-1"
                 onPress={() => {
                   setError(null);
                   onChange({ kind: key });

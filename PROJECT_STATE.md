@@ -118,6 +118,10 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- Refonte « Listes », 3 sur 9 : « Noter » (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
+  - Le bouton note une idée, un devoir (date et cours en un appui) ou un projet. Un appui long le déplace, il garde sa place ; Réglages le change de côté sans geste. Absent des conversations.
+  - Un devoir sans cours reste impossible (65c).
+  - **Pas testé** : l'appui long sur un vrai téléphone (essayé au doigt simulé dans Chrome).
 - Refonte « Listes », 2 sur 9 : la navigation (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - **Barre du bas sur téléphone** : Ma journée, Quoi faire, Mes choses, Discuter ; elle s'efface dans une conversation et quand le clavier est ouvert. Le menu latéral du téléphone est supprimé, avec ses gestes. Celui de l'ordinateur reste jusqu'à la PR 9.
   - **L'accueil devient Mes choses** (`/`) : la première chose à faire, Cours, Projets, Idées, Révisions avec leur état, puis Résumé du matin, Calendriers, Réglages. Les conversations sont dans `/discussions`, une nouvelle s'écrit dans `/nouvelle`. Écran `/reglages` : Mémoire, Notifications, Mes données, se déconnecter.
