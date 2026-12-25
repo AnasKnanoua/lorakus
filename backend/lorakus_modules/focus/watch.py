@@ -89,7 +89,7 @@ def draft(
         subject_ref=f"task:{task.id}",
         title=f"À rendre {when}",
         body=f"{task.title} · {absolute}. Pas encore commencé.",
-        firm_body=firm + " Ouvre Ma journée pour lui trouver un créneau.",
+        firm_body=firm,
         rule=RULE,
         url="/today",
         not_before=now,
@@ -125,8 +125,7 @@ def overdue_draft(
         subject_ref=f"task:{task.id}",
         title="En retard",
         body=f"{task.title} · à rendre {since} ({absolute}).",
-        firm_body=f"En retard : « {task.title} » était à rendre {since} ({absolute}). "
-        "Ouvre Ma journée pour décider quoi en faire.",
+        firm_body=f"En retard : « {task.title} » était à rendre {since} ({absolute}).",
         rule=OVERDUE_RULE,
         url="/today",
         not_before=now,

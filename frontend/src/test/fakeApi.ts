@@ -110,6 +110,10 @@ export interface FakeState {
    * (close) ou les cache (later). Explications par identifiant ; absente : 404. */
   reminders: FakeReminder[];
   reminderWhy: Map<string, FakeReminderWhy>;
+  /** Rappels ouverts depuis une notification (PR 65a) : ce que rend GET /notifications/cards/{id}
+   * (absent : 404) ; `laterReturnsAt` : retour annoncé après « Plus tard » (null : jamais). */
+  reminderDetails: Map<string, FakeReminderDetail>;
+  laterReturnsAt: string | null;
   /** Notifications (P5) : clé publique (null : indisponible) et appareils abonnés. */
   pushKey: string | null;
   devices: FakeDevice[];
@@ -126,6 +130,7 @@ export interface FakeState {
 }
 
 export type FakeReminder = Schemas["ReminderOut"];
+export type FakeReminderDetail = Schemas["ReminderDetailOut"];
 export type FakeReminderWhy = Schemas["ReminderWhyOut"];
 export type FakeDevice = Schemas["PushDeviceOut"];
 export type FakePreparation = Schemas["PreparationOut"];
@@ -295,6 +300,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     focusEnabled: true,
     focusEnableStatus: 200,
     reminderWhy: new Map(),
+    reminderDetails: new Map(),
+    laterReturnsAt: null,
     pushKey: null,
     devices: [],
     preparations: [],
@@ -708,12 +715,30 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         const why = state.reminderWhy.get(id);
         return why ? json(200, why) : json(404, { detail: "Carte inconnue." });
       }
-      if (!state.reminders.some((r) => r.id === id)) {
+      const detail = state.reminderDetails.get(id);
+      if (!detail && !state.reminders.some((r) => r.id === id)) {
         return json(404, { detail: "Carte inconnue." });
+      }
+      if (detail && action === "close") {
+        state.reminderDetails.set(id, { ...detail, state: "closed", returns_at: null });
+      } else if (detail && action === "later") {
+        state.reminderDetails.set(id, { ...detail, returns_at: state.laterReturnsAt });
       }
       if (action !== "seen") {
         state.reminders = state.reminders.filter((r) => r.id !== id);
       }
+      return new Response(null, { status: 204 });
+    }
+    const opened = /^\/api\/v1\/notifications\/cards\/([^/]+)$/.exec(path);
+    if (opened && request.method === "GET") {
+      const detail = state.reminderDetails.get(opened[1] ?? "");
+      return detail ? json(200, detail) : json(404, { detail: "Carte inconnue." });
+    }
+    const finished = /^\/api\/v1\/planning\/tasks\/([^/]+)\/complete$/.exec(path);
+    if (finished && request.method === "POST") {
+      const detail = [...state.reminderDetails.values()].find((d) => d.task?.id === finished[1]);
+      if (!detail) return json(404, { detail: "Tâche inconnue." });
+      state.reminderDetails.set(detail.id, { ...detail, state: "done" });
       return new Response(null, { status: 204 });
     }
     if (path === "/api/v1/notifications/push" && request.method === "GET") {

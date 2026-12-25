@@ -4,6 +4,8 @@
   `POST /cards/{id}/seen` (affichee), `/close` (« OK »), `/later` (« Plus tard », 3 h).
   Toute reaction met fin a l'escalade de cette cause. `GET /cards/{id}/why` : la regle, les
   faits et chaque decision (scenario 7), aussi pour une notification deja recue.
+  `GET /cards/{id}` : un seul rappel et sa tache, meme ferme ou expire ; c'est l'ecran
+  « Commence maintenant » ouvert par une notification (PR 65a).
 - Appareils (niveau 2, Web Push) : `GET /push` (cle publique VAPID et appareils, jamais leur
   adresse d'abonnement), `POST /push/devices`, `DELETE /push/devices/{id}`, `POST /push/test`.
 
@@ -11,7 +13,7 @@ L'API ne recoit que la cle VAPID PUBLIQUE : c'est le worker qui envoie (decision
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -21,12 +23,15 @@ from lorakus.api.auth import current_user
 from lorakus.core.identity.service import CurrentUser
 from lorakus.core.signals.service import (
     MAX_DEVICES,
+    CardDetail,
+    CardState,
     DeviceView,
     InvalidSubscriptionError,
     TooManyDevicesError,
     act_on_card,
     add_device,
     explain,
+    get_card,
     list_cards,
     list_devices,
     remove_device,
@@ -60,6 +65,29 @@ class ReminderOut(BaseModel):
     body: str
     url: str
     created_at: datetime
+
+
+class ReminderTaskOut(BaseModel):
+    """La tache du rappel, telle qu'elle est maintenant."""
+
+    id: uuid.UUID
+    title: str
+    due_on: date | None
+    days_left: int | None  # jours avant l'echeance (0 : aujourd'hui ; negatif : passee)
+    estimate_minutes: int | None
+    open_steps: int  # etapes encore ouvertes : terminer la tache les termine aussi
+
+
+class ReminderDetailOut(ReminderOut):
+    """Un rappel ouvert depuis sa notification : ou il en est, et sa tache.
+
+    `state` : gone (tache supprimee), done (tache terminee), closed (rappel arrete), over
+    (plus d'actualite), open. `returns_at` : quand une carte repoussee revient, si elle
+    revient avant son expiration."""
+
+    state: CardState
+    returns_at: datetime | None
+    task: ReminderTaskOut | None
 
 
 class ReminderFactOut(BaseModel):
@@ -126,6 +154,30 @@ def _device(view: DeviceView) -> PushDeviceOut:
     )
 
 
+def _detail(view: CardDetail) -> ReminderDetailOut:
+    card, task = view.card, view.task
+    return ReminderDetailOut(
+        id=card.id,
+        module=card.module,
+        title=card.title,
+        body=card.body,
+        url=card.url,
+        created_at=card.created_at,
+        state=view.state,
+        returns_at=view.returns_at,
+        task=None
+        if task is None
+        else ReminderTaskOut(
+            id=task.id,
+            title=task.title,
+            due_on=task.due_on,
+            days_left=None if task.due_on is None else (task.due_on - view.today).days,
+            estimate_minutes=task.estimate_minutes,
+            open_steps=task.open_subtasks,
+        ),
+    )
+
+
 def _public_key() -> str | None:
     key = get_settings().vapid_public_key
     return public_key_for_browser(key) if key else None
@@ -145,6 +197,15 @@ async def cards(user: User, database: Db, now: Now) -> list[ReminderOut]:
             )
             for c in await list_cards(session, now)
         ]
+
+
+@router.get("/cards/{card_id}")
+async def card(card_id: uuid.UUID, user: User, database: Db, now: Now) -> ReminderDetailOut:
+    async with database.transaction(user.id) as session:
+        found = await get_card(session, card_id, now)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Carte inconnue.")
+    return _detail(found)
 
 
 @router.post("/cards/{card_id}/{action}", status_code=status.HTTP_204_NO_CONTENT)

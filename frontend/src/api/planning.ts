@@ -30,3 +30,14 @@ export async function clearDay(day: string): Promise<void> {
     throw new ApiError(response.status, error);
   }
 }
+
+/** Termine une tâche et ses étapes, pour de bon ; `actualMinutes` : le temps passé, s'il est donné. */
+export async function completeTask(id: string, actualMinutes: number | null): Promise<void> {
+  const { response, error } = await api.POST("/api/v1/planning/tasks/{task_id}/complete", {
+    params: { path: { task_id: id } },
+    body: { actual_minutes: actualMinutes },
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, error);
+  }
+}

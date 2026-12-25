@@ -6,6 +6,8 @@
 import { ApiError, api, type Schemas } from "./client";
 
 export type Reminder = Schemas["ReminderOut"];
+export type ReminderDetail = Schemas["ReminderDetailOut"];
+export type ReminderTask = Schemas["ReminderTaskOut"];
 export type ReminderWhy = Schemas["ReminderWhyOut"];
 export type PushInfo = Schemas["PushInfoOut"];
 export type PushDevice = Schemas["PushDeviceOut"];
@@ -13,6 +15,22 @@ export type CardAction = "seen" | "close" | "later";
 
 export async function listReminders(): Promise<Reminder[]> {
   const { data, response, error } = await api.GET("/api/v1/notifications/cards");
+  if (data === undefined) {
+    throw new ApiError(response.status, error);
+  }
+  return data;
+}
+
+/** Page de l'application visée par un rappel, autre que Ma journée où sa carte est déjà. */
+export function reminderPage(url: string): string | null {
+  return /^\/[a-z]/.test(url) && url !== "/today" ? url : null;
+}
+
+/** Un seul rappel, même fermé ou expiré, et sa tâche telle qu'elle est maintenant. */
+export async function getReminder(id: string): Promise<ReminderDetail> {
+  const { data, response, error } = await api.GET("/api/v1/notifications/cards/{card_id}", {
+    params: { path: { card_id: id } },
+  });
   if (data === undefined) {
     throw new ApiError(response.status, error);
   }

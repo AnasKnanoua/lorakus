@@ -2092,6 +2092,83 @@
         "title": "ReminderDecisionOut",
         "type": "object"
       },
+      "ReminderDetailOut": {
+        "description": "Un rappel ouvert depuis sa notification : ou il en est, et sa tache.\n\n`state` : gone (tache supprimee), done (tache terminee), closed (rappel arrete), over\n(plus d'actualite), open. `returns_at` : quand une carte repoussee revient, si elle\nrevient avant son expiration.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "module": {
+            "title": "Module",
+            "type": "string"
+          },
+          "returns_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returns At"
+          },
+          "state": {
+            "enum": [
+              "gone",
+              "done",
+              "closed",
+              "over",
+              "open"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReminderTaskOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "module",
+          "title",
+          "body",
+          "url",
+          "created_at",
+          "state",
+          "returns_at",
+          "task"
+        ],
+        "title": "ReminderDetailOut",
+        "type": "object"
+      },
       "ReminderFactOut": {
         "properties": {
           "label": {
@@ -2158,6 +2235,68 @@
           "created_at"
         ],
         "title": "ReminderOut",
+        "type": "object"
+      },
+      "ReminderTaskOut": {
+        "description": "La tache du rappel, telle qu'elle est maintenant.",
+        "properties": {
+          "days_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Left"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "estimate_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate Minutes"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "open_steps": {
+            "title": "Open Steps",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "due_on",
+          "days_left",
+          "estimate_minutes",
+          "open_steps"
+        ],
+        "title": "ReminderTaskOut",
         "type": "object"
       },
       "ReminderWhyOut": {
@@ -2622,6 +2761,27 @@
           "why"
         ],
         "title": "SuggestedAction",
+        "type": "object"
+      },
+      "TaskDoneIn": {
+        "additionalProperties": false,
+        "description": "Fin d'une tache : le temps reellement passe, si l'utilisateur le donne.",
+        "properties": {
+          "actual_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Minutes"
+          }
+        },
+        "title": "TaskDoneIn",
         "type": "object"
       },
       "TaskIn": {
@@ -5355,6 +5515,49 @@
         ]
       }
     },
+    "/api/v1/notifications/cards/{card_id}": {
+      "get": {
+        "operationId": "card_api_v1_notifications_cards__card_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Card",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/notifications/cards/{card_id}/why": {
       "get": {
         "operationId": "why_api_v1_notifications_cards__card_id__why_get",
@@ -5598,6 +5801,60 @@
           }
         },
         "summary": "Remove Day",
+        "tags": [
+          "planning"
+        ]
+      }
+    },
+    "/api/v1/planning/tasks/{task_id}/complete": {
+      "post": {
+        "description": "Termine une tache et ses etapes ouvertes, pour de bon.",
+        "operationId": "finish_task_api_v1_planning_tasks__task_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TaskDoneIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Task",
         "tags": [
           "planning"
         ]

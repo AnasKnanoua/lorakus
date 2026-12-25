@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 
 import { AcademicScreen } from "@/features/academic/AcademicScreen";
+import { NowScreen } from "@/features/now/NowScreen";
 import { ProjectsScreen } from "@/features/projects/ProjectsScreen";
 import { TodayScreen } from "@/features/today/TodayScreen";
 import { LoginScreen } from "@/features/auth/LoginScreen";
@@ -120,16 +121,45 @@ const academicRoute = createRoute({
   component: AcademicScreen,
 });
 
-// Ma journee (PR 47) : agenda du jour, plan propose, retards, echeances.
+/** Le rappel touché, dans l'adresse d'une notification (« /today?signal=<id> », dispatch.py). */
+function signalSearch(search: Record<string, unknown>): { signal?: string } {
+  return typeof search.signal === "string" && search.signal !== "" ? { signal: search.signal } : {};
+}
+
+// Ma journee (PR 47) : agenda du jour, plan propose, retards, echeances. Une notification
+// vise cette page avec son rappel : elle ouvre « Commence maintenant » (PR 65a), y compris
+// celles deja recues.
 const todayRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/today",
+  validateSearch: signalSearch,
+  beforeLoad: ({ search }) => {
+    if (search.signal !== undefined) {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- API du routeur
+      throw redirect({ to: "/maintenant", search: { signal: search.signal }, replace: true });
+    }
+  },
   component: TodayScreen,
+});
+
+// Commence maintenant (PR 65a) : une seule chose, celle de la notification touchee. Chargee avec
+// l'application : c'est la page qu'on attend le moins longtemps.
+const nowRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/maintenant",
+  validateSearch: signalSearch,
+  beforeLoad: ({ search }) => {
+    if (search.signal === undefined) {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- API du routeur
+      throw redirect({ to: "/today", replace: true });
+    }
+  },
+  component: NowScreen,
 });
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([homeRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute]),
+  appRoute.addChildren([homeRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute, nowRoute]),
 ]);
 
 /** history : barre d'adresse du navigateur par defaut ; historique en memoire dans les tests. */

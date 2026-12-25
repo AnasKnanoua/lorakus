@@ -873,6 +873,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications/cards/{card_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Card */
+        get: operations["card_api_v1_notifications_cards__card_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/cards/{card_id}/why": {
         parameters: {
             query?: never;
@@ -994,6 +1011,26 @@ export interface paths {
          * @description Efface le cadre d'un jour : plus aucun creneau propose ce jour-la.
          */
         delete: operations["remove_day_api_v1_planning_days__day__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planning/tasks/{task_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Task
+         * @description Termine une tache et ses etapes ouvertes, pour de bon.
+         */
+        post: operations["finish_task_api_v1_planning_tasks__task_id__complete_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2212,6 +2249,42 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * ReminderDetailOut
+         * @description Un rappel ouvert depuis sa notification : ou il en est, et sa tache.
+         *
+         *     `state` : gone (tache supprimee), done (tache terminee), closed (rappel arrete), over
+         *     (plus d'actualite), open. `returns_at` : quand une carte repoussee revient, si elle
+         *     revient avant son expiration.
+         */
+        ReminderDetailOut: {
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Module */
+            module: string;
+            /** Returns At */
+            returns_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "gone" | "done" | "closed" | "over" | "open";
+            task: components["schemas"]["ReminderTaskOut"] | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
         /** ReminderFactOut */
         ReminderFactOut: {
             /** Label */
@@ -2243,6 +2316,27 @@ export interface components {
             title: string;
             /** Url */
             url: string;
+        };
+        /**
+         * ReminderTaskOut
+         * @description La tache du rappel, telle qu'elle est maintenant.
+         */
+        ReminderTaskOut: {
+            /** Days Left */
+            days_left: number | null;
+            /** Due On */
+            due_on: string | null;
+            /** Estimate Minutes */
+            estimate_minutes: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Open Steps */
+            open_steps: number;
+            /** Title */
+            title: string;
         };
         /** ReminderWhyOut */
         ReminderWhyOut: {
@@ -2401,6 +2495,14 @@ export interface components {
             tool: string;
             /** Why */
             why: string;
+        };
+        /**
+         * TaskDoneIn
+         * @description Fin d'une tache : le temps reellement passe, si l'utilisateur le donne.
+         */
+        TaskDoneIn: {
+            /** Actual Minutes */
+            actual_minutes?: number | null;
         };
         /** TaskIn */
         TaskIn: {
@@ -4180,6 +4282,37 @@ export interface operations {
             };
         };
     };
+    card_api_v1_notifications_cards__card_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     why_api_v1_notifications_cards__card_id__why_get: {
         parameters: {
             query?: never;
@@ -4353,6 +4486,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_task_api_v1_planning_tasks__task_id__complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TaskDoneIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

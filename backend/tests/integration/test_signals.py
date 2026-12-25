@@ -224,8 +224,7 @@ def test_scenario_4_one_reminder_then_one_notification_only_if_ignored(
     assert payload["title"] == "À rendre dans 3 jours"
     assert payload["body"] == (
         "Toujours pas commencé : « CSEC507 : rapport » est à rendre dans 3 jours "
-        "(jeudi 26 novembre 2026). Il te faut environ 3 h. Ouvre Ma journée pour lui "
-        "trouver un créneau."
+        "(jeudi 26 novembre 2026). Il te faut environ 3 h."
     )
     assert payload["url"] == f"/today?signal={card['id']}" and payload["tag"] == card["id"]
     assert ttl == 24 * 3600
@@ -314,8 +313,7 @@ def test_an_overdue_task_rings_at_once_even_at_night(owner: TestClient, vapid: V
     [(_, payload, _)] = pusher.sent
     assert payload["title"] == "En retard"
     assert payload["body"] == (
-        "En retard : « Devoir oublie » était à rendre hier (dimanche 22 novembre 2026). "
-        "Ouvre Ma journée pour décider quoi en faire."
+        "En retard : « Devoir oublie » était à rendre hier (dimanche 22 novembre 2026)."
     )
     assert interventions() == [(1, "app", "new", 0, 0), (2, "push", "critical", 1, 0)]
     # Rien d'autre pour cette cause, et la cause disparait quand la tache est terminee.
