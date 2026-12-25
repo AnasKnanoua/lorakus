@@ -36,17 +36,17 @@ import structlog
 from prometheus_client import Counter, Gauge
 
 from lorakus.ai.speech import MAX_AUDIO_BYTES, MAX_SECONDS, SpeechRefusedError, Transcriber
+from lorakus.core.account.clock import local_instant
 from lorakus.core.account.service import user_timezone
 from lorakus.core.capture import capture_text
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.outbound import OutboundError
 from lorakus.core.signals.models import SignalRow
+from lorakus.core.signals.postpone import task_urgency
 from lorakus.core.signals.replies import (
     ReminderNotFoundError,
     answer,
     last_notified,
-    local_instant,
-    task_urgency,
 )
 from lorakus.core.signals.urgency import Level
 from lorakus.core.signals.verdict import Intent
@@ -284,7 +284,7 @@ async def _understood(
     except ReminderNotFoundError:
         return None  # rappel ferme entre-temps : le message reste une idee
     reply = await understanding.phrase(
-        user, text, result.verdict, result.context.urgency.level, now, tz
+        user, text, result.verdict, result.comeback, result.context.urgency.level, now, tz
     )
     return f"reminder_{result.verdict.decision}", reply
 

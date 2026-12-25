@@ -55,11 +55,13 @@ def around(
     pushes: int = 0,
     devices: int = 1,
     day: date = TUESDAY,
+    reserved: int = 0,
 ) -> Surroundings:
     return Surroundings(
         next_day_start=day_bounds(day + timedelta(days=1), TZ)[0],
         pushes_today=pushes,
         devices=devices,
+        reserved_today=reserved,
         urgency=urgency(level),
     )
 
@@ -133,7 +135,6 @@ def test_the_revision_reminder_is_never_critical() -> None:
 def test_the_revision_reminder_stops_like_any_other() -> None:
     for card in (
         replace(REVISION, closed_at=at(9)),
-        replace(REVISION, snoozed_until=at(9)),
         replace(REVISION, seen_at=at(9)),
         replace(REVISION, level2_done=True),
     ):
@@ -159,7 +160,6 @@ def test_a_critical_cause_rings_right_after_its_card() -> None:
     "card",
     [
         replace(CARD, closed_at=at(9)),
-        replace(CARD, snoozed_until=at(9)),
         replace(CARD, seen_at=at(9)),
         replace(CARD, level2_done=True),
     ],
@@ -169,6 +169,49 @@ def test_no_escalation_once_the_user_reacted_or_after_one_notification(
 ) -> None:
     for level in ("normal", "high", "critical"):
         assert decide(card, around(level=level), LATER).action == "done"
+
+
+# ------------------------------------------------------- « Plus tard » (D-Y)
+POSTPONED = replace(CARD, seen_at=at(9), snoozed_until=at(12))
+
+
+def test_later_gives_one_new_notification_at_its_hour() -> None:
+    levels: tuple[Level, ...] = ("normal", "high", "critical")
+    for card in (POSTPONED, replace(REVISION, snoozed_until=at(12))):
+        for level in levels:
+            before = decide(card, around(level=level), at(11, 59))
+            assert before == Decision("wait", "postponed", at(12))
+            # Sans attendre 24 h, et meme si la carte a ete vue.
+            assert decide(card, around(level=level), at(12)) == Decision("push", "postponed_due")
+            sent = replace(card, level2_done=True)
+            assert decide(sent, around(level=level), at(12, 1)) == Decision("done", "escalated")
+
+
+def test_a_postponed_reminder_still_stops() -> None:
+    assert decide(replace(POSTPONED, closed_at=at(10)), around(), at(12)).reason == "closed"
+    assert decide(POSTPONED, around(devices=0), at(12)).reason == "no_device"
+    sensitive = replace(POSTPONED, data_class="sensitive")
+    assert decide(sensitive, around(), at(12)).reason == "sensitive"
+    assert decide(POSTPONED, around(), POSTPONED.expires_at).action == "expire"
+
+
+def test_a_promise_is_kept_up_to_the_ceiling() -> None:
+    """Le budget est verifie quand l'heure est annoncee (postpone.py), pas une seconde fois :
+    une urgence partie entre-temps ne fait pas mentir l'ecran. Le plafond, lui, tient."""
+    full = around(pushes=DAILY_PUSH_CEILING - 1)
+    assert decide(POSTPONED, full, at(12)) == Decision("push", "postponed_due")
+    over = around(level="critical", pushes=DAILY_PUSH_CEILING)
+    assert decide(POSTPONED, over, at(12)).reason == "ceiling"
+
+
+def test_a_promised_place_is_kept_from_the_other_reminders() -> None:
+    taken = around(pushes=DAILY_PUSH_BUDGET - 1, reserved=1)
+    assert decide(CARD, taken, LATER).reason == "budget"
+    assert decide(REVISION, taken, LATER).reason == "budget"
+    # Celui qui tient la promesse passe, et une urgence critique aussi.
+    assert decide(POSTPONED, taken, LATER).action == "push"
+    assert decide(CARD, replace(taken, urgency=urgency("critical")), LATER).action == "push"
+    assert decide(CARD, around(pushes=1, reserved=1), LATER).action == "push"
 
 
 def test_nothing_sensitive_and_nothing_without_a_device() -> None:
@@ -193,6 +236,7 @@ def test_the_policy_is_told_nothing_about_sleep_activity_or_classes() -> None:
         "next_day_start",
         "pushes_today",
         "devices",
+        "reserved_today",
         "urgency",
     }
 

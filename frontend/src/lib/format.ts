@@ -64,3 +64,16 @@ export function localDay(iso: string): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${String(at.getFullYear())}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
+
+/** « à 17:30 », « demain à 07:00 », sinon « jeudi 26 novembre à 09:00 », dans le fuseau du
+ * compte (celui de l'appareil s'il n'est pas encore connu). */
+export function comingAt(iso: string, timeZone?: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  const day = (moment: Date) =>
+    Date.parse(new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" }).format(moment));
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  const clock = `à ${new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone }).format(at)}`;
+  if (days === 0) return clock;
+  if (days === 1) return `demain ${clock}`;
+  return `${new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone }).format(at)} ${clock}`;
+}

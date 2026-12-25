@@ -77,4 +77,16 @@ Toucher une notification ouvrait Ma journée, où il fallait retrouver la carte.
 - **Adresse envoyée inchangée** (`/today?signal=<id>`) : l'application redirige. Les notifications déjà reçues marchent, et rien ne change dans le service worker.
 - **Texte** : « Ouvre Ma journée pour… » est retiré des notifications du Sergent. Telegram ne change pas (aucun détail, lien vers Ma journée).
 
+**Amendé par D-Y** (même jour, ADR 0044) : « Plus tard » redonne une notification, à une heure dite à l'écran.
+
 **Écarté** : des boutons dans la notification elle-même (répondre sans ouvrir l'application demanderait une écriture depuis le service worker, sans confirmation pour « J'ai fini ») ; un état « commencée » sur la tâche (aucun autre usage aujourd'hui).
+
+## Amendement du 2026-12-25 (D-Y) : une notification par cause, et par « Plus tard »
+
+La règle « une notification par cause » reste, avec un seul cas nommé : chaque « Plus tard » de l'utilisateur permet **une** nouvelle notification. C'est lui qui la demande ; Lorakus ne relance toujours jamais de lui-même.
+
+- Le rappel reste le même signal : terminer la tâche, « Je commence », « OK » ou « Session faite » l'arrêtent comme avant. Un second signal aurait échappé au retrait par son module.
+- `core_signals.postponements` compte les reports ; `core_interventions.round` dit lequel a permis la notification. L'unicité devient (`signal_id`, `level`, `round`), toujours vérifiée avant l'envoi. La contrainte garde son nom : le worker de la version précédente le cite pendant un déploiement.
+- Migration 0021 : deux colonnes à 0, aucune donnée réécrite. Le retour arrière efface les notifications des reports.
+
+L'heure et la promesse sont dans l'ADR 0044.

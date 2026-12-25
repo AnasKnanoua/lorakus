@@ -100,7 +100,10 @@ def test_a_reminder_counts_before_its_card_and_after_later(owner: TestClient) ->
     set_now(owner, at(8))
     [found] = suggested(owner)
     assert found["signal_id"] is not None
-    assert owner.post(f"{BASE}/cards/{found['signal_id']}/later").status_code == 204
+    url = f"{BASE}/cards/{found['signal_id']}/later"
+    assert owner.post(url).json()["returns_at"] is None  # pas encore de carte a repousser
+    dispatch(at(8, 1), None)
+    assert owner.post(url).json()["returns_at"] is not None
     assert suggested(owner)[0]["signal_id"] == found["signal_id"]
     # Expire (jeudi passe) : le rappel n'est plus en cours.
     set_now(owner, at(0, 0, THURSDAY + timedelta(days=1)))

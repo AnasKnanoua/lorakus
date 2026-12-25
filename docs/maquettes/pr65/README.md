@@ -64,7 +64,7 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
   - `POST /api/v1/planning/tasks/{id}/complete`, avec le temps passé facultatif : `complete_task` existe et prévient déjà le module, il manque la route.
   - « Je commence » n'a besoin de rien : c'est l'action `close` d'aujourd'hui (le bouton « OK »). Le rappel se tait ; le retard, lui, sera toujours signalé.
   - `focus/watch.py` : la notification finit par « Ouvre Ma journée pour… » ; cette phrase est retirée, puisque la toucher ouvre le nouvel écran. Ce texte est écrit par le code : aucun banc à refaire.
-- **Fait autrement que prévu** : « J'ai fini » demande une seconde réponse (le temps passé) avant d'enregistrer quoi que ce soit, car terminer ne se défait pas ; la maquette disait « Bravo » d'abord. « Plus tard » ne promet pas de nouvelle notification : la carte revient dans Ma journée, c'est la règle, confirmée par le propriétaire (D-W). Le plan ZAP ne change pas : il ne demande que les routes GET sans paramètre.
+- **Fait autrement que prévu** : « J'ai fini » demande une seconde réponse (le temps passé) avant d'enregistrer quoi que ce soit, car terminer ne se défait pas ; la maquette disait « Bravo » d'abord. « Plus tard » donne une nouvelle notification, à une heure choisie par Lorakus et dite à l'écran (D-Y, PR suivante ; D-W, sans notification, n'a pas été gardée). Le plan ZAP ne change pas : il ne demande que les routes GET sans paramètre.
 - **Cas à couvrir** : tâche déjà finie ou supprimée, rappel expiré, rappel sans tâche (révisions : sa propre page).
 - **Fichiers du serveur** : `api/routes/notifications.py`, `api/routes/planning.py`, `core/signals/service.py`, `lorakus_modules/focus/watch.py`, contrat OpenAPI.
 

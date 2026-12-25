@@ -113,9 +113,9 @@ export interface FakeState {
   reminders: FakeReminder[];
   reminderWhy: Map<string, FakeReminderWhy>;
   /** Rappels ouverts depuis une notification (PR 65a) : ce que rend GET /notifications/cards/{id}
-   * (absent : 404) ; `laterReturnsAt` : retour annoncé après « Plus tard » (null : jamais). */
+   * (absent : 404) ; `later` : ce que rend « Plus tard », selon l'heure demandée. */
   reminderDetails: Map<string, FakeReminderDetail>;
-  laterReturnsAt: string | null;
+  later: (hour: string | null) => FakeComeback | null; // null : refus, le rappel s'arrête avant
   /** Notifications (P5) : clé publique (null : indisponible) et appareils abonnés. */
   pushKey: string | null;
   devices: FakeDevice[];
@@ -134,6 +134,7 @@ export interface FakeState {
 export type FakeNextTask = Schemas["NextTaskOut"];
 export type FakeReminder = Schemas["ReminderOut"];
 export type FakeReminderDetail = Schemas["ReminderDetailOut"];
+export type FakeComeback = Schemas["LaterOut"];
 export type FakeReminderWhy = Schemas["ReminderWhyOut"];
 export type FakeDevice = Schemas["PushDeviceOut"];
 export type FakePreparation = Schemas["PreparationOut"];
@@ -305,7 +306,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     focusEnableStatus: 200,
     reminderWhy: new Map(),
     reminderDetails: new Map(),
-    laterReturnsAt: null,
+    later: () => ({ returns_at: null, why: null, notify_at: null }),
     pushKey: null,
     devices: [],
     preparations: [],
@@ -730,8 +731,12 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       }
       if (detail && action === "close") {
         state.reminderDetails.set(id, { ...detail, state: "closed", returns_at: null });
-      } else if (detail && action === "later") {
-        state.reminderDetails.set(id, { ...detail, returns_at: state.laterReturnsAt });
+      } else if (action === "later") {
+        const found = state.later(text ? (JSON.parse(text) as { hour: string | null }).hour : null);
+        if (found === null) return json(422, { detail: "Ce rappel s'arrête avant cette heure." });
+        if (detail) state.reminderDetails.set(id, { ...detail, returns_at: found.returns_at });
+        state.reminders = state.reminders.filter((r) => r.id !== id);
+        return json(200, found);
       }
       if (action !== "seen") {
         state.reminders = state.reminders.filter((r) => r.id !== id);

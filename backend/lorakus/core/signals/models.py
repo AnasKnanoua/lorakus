@@ -5,8 +5,9 @@
   l'etat de sa carte dans l'application (vue, fermee, repoussee). Une cause n'existe qu'une
   fois par utilisateur : `dedup_key` est unique.
 - `core_interventions` : chaque fois que la politique a decide d'interrompre pour un signal,
-  a quel niveau, par quel canal, et pourquoi. Un niveau au plus par signal (unique) : c'est
-  ce qui garantit l'absence de doublon, meme si deux processus decidaient en meme temps.
+  a quel niveau, par quel canal, et pourquoi. Un niveau au plus par signal et par report
+  (« Plus tard », `round`) : unique, c'est ce qui garantit l'absence de doublon, meme si
+  deux processus decidaient en meme temps.
 - `core_push_subscriptions` : les appareils abonnes aux notifications (Web Push).
 """
 
@@ -74,6 +75,8 @@ class SignalRow(Base):
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     snoozed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # « Plus tard » touche combien de fois : chacun permet une nouvelle notification (D-Y).
+    postponements: Mapped[int] = mapped_column(SmallInteger, server_default="0", default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -86,7 +89,11 @@ class InterventionRow(Base):
             name="fk_core_interventions_signal_id_core_signals",
             ondelete="CASCADE",
         ),
-        UniqueConstraint("signal_id", "level", name="uq_core_interventions_signal_id_level"),
+        # Nom garde de la migration 0017 : le worker encore en service pendant un deploiement
+        # le cite (ON CONFLICT).
+        UniqueConstraint(
+            "signal_id", "level", "round", name="uq_core_interventions_signal_id_level"
+        ),
         Index("ix_core_interventions_user_id_created_at", "user_id", "created_at"),
     )
 
@@ -96,6 +103,8 @@ class InterventionRow(Base):
     )
     signal_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     level: Mapped[int] = mapped_column(SmallInteger)  # 1 : application ; 2 : notification
+    # Report qui a permis cette notification (core_signals.postponements) ; 0 : la premiere.
+    round: Mapped[int] = mapped_column(SmallInteger, server_default="0")
     channel: Mapped[str] = mapped_column(Text)  # app | push
     reason: Mapped[str] = mapped_column(Text)
     decision: Mapped[Any] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))

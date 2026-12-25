@@ -84,6 +84,13 @@ describe("arriver d'une notification", () => {
   });
 });
 
+const AFTER_CLASS = "2026-11-23T14:30:00Z"; // 17 h 30 à Ankara
+const comeback = (at: string, why: string | null = "quand ton agenda se libère") => ({
+  returns_at: at,
+  why,
+  notify_at: at,
+});
+
 describe("répondre", () => {
   it("« Je commence » arrête le rappel, sans toucher à la tâche", async () => {
     const { state, user } = arrive();
@@ -96,19 +103,67 @@ describe("répondre", () => {
   });
 
   it("« Plus tard » dit l'heure du retour, dans le fuseau du compte", async () => {
-    const { state, user } = arrive({}, { laterReturnsAt: "2026-11-23T14:02:00Z", timezone: "Europe/Istanbul" });
+    const { state, user } = arrive({}, { later: () => comeback(AFTER_CLASS), timezone: "Europe/Istanbul" });
     await heading(/Commence maintenant/);
     await user.click(button("Plus tard"));
-    await heading("D'accord, plus tard.");
-    expect(await screen.findByText(/à 17:02, sans nouvelle notification/)).toBeVisible();
+    expect(await heading("D'accord, plus tard.")).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /^Nouvelle notification .*à 17:30, quand ton agenda se libère\.$/,
+    );
     expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/later`]);
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+
+  it("une autre heure se choisit en un geste, et l'emporte", async () => {
+    const asked: (string | null)[] = [];
+    const { user } = arrive(
+      {},
+      {
+        timezone: "Europe/Istanbul",
+        later: (hour) => {
+          asked.push(hour);
+          if (hour === "23:59") return null;
+          return comeback(hour === null ? AFTER_CLASS : "2026-11-23T18:00:00Z", hour === null ? undefined : null);
+        },
+      },
+    );
+    await heading(/Commence maintenant/);
+    await user.click(button("Plus tard"));
+    await user.click(await screen.findByRole("button", { name: "Autre heure" }));
+    const field = screen.getByLabelText("Autre heure");
+    await user.type(field, "23:59");
+    await user.click(button("Choisir"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("s'arrête avant cette heure");
+    await user.clear(field);
+    await user.type(field, "21:00");
+    await user.click(button("Choisir"));
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(/^Nouvelle notification .*à 21:00\.$/);
+    });
+    expect(asked).toEqual([null, "23:59", "21:00"]);
+  });
+
+  it.each([
+    [null, /sans notification\.$/],
+    ["2026-11-23T21:00:00Z", /Tes notifications du jour sont prises : la suivante arrivera .*à 00:00\.$/],
+  ])("ne promet jamais une notification qui ne partira pas (%s)", async (notify_at, said) => {
+    const { user } = arrive(
+      {},
+      { later: () => ({ ...comeback(AFTER_CLASS), notify_at }), timezone: "Europe/Istanbul" },
+    );
+    await heading(/Commence maintenant/);
+    await user.click(button("Plus tard"));
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent(said);
+    expect(status).not.toHaveTextContent("Nouvelle notification");
   });
 
   it("« Plus tard » ne promet pas un retour après l'expiration", async () => {
-    const { user } = arrive({}, { laterReturnsAt: null });
+    const { user } = arrive();
     await heading(/Commence maintenant/);
     await user.click(button("Plus tard"));
-    expect(await screen.findByText(/il ne reviendra pas/)).toBeVisible();
+    expect(await screen.findByText(/ne reviendra pas/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Autre heure" })).toBeNull();
   });
 
   it("une réponse perdue le dit et laisse réessayer", async () => {

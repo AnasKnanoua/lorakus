@@ -506,7 +506,7 @@ class App{
   begin(id){this.one('run',id)}
   finish(id){const x=this.find(id);if(x.k==='projet'){next(x)[1]=1;this.home();this.say('Étape terminée.')}else this.one('time',id)}
   closed(id){this.d.devoir=this.d.devoir.filter(x=>x.id!==id);this.home();this.say('Terminé. Rangé dans les archives.')}
-  later(){this.home();this.say('D\'accord, je te le redis dans 3 heures.')}
+  later(){this.home();this.say('D\'accord, je te le redis quand ton agenda se libère.')}
   lockScreen(){this.closePages();this.lock.hidden=false;this.lock.innerHTML=`<p>${cap(DF.format(NOW))}</p><time>17:10</time><button class="notif" data-do="openNotif"><span class="orb"></span><span><b>Commence tes exercices de probabilités</b><small>Pour vendredi, environ 1 h 30.</small></span></button><p class="hint">Touche la notification</p>`}
   openNotif(){this.lock.hidden=true;this.start()}
 
