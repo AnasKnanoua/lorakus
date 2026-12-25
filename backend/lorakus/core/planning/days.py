@@ -1,9 +1,10 @@
 """Cadre du jour (PR 49, ADR 0018) : quand l'utilisateur travaille AUJOURD'HUI.
 
 Les horaires de l'utilisateur changent tous les jours (manger a 18 h ou a 22 h, ou pas,
-nuit blanche...). Le planificateur ne suppose donc aucune heure : il lit le cadre que
-l'utilisateur donne pour UN jour, le plus souvent en le disant a Lorakus (« je bosse de
-15 h a 3 h, je mange vers 22 h »). Sans cadre, aucun creneau n'est propose.
+nuit blanche...). Il donne donc un cadre pour UN jour, le plus souvent en le disant a Lorakus
+(« je bosse de 15 h a 3 h, je mange vers 22 h »). S'il n'en donne pas, Lorakus en PROPOSE un
+(proposal.py, D-AB) : `proposed` vaut alors vrai, et ce cadre n'est jamais enregistre. Ce
+module n'enregistre et ne relit que des cadres donnes.
 
 Un cadre est soit un jour sans travail, soit une plage de travail et ses pauses :
 
@@ -72,6 +73,7 @@ class DayFrame:
     start: datetime | None = None
     end: datetime | None = None
     breaks: tuple[Pause, ...] = ()
+    proposed: bool = False  # choisi par Lorakus (proposal.py), pas dit par l'utilisateur
 
 
 # ------------------------------------------------------------ construction
@@ -235,6 +237,8 @@ async def set_frame(
     ip: str | None = None,
 ) -> None:
     """Enregistre le cadre d'un jour, confirme par l'utilisateur (remplace l'ancien)."""
+    if frame.proposed:
+        raise ValueError("un cadre propose ne s'enregistre pas : il se confirme par une carte")
     row: dict[str, Any] = {
         "user_id": user_id,
         "day": frame.day,

@@ -1,14 +1,14 @@
-"""Outils du chat pour organiser la journee (PR 49, ADR 0018 et 0040).
+"""Outils du chat pour organiser la journee (PR 49 et D-AB, ADR 0018 et 0040).
 
-Les horaires de l'utilisateur changent tous les jours. Lorakus ne suppose donc rien : il
-demande, l'utilisateur repond comme il parle (« je bosse de 15 h a 3 h, je mange vers
-22 h », « nuit blanche », « rien aujourd'hui »), et le modele le traduit en arguments. Le
-code valide, ecrit la carte, et rien n'est enregistre avant le clic. Le plan, lui, est
-toujours calcule par le planificateur (des regles), jamais par le modele.
+L'utilisateur dit quand il travaille, ou ne le dit pas : alors Lorakus choisit
+(planning/proposal.py) et il en discute (« plutot ce soir », « pas avant 18 h », « moins »).
+Le modele traduit ses mots en arguments ; le code choisit les heures, valide, ecrit la carte,
+et rien n'est enregistre avant le clic. Le plan est toujours calcule par des regles, jamais
+par le modele.
 
-- `assistant.plan_today` (read) : le cadre du jour, le plan propose heure par heure, les
-  taches sans duree (« a estimer ») et ce qui ne tient pas. Le modele s'en sert pour
-  expliquer la journee ; il ne place rien lui-meme.
+- `assistant.plan_today` (read) : le cadre du jour (donne, ou propose), le plan heure par
+  heure, les durees supposees et ce qui attend. Avec des arguments, la proposition est
+  recalculee selon ce que l'utilisateur vient de dire ; rien n'est ecrit.
 - `assistant.set_day` (write) : le cadre d'aujourd'hui ou de demain.
 - `assistant.set_estimate` (write) : la duree d'une tache, donnee par l'utilisateur ou
   estimee par Lorakus ; la carte dit laquelle des deux.
@@ -37,6 +37,7 @@ from lorakus.core.planning.days import (
     get_frame,
     set_frame,
 )
+from lorakus.core.planning.proposal import Wishes
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
     InvalidTaskError,
@@ -45,7 +46,7 @@ from lorakus.core.planning.service import (
     get_task,
     set_estimate,
 )
-from lorakus.core.planning.today import read_today
+from lorakus.core.planning.today import read_day
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
 from lorakus_modules.assistant.prompts import inert
 
@@ -58,8 +59,30 @@ KIND: Final[dict[str, BreakKind]] = {
 }
 
 
-class NoArgs(BaseModel):
+class PlanIn(BaseModel):
+    """Vide : la journee telle quelle. Sinon, ce que l'utilisateur dit de la proposition."""
+
     model_config = ConfigDict(extra="forbid")
+
+    day: Literal["aujourd_hui", "demain"] = Field(
+        default="aujourd_hui", description="La journée à lire ou à proposer."
+    )
+    not_before: str | None = Field(
+        default=None,
+        pattern=HOUR,
+        description="HH:MM. Seulement s'il l'a dit : « pas avant 18 h » : 18:00 ; « plutôt cet "
+        "après-midi » : 14:00 ; « plutôt ce soir » : 18:00.",
+    )
+    not_after: str | None = Field(
+        default=None, pattern=HOUR, description="HH:MM. Seulement s'il l'a dit : « fini à 20 h »."
+    )
+    work_minutes: int | None = Field(
+        default=None,
+        ge=15,
+        le=16 * 60,
+        description="Travail voulu, en minutes, seulement s'il le dit. « Moins » : la moitié "
+        "du travail proposé ; « juste une heure » : 60.",
+    )
 
 
 class PauseIn(BaseModel):
@@ -116,25 +139,49 @@ def _at(moment: datetime, tz: ZoneInfo, day: date) -> dict[str, Any]:
     return line
 
 
-async def _plan(call: ToolCall, _: NoArgs) -> dict[str, Any]:
+def _card_arguments(frame: DayFrame, tz: ZoneInfo, day: str) -> dict[str, Any]:
+    """Le cadre propose, tel que l'outil du cadre du jour l'attend."""
+    names = {kind: name for name, kind in KIND.items()}
+
+    def hour(moment: datetime | None) -> str:
+        return "" if moment is None else f"{moment.astimezone(tz):%H:%M}"
+
+    return {
+        "day": day,
+        "start": hour(frame.start),
+        "end": hour(frame.end),
+        "breaks": [
+            {"kind": names[p.kind], "start": hour(p.start), "end": hour(p.end)}
+            for p in frame.breaks
+        ],
+    }
+
+
+async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
     now = call.ports.clock()
     tz = await user_timezone(call.session)
-    view = await read_today(call.session, now)
-    plan, day = view.plan, view.day
+    day = await current_day(call.session, now, tz)
+    if args.day == "demain":
+        day += timedelta(days=1)
+    wishes = Wishes(
+        None if args.not_before is None else _time(args.not_before),
+        None if args.not_after is None else _time(args.not_after),
+        args.work_minutes,
+    )
+    view = await read_day(call.session, now, day, wishes)
+    plan = view.plan
     titles = {key: inert(task.title) for key, task in view.tasks.items()}
     result: dict[str, Any] = {
         "jour": french_date(day),
         "maintenant": f"{now.astimezone(tz):%H:%M}",
     }
-    if plan.frame is None:
-        result["cadre"] = (
-            "aucun : l'utilisateur n'a pas dit quand il travaille ce jour-là. Aucun créneau "
-            "n'est proposé tant qu'il ne l'a pas dit : demande-lui, sans supposer d'heure."
-        )
-    else:
+    if view.note is not None:
+        result["proposition"] = inert(view.note)
+    if plan.frame is not None and plan.frame.proposed:
+        result["cadre"] = "choisi par Lorakus, pas encore confirmé"
+        result["carte_a_proposer"] = _card_arguments(plan.frame, tz, args.day)
+    elif plan.frame is not None:
         result["cadre"] = frame_lines(plan.frame, tz)
-        if plan.window is None and not plan.frame.off:
-            result["remarque"] = "La plage de travail de ce jour est finie."
     result["agenda"] = [
         {
             "titre": inert(e.title),
@@ -153,16 +200,33 @@ async def _plan(call: ToolCall, _: NoArgs) -> dict[str, Any]:
         }
         for b in plan.blocks
     ]
+    if view.following is not None and view.following.frame is not None:
+        tomorrow = view.following.frame
+        tomorrow_plan: dict[str, Any] = {
+            "plan": [
+                {
+                    "tache": titles[str(b.task_id)],
+                    "debut": f"{b.start.astimezone(tz):%H:%M}",
+                    "fin": f"{b.end.astimezone(tz):%H:%M}",
+                }
+                for b in view.following.blocks
+            ],
+        }
+        if tomorrow.proposed:
+            tomorrow_plan["carte_a_proposer"] = _card_arguments(tomorrow, tz, "demain")
+        result["demain"] = tomorrow_plan
     result["travail_propose"] = duration(plan.planned_minutes)
 
     def due(when: date | None) -> str:
         return "aucune" if when is None else f"{french_date(when)} ({relative_day(when, day)})"
 
-    result["a_estimer"] = [
+    result["durees_supposees_1_h"] = [
         {"tache": titles[str(c.task.id)], "id": str(c.task.id), "echeance": due(c.due_on)}
         for c in plan.unestimated
     ]
-    result["sans_place"] = [
+    # Un plan propose est court expres : le reste n'est pas « sans place », il attend son jour.
+    waiting = "plus_tard" if plan.frame is None or plan.frame.proposed else "sans_place"
+    result[waiting] = [
         {
             "tache": titles[str(left.task_id)],
             "id": str(left.task_id),
@@ -195,8 +259,8 @@ async def _frame(call: ToolCall, args: DayIn) -> tuple[DayFrame, DayFrame | None
         missing = [name for name in ("start", "end") if getattr(args, name) is None]
         if missing:
             raise ToolError(
-                f"Il manque : {', '.join(missing)}. Demande à l'utilisateur quand il travaille "
-                "plutôt que de l'inventer."
+                f"Il manque : {', '.join(missing)}. Prends les heures que l'utilisateur a "
+                "dites, ou celles que propose l'outil du plan du jour ; n'en invente pas."
             )
         try:
             frame = build_frame(
@@ -273,20 +337,22 @@ async def _estimate(call: ToolCall, args: EstimateIn) -> dict[str, Any]:
 DAY_TOOLS: Final = [
     ToolSpec(
         "assistant.plan_today",
-        "Lit la journée en cours : le cadre donné par l'utilisateur (ou son absence), "
-        "l'agenda, le plan de travail proposé heure par heure par le planificateur, les "
-        "tâches sans durée à estimer et ce qui ne tient pas. À lire avant de parler de la "
-        "journée ou de ce qu'il y a à faire.",
+        "Lit la journée : l'agenda et le plan de travail heure par heure, dans les horaires "
+        "de l'utilisateur ou, s'il n'en a pas donné, dans ceux que Lorakus choisit. À lire "
+        "avant de parler de la journée. Quand il discute la proposition (« plutôt ce soir », "
+        "« pas avant 18 h », « moins », « demain plutôt »), rappelle cet outil avec ses "
+        "arguments : le plan est recalculé.",
         "read",
-        NoArgs,
+        PlanIn,
         _plan,
         activity="A regardé ta journée",
     ),
     ToolSpec(
         "assistant.set_day",
-        "Propose d'enregistrer le cadre d'une journée quand l'utilisateur dit quand il "
-        "travaille (« je bosse de 15 h à 3 h », « nuit blanche jusqu'à 6 h », « je mange vers "
-        "22 h », « pas de travail demain »). Ça ne vaut que pour ce jour. Une carte "
+        "Propose d'enregistrer le cadre d'une journée : les heures que l'utilisateur donne "
+        "(« je bosse de 15 h à 3 h », « nuit blanche jusqu'à 6 h », « je mange vers 22 h », "
+        "« rien aujourd'hui »), ou celles que l'outil du plan du jour a choisies "
+        "(carte_a_proposer, recopiée telle quelle). Ça ne vaut que pour ce jour. Une carte "
         "s'affiche : rien n'est enregistré tant qu'il ne l'a pas confirmée.",
         "write",
         DayIn,

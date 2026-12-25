@@ -1,4 +1,4 @@
-"""Planificateur de journee (PR 47 et 49, ADR 0018) : deterministe, et il PROPOSE.
+"""Planificateur de journee (PR 47, 49 et D-AB, ADR 0018) : deterministe, et il PROPOSE.
 
 Des fonctions pures : aucune base, aucun reseau, aucun LLM, aucune horloge cachee. Elles
 recoivent l'instant present, le cadre du jour, les creneaux de l'agenda et les taches
@@ -7,9 +7,9 @@ lecture (today.py), et l'agenda ne contient jamais que ce que ses sources y ont 
 
 Regles, dans l'ordre ou elles s'appliquent :
 
-1. **Fenetre de travail** : la plage que l'utilisateur a donnee pour ce jour (days.py), a
-   partir de maintenant (arrondi au quart d'heure suivant). Sans cadre, ou un jour sans
-   travail : aucune fenetre, aucun creneau propose. Aucune heure n'est jamais supposee.
+1. **Fenetre de travail** : la plage que l'utilisateur a donnee pour ce jour (days.py), ou
+   celle que Lorakus propose quand il n'a rien dit (proposal.py), a partir de maintenant
+   (arrondi au quart d'heure suivant). Sans cadre, ou un jour sans travail : aucune fenetre.
 2. **Creneaux libres** : la fenetre moins les creneaux horaires de l'agenda et les pauses du
    cadre (repas, sport...), fusionnes s'ils se touchent. Une journee entiere (ferie,
    anniversaire) n'occupe pas d'heures. Un trou de moins d'un quart d'heure n'est pas un
@@ -18,14 +18,15 @@ Regles, dans l'ordre ou elles s'appliquent :
    les etapes, pas sur leur titre ; une tache dont toutes les etapes sont faites n'est pas
    reproposee, il reste a la marquer terminee). Une sous-tache sans echeance prend celle de
    sa tache.
-4. **Duree** : la duree estimee. Une tache SANS duree n'est pas placee : elle est rendue a
-   part (« a estimer »), pour que Lorakus demande combien de temps elle prendra au lieu de
-   supposer.
+4. **Duree** : la duree estimee, sinon 1 h supposee, comme pour les rappels. Les taches dont
+   la duree est supposee sont aussi rendues a part, pour que Lorakus le dise.
 5. **Ordre** : echeance la plus proche d'abord (donc les retards en tete), les taches sans
    echeance a la fin ; a echeance egale, priorite haute d'abord ; puis la plus courte ; puis
    la plus ancienne. Les etapes d'une tache decoupee restent ensemble, dans leur ordre.
+   Exception : si ce qui est a rendre ce jour-la ou le lendemain ne tient pas, il passe avant
+   les retards. Un travail encore a temps ne se perd pas pour un travail deja en retard.
 6. **Placement** : dans l'ordre, chaque tache prend le premier temps libre. Un bloc dure
-   2 h au plus et 30 minutes au moins (ou ce qui reste de la tache) ; un quart d'heure de
+   1 h au plus et 30 minutes au moins (ou ce qui reste de la tache) ; un quart d'heure de
    pause suit chaque bloc ; une tache trop longue pour un creneau continue dans le suivant.
    Ce qui ne tient pas dans la fenetre est rendu avec le temps restant, jamais cache.
 """
@@ -42,8 +43,10 @@ from lorakus.core.planning.service import AgendaView, TaskView
 GRID_MINUTES: Final = 15
 MIN_SLOT_MINUTES: Final = 15
 MIN_BLOCK_MINUTES: Final = 30
-MAX_BLOCK_MINUTES: Final = 120
+MAX_BLOCK_MINUTES: Final = 60
 BREAK_MINUTES: Final = 15
+# Duree supposee d'une tache sans estimation : la meme pour le plan et pour les rappels.
+ASSUMED_MINUTES: Final = 60
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,8 @@ class Candidate:
 
     task: TaskView
     due_on: date | None  # la sienne, sinon celle de sa tache parente
-    minutes: int | None  # None : aucune duree estimee, la tache n'est pas placee
+    minutes: int
+    assumed: bool = False  # aucune duree estimee : ASSUMED_MINUTES comptees
 
 
 @dataclass(frozen=True)
@@ -90,17 +94,21 @@ class Leftover:
 
 @dataclass(frozen=True)
 class DayPlan:
-    frame: DayFrame | None  # None : l'utilisateur n'a rien dit pour ce jour
+    frame: DayFrame | None  # donne ou propose (frame.proposed) ; None : rien pour ce jour
     window: Interval | None  # None : pas de cadre, jour sans travail, ou plage finie
     free: tuple[Interval, ...]
-    candidates: tuple[Candidate, ...]  # avec une duree, dans l'ordre de placement
-    unestimated: tuple[Candidate, ...]  # sans duree, dans le meme ordre : a estimer
+    candidates: tuple[Candidate, ...]  # dans l'ordre de placement
     blocks: tuple[Block, ...]  # dans l'ordre chronologique
     leftovers: tuple[Leftover, ...]  # dans l'ordre de placement
 
     @property
     def planned_minutes(self) -> int:
         return sum(block.minutes for block in self.blocks)
+
+    @property
+    def unestimated(self) -> tuple[Candidate, ...]:
+        """Les taches dont la duree est supposee, dans l'ordre de placement."""
+        return tuple(c for c in self.candidates if c.assumed)
 
 
 def round_up(moment: datetime, minutes: int = GRID_MINUTES) -> datetime:
@@ -159,7 +167,7 @@ def free_slots(window: Interval, busy: Sequence[Interval]) -> list[Interval]:
 
 
 def candidates(tasks: Sequence[TaskView]) -> list[Candidate]:
-    """Taches a placer ou a estimer, dans l'ordre de placement (regles 3 a 5)."""
+    """Taches a placer, dans l'ordre de placement (regles 3 a 5)."""
     by_id = {task.id: task for task in tasks}
     chosen: list[Candidate] = []
     for task in tasks:
@@ -167,14 +175,15 @@ def candidates(tasks: Sequence[TaskView]) -> list[Candidate]:
             continue
         parent = by_id.get(task.parent_id) if task.parent_id is not None else None
         due_on = task.due_on if task.due_on is not None else (parent.due_on if parent else None)
-        chosen.append(Candidate(task, due_on, task.estimate_minutes))
+        minutes = task.estimate_minutes
+        chosen.append(Candidate(task, due_on, minutes or ASSUMED_MINUTES, assumed=not minutes))
 
     def key(c: Candidate) -> tuple[date, int, int, datetime, str, int, datetime, str]:
         # Les etapes d'une meme tache restent ensemble et dans leur ordre (decoupage, PR 50) :
         # entre elles, ni la plus courte ni la plus ancienne d'abord, mais leur rang.
         parent = by_id.get(c.task.parent_id) if c.task.parent_id is not None else None
         group = parent if parent is not None else c.task
-        size = (parent.estimate_minutes or 0) if parent is not None else (c.minutes or 0)
+        size = (parent.estimate_minutes or 0) if parent is not None else c.minutes
         return (
             c.due_on or date.max,  # sans echeance : a la fin
             group.priority,  # une etape a la priorite de sa tache
@@ -192,13 +201,13 @@ def candidates(tasks: Sequence[TaskView]) -> list[Candidate]:
 def place(
     slots: Sequence[Interval], ordered: Sequence[Candidate]
 ) -> tuple[list[Block], list[Leftover]]:
-    """Place les taches (avec une duree) dans les creneaux libres (regle 6)."""
+    """Place les taches dans les creneaux libres (regle 6)."""
     free = list(slots)
     blocks: list[Block] = []
     leftovers: list[Leftover] = []
     pause = timedelta(minutes=BREAK_MINUTES)
     for candidate in ordered:
-        remaining = candidate.minutes or 0
+        remaining = candidate.minutes
         index = 0
         while remaining > 0 and index < len(free):
             slot = free[index]
@@ -220,6 +229,23 @@ def place(
     return sorted(blocks, key=lambda block: block.start), leftovers
 
 
+def pressing(candidate: Candidate, day: date) -> bool:
+    """Encore a temps, mais plus pour longtemps : a rendre ce jour-la ou le lendemain."""
+    return candidate.due_on is not None and day <= candidate.due_on <= day + timedelta(days=1)
+
+
+def fill(
+    slots: Sequence[Interval], ordered: Sequence[Candidate], day: date
+) -> tuple[list[Block], list[Leftover]]:
+    """Place dans l'ordre ; ce qui presse passe devant s'il ne tenait pas (regle 5)."""
+    blocks, leftovers = place(slots, ordered)
+    waiting = {left.task_id for left in leftovers}
+    if any(c.task.id in waiting and pressing(c, day) for c in ordered):
+        first = sorted(ordered, key=lambda c: not pressing(c, day))  # tri stable
+        return place(slots, first)
+    return blocks, leftovers
+
+
 def plan_day(
     now: datetime,
     frame: DayFrame | None,
@@ -227,14 +253,12 @@ def plan_day(
     tasks: Sequence[TaskView],
 ) -> DayPlan:
     """Le plan propose pour le jour du cadre `frame`, vu a l'instant `now`."""
-    every = candidates(tasks)
-    known = tuple(c for c in every if c.minutes is not None)
-    unknown = tuple(c for c in every if c.minutes is None)
+    every = tuple(candidates(tasks))
     window = work_window(now, frame)
-    if window is None:
-        everything = tuple(Leftover(c.task.id, c.minutes or 0) for c in known)
-        return DayPlan(frame, None, (), known, unknown, (), everything)
-    pauses = [] if frame is None else [Interval(p.start, p.end) for p in frame.breaks]
+    if frame is None or window is None:
+        everything = tuple(Leftover(c.task.id, c.minutes) for c in every)
+        return DayPlan(frame, None, (), every, (), everything)
+    pauses = [Interval(p.start, p.end) for p in frame.breaks]
     slots = free_slots(window, busy_intervals(agenda, window, pauses))
-    blocks, leftovers = place(slots, known)
-    return DayPlan(frame, window, tuple(slots), known, unknown, tuple(blocks), tuple(leftovers))
+    blocks, leftovers = fill(slots, every, frame.day)
+    return DayPlan(frame, window, tuple(slots), every, tuple(blocks), tuple(leftovers))

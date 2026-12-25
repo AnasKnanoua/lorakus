@@ -3,8 +3,8 @@
 Deux rapports, calcules a partir de la vue du jour du Core (planning/today.py), donc du
 meme plan que la page « Ma journee » :
 
-- `day_plan` : la journee en cours. Le cadre donne par l'utilisateur (ou son absence), le
-  plan propose heure par heure, les cours, les retards, ce qui reste a estimer.
+- `day_plan` : la journee en cours. Le cadre donne par l'utilisateur, ou celui que Lorakus
+  propose ; le plan heure par heure, les cours, les retards, les durees supposees.
 - `deadlines` : les retards et les echeances des sept prochains jours.
 
 Chaque fait dit d'ou il vient (« Agenda », « Tâche », « Cours » pour une tache du module
@@ -13,10 +13,8 @@ l'agenda) ou estime (un creneau propose, une duree). Le rapport tient en 1 500 c
 (contrat, ADR 0026) : les faits sont ajoutes par ordre d'importance tant qu'il y a la place,
 et le rapport devient « partiel » s'il en manque.
 
-Au plus UNE question, et seulement si la reponse change le plan : sans cadre du jour, rien
-ne peut etre place (« quand travailles-tu aujourd'hui ? ») ; sinon, une tache a faire
-bientot sans duree n'est pas placee (« combien de temps te prendra … ? »). Aucune reponse par
-defaut : le planificateur ne suppose ni heure ni duree (PR 49), le Sergent non plus.
+Aucune question (D-AB) : sans horaires, Lorakus en propose ; sans duree, il compte 1 h et le
+dit. L'utilisateur corrige s'il le veut, au lieu de devoir choisir d'abord.
 """
 
 from collections.abc import Callable, Sequence
@@ -102,12 +100,14 @@ def day_report(view: TodayView) -> SpecialistReport:
     frame = plan.frame
     facts: list[Fact] = []
 
-    # 1. Le cadre : ce que l'utilisateur a dit de sa journee.
+    # 1. Le cadre : ce que l'utilisateur a dit de sa journee, ou ce que Lorakus propose.
     if frame is not None:
         if frame.off or frame.start is None or frame.end is None:
             text = "pas de travail aujourd'hui"
         else:
             text = f"travail de {_hour(frame.start, tz, day)} à {_hour(frame.end, tz, day)}"
+            if frame.proposed:
+                text = f"proposé par Lorakus, pas encore confirmé : {text}"
             if frame.breaks:
                 text += ", pauses : " + ", ".join(
                     f"{_hour(p.start, tz, day)} - {_hour(p.end, tz, day)}" for p in frame.breaks
@@ -117,8 +117,23 @@ def day_report(view: TodayView) -> SpecialistReport:
                 label="Ta journée",
                 value=_short(text, 200),
                 data_class="personal",
-                source=FRAME_SOURCE,
-                measured=True,
+                source=PLAN_SOURCE if frame.proposed else FRAME_SOURCE,
+                measured=not frame.proposed,
+            )
+        )
+
+    # Rien aujourd'hui : ce que Lorakus propose pour demain.
+    following = view.following.frame if view.following is not None else None
+    if following is not None and following.start is not None and following.end is not None:
+        said = "proposé par Lorakus, pas encore confirmé : " if following.proposed else ""
+        span = f"{following.start.astimezone(tz):%H:%M} à {following.end.astimezone(tz):%H:%M}"
+        facts.append(
+            Fact(
+                label="Demain",
+                value=f"{said}travail de {span}",
+                data_class="personal",
+                source=PLAN_SOURCE if following.proposed else FRAME_SOURCE,
+                measured=not following.proposed,
             )
         )
 
@@ -159,11 +174,11 @@ def day_report(view: TodayView) -> SpecialistReport:
     moments.sort(key=lambda pair: pair[0])
     facts.extend(fact for _, fact in moments)
 
-    # 4. Ce qui ne peut pas etre place sans une duree.
+    # 4. Les durees supposees.
     for candidate in plan.unestimated[:2]:
         facts.append(
             Fact(
-                label="Durée inconnue",
+                label="Durée supposée (1 h)",
                 value=_short(f"{candidate.task.title}, {_due(candidate.task, day)}", 200),
                 data_class="personal",
                 source=task_source(candidate.task),
@@ -172,15 +187,12 @@ def day_report(view: TodayView) -> SpecialistReport:
         )
 
     left = sum(item.minutes for item in plan.leftovers)
-    question = _day_question(view)
 
     def summary(dropped: int) -> str:
-        if frame is None:
-            opening = "Tu n'as pas dit quand tu travailles aujourd'hui : aucun créneau n'est placé."
-        elif frame.off:
+        if view.note is not None:  # Lorakus propose, ou dit pourquoi il ne propose rien
+            opening = _short(view.note, 300)
+        elif frame is None or frame.off:
             opening = "Jour sans travail : rien n'est proposé."
-        elif plan.window is None:
-            opening = "Ta plage de travail d'aujourd'hui est finie."
         elif plan.blocks:
             opening = f"Plan proposé : {duration(plan.planned_minutes)} de travail."
         else:
@@ -189,13 +201,14 @@ def day_report(view: TodayView) -> SpecialistReport:
         if view.overdue:
             counts.append(f"{len(view.overdue)} en retard")
         if plan.unestimated:
-            counts.append(f"{len(plan.unestimated)} sans durée")
-        if left and frame is not None and not frame.off and plan.window is not None:
+            counts.append(f"{len(plan.unestimated)} de durée supposée")
+        # Un plan propose est court expres : le reste attend son jour.
+        if left and plan.window is not None and frame is not None and not frame.proposed:
             counts.append(f"{duration(left)} sans place aujourd'hui")
         middle = f" Tâches : {', '.join(counts)}." if counts else ""
         return f"{opening}{middle}{_more(dropped)}"
 
-    return _fit(summary, facts, question, view.now)
+    return _fit(summary, facts, None, view.now)
 
 
 def _agenda_fact(
@@ -209,18 +222,6 @@ def _agenda_fact(
         source="Agenda (calendrier importé)",
         measured=True,
     )
-
-
-def _day_question(view: TodayView) -> str | None:
-    """La seule question qui changerait le plan, s'il y en a une."""
-    plan = view.plan
-    work = plan.candidates or plan.unestimated
-    if plan.frame is None:
-        return "Quand comptes-tu travailler aujourd'hui ?" if work else None
-    if plan.window is None or not plan.unestimated:  # jour sans travail : pas de fenetre
-        return None
-    first = plan.unestimated[0].task
-    return f"Combien de temps te prendra « {_short(first.title, 120)} » ?"
 
 
 # -------------------------------------------------------------- echeances
