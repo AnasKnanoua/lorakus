@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision (dernier amendement)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision. **Amendé le 2026-12-25 (D-X) : un cours ou un rendez-vous ne retient plus aucune notification** ; la section 3 et la règle 3 du niveau 2 ne s'appliquent plus (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -136,3 +136,19 @@ La liste est figée par un test, comme les délais de `LEVEL1_IGNORED_AFTER` : a
 **Écarté** : un champ « urgent » donné par le module (tout module pourrait s'en servir) ; baisser le délai du niveau `normal` (toucherait tous les rappels) ; émettre 24 h à l'avance (« Session faite » et un changement d'heure ne compteraient plus).
 
 **Répondre « c'est fait » à un rappel sans tâche** (aujourd'hui, celui de révision) : le verdict `confirm` demandait de cocher une tâche qui n'existe pas. Il devient `noted` (raison `done_closed`) et ferme la carte, l'effet exact de son bouton « OK ». Un rappel lié à une tâche ne change pas : rien n'est coché par le modèle. Sur Telegram, la réponse vise toujours le dernier rappel notifié, sans dire lequel : le texte rappelle donc qu'une tâche se coche dans Ma journée. **Limite** : la page Révisions n'affiche pas « Session faite » dans ce cas ; aucun autre rappel ne part pour autant, puisqu'il n'y en a qu'un par jour.
+
+## Amendement du 2026-12-25 (D-X) : un cours ne retient plus rien
+
+Décision du propriétaire : « on peut m'envoyer des notifications même quand je suis en cours, même quand je suis en train de dormir ». Son téléphone est en vibreur : une notification en cours ne le gêne pas, un rappel qui arrive trop tard, si.
+
+**Supprimé** : la règle « créneau de l'agenda en cours : attendre sa fin », pour tous les niveaux et tous les signaux, révision comprise. Avec elle partent la raison `in_event`, `event_until` (`Surroundings` et décision enregistrée) et `current_event_end`, qui n'avaient plus d'usage. Un test fige la liste de ce que la politique sait : le créneau en cours n'y est plus.
+
+**Inchangé** : la carte d'abord, les délais (24 h, 3 h, aucun), 3 notifications par jour (sauf urgence critique), le plafond de 10, une seule notification par cause. L'agenda sert toujours à calculer le temps libre, donc l'urgence d'un rappel et son verdict.
+
+L'ordre du niveau 2 devient : délai selon l'urgence ; plafond, puis budget ; envoyer.
+
+**Conséquences** : une notification peut arriver pendant un cours. Un rappel qui attendait la fin d'un cours au moment du déploiement part à la fin de ce cours, comme prévu avant. Les cartes déjà en base gardent dans « Pourquoi ? » l'ancien texte de leur règle, jusqu'à leur échéance.
+
+**Mots** : l'application dit « notification », jamais « sonner ». Lorakus n'impose ni son ni vibration (`frontend/public/sw.js` n'en règle aucun) : c'est le réglage du téléphone qui décide.
+
+**Écarté** : une option « ne pas me déranger en cours » (personne ne la demande ; le mode « Ne pas déranger » du téléphone fait mieux).

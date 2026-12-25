@@ -240,15 +240,21 @@ def test_done_removes_the_card_and_a_waiting_notification(
     add_device(owner)
     pusher = FakePusher()
     configure(owner, at(9))
-    lesson(at(17), at(19))
+    for number in range(3):
+        task(f"En retard {number}", MONDAY - timedelta(days=1))
+    watch(at(10))
+    dispatch(at(10, 1), pusher)
+    pusher.sent.clear()
     tick(at(18), pusher)
-    assert len(cards(owner, at(18, 5))) == 1 and pusher.sent == []  # en cours : attend 19 h
+    waiting = [s for s in signals() if s[0].startswith("revision.")]
+    assert [s[1:3] for s in waiting] == [("active", "budget")] and pusher.sent == []
     done(owner, at(18, 30))
-    assert cards(owner, at(18, 31)) == []
     for moment in (at(19), at(20)):
         assert tick(moment, pusher) == 0
     assert pusher.sent == []
-    assert [s[1:3] for s in signals()] == [("withdrawn", "session_done")]
+    assert [s[1:3] for s in signals() if s[0].startswith("revision.")] == [
+        ("withdrawn", "session_done")
+    ]
     assert done(owner, at(20, 1))["done_today"] is True  # rejouer ne change rien
 
 
@@ -261,15 +267,14 @@ def test_stopping_the_reminder_removes_the_card_of_the_day(owner: TestClient) ->
 
 
 # ------------------------------------------------------- agenda, budget, sommeil
-def test_it_waits_for_the_end_of_an_agenda_slot(owner: TestClient, vapid: VapidKeys) -> None:
+def test_it_arrives_at_the_chosen_hour_even_during_a_class(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
     add_device(owner)
     pusher = FakePusher()
     configure(owner, at(9))
     lesson(at(17, 30), at(18, 50))
     tick(at(18), pusher)
-    tick(at(18, 49), pusher)
-    assert pusher.sent == []
-    tick(at(18, 50), pusher)
     assert len(pusher.sent) == 1
 
 
@@ -354,7 +359,6 @@ def test_done_said_in_the_chat_closes_the_card(owner: TestClient, vapid: VapidKe
     add_device(owner)
     pusher = FakePusher()
     configure(owner, at(9))
-    lesson(at(17), at(19))
     tick(at(18), pusher)
     [listed] = reminders(owner, at(18, 5))
     said = reply(owner, listed["id"], "fait", at(18, 6))
@@ -362,7 +366,7 @@ def test_done_said_in_the_chat_closes_the_card(owner: TestClient, vapid: VapidKe
     assert cards(owner, at(18, 7)) == [] and reminders(owner, at(18, 7)) == []
     for moment in (at(19), at(20)):
         assert tick(moment, pusher) == 0
-    assert pusher.sent == []
+    assert len(pusher.sent) == 1  # celle de 18 h, aucune autre
     [audited] = replies_audited()
     assert (audited["decision"], audited["reason"]) == ("noted", "done_closed")
     # Limite ecrite dans l'ADR 0044 : la page Révisions, elle, n'est pas cochee.

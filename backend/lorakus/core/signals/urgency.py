@@ -65,15 +65,3 @@ def assess(
     else:
         level = "normal"
     return Urgency(level, free_minutes=free, minutes=minutes, assumed=assumed)
-
-
-def current_event_end(agenda: Sequence[AgendaView], now: datetime) -> datetime | None:
-    """Fin du creneau horaire en cours (le plus long s'ils se chevauchent), ou None."""
-    ends = [
-        entry.ends_at
-        for entry in agenda
-        if entry.starts_at is not None
-        and entry.ends_at is not None
-        and entry.starts_at <= now < entry.ends_at
-    ]
-    return max(ends, default=None)

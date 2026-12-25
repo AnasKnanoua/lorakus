@@ -41,8 +41,8 @@ DAY_NAMES: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
 MIN_LIFETIME: Final = timedelta(minutes=10)
 RULE: Final = (
     "Révisions : un seul rappel par jour choisi, à l'heure choisie, sauf si la session est "
-    "déjà faite. La notification suit la carte sans attendre 24 h, mais jamais pendant un "
-    "cours ou un rendez-vous, ni au-delà de trois notifications par jour."
+    "déjà faite. La notification suit la carte sans attendre 24 h, mais "
+    "jamais au-delà de trois notifications par jour."
 )
 
 

@@ -5,7 +5,7 @@ Un rappel par jour, à l'heure choisie, vers une page de révision **extérieure
 ## Ce que fait le module
 
 - **Réglages** (page `/revisions`) : activé ou non, heure, jours de la semaine, lien. Le lien est un réglage en base, saisi par l'utilisateur dans l'application ; il n'est jamais dans le dépôt, un test ou la documentation (dépôt public).
-- **Rappel** : chaque jour choisi, à l'heure choisie dans le fuseau du compte, le job `revision.remind` (chaque minute) émet le signal `revision.daily_session`. La politique du Core montre la carte dans Ma journée, puis envoie la notification dans le même passage (exception nommée, ADR 0044), sauf créneau d'agenda en cours, budget du jour ou plafond.
+- **Rappel** : chaque jour choisi, à l'heure choisie dans le fuseau du compte, le job `revision.remind` (chaque minute) émet le signal `revision.daily_session`. La politique du Core montre la carte dans Ma journée, puis envoie la notification dans le même passage (exception nommée, ADR 0044), même pendant un cours, sauf budget du jour ou plafond.
 - **« Session faite »** : retire la carte du jour et empêche toute notification ce jour-là, même avant l'heure.
 - **Ouvrir** : la carte a un bouton « Ouvrir » vers `/revisions` ; la page ouvre le lien dans un nouvel onglet, sans référent.
 
@@ -18,9 +18,8 @@ Un rappel par jour, à l'heure choisie, vers une page de révision **extérieure
 | Heure déjà passée au moment du réglage | Rien ce jour-là : le prochain rappel est au prochain jour choisi (affiché sur la page) |
 | Worker arrêté à l'heure due | Le rappel part à la reprise, le même jour seulement |
 | Rappel arrêté, ou jour retiré | La carte du jour disparaît |
-| Heure changée pendant qu'une notification attend la fin d'un cours | Elle part à la fin du cours : la cause du jour existe déjà, l'heure nouvelle vaut le lendemain |
 | Module réactivé, ou fuseau changé, après l'heure du jour | Le rappel du jour part aussitôt, une seule fois : il est dû et pas fait |
-| Minuit | La carte et la notification en attente expirent (dix minutes de vie au moins pour un rappel réglé à 23 h 59) : un rappel retenu jusqu'à minuit par l'agenda ou le budget est perdu, sa carte est restée visible |
+| Minuit | La carte et la notification en attente expirent (dix minutes de vie au moins pour un rappel réglé à 23 h 59) : un rappel retenu jusqu'à minuit par le budget est perdu, sa carte est restée visible |
 | « Plus tard » | La carte revient trois heures après, sans notification ; pas au-delà de minuit |
 
 ## Données
