@@ -100,7 +100,7 @@ def test_scenario_1_what_to_do_today_goes_through_the_sergent(
         "(mesuré, source : Tâche « Rapport de stage »)",
         "14:00 - 15:00 : travailler sur Rapport de stage "
         "(estimé, source : Plan calculé par Lorakus (règles))",
-        "15:15 - 17:15 : travailler sur Machine Learning : TP 2 "
+        "15:15 - 18:45 : travailler sur Machine Learning : TP 2, pauses comprises "
         "(estimé, source : Plan calculé par Lorakus (règles))",
     ):
         assert line in system
@@ -123,16 +123,20 @@ def test_scenario_1_what_to_do_today_goes_through_the_sergent(
     assert runs == [("focus", "day_plan", "ok")]
 
 
-def test_without_a_frame_the_sergent_hands_over_the_one_question(
+def test_without_a_frame_the_sergent_proposes_and_asks_nothing(
     owner: TestClient, conversation: str
 ) -> None:
     seed(lambda session, user: add_task(session, user, NewTask("TP", DAY, 60)))
-    provider = use_model(owner, "Quand comptes-tu travailler aujourd'hui ?")
+    provider = use_model(owner, "Le TP de 13 h 30 à 14 h 30. Ça te va ?")
     send(owner, conversation, "Organise ma journée")
     system = requests(provider)[0].system
-    assert "Tu n'as pas dit quand tu travailles aujourd'hui : aucun créneau n'est placé." in system
-    assert "  - Question à poser : Quand comptes-tu travailler aujourd'hui ?" in system
-    assert "pose-la, une seule, plutôt que de deviner la réponse" in system
+    assert "- [Sergent] Lorakus te propose de 13 h 30 à 14 h 30, en commençant par" in system
+    assert (
+        "Ta journée : proposé par Lorakus, pas encore confirmé : travail de 13:30 à 14:30 "
+        "(estimé, source : Plan calculé par Lorakus (règles))"
+    ) in system
+    assert "13:30 - 14:30 : travailler sur TP" in system
+    assert "Question à poser" not in system
 
 
 def test_deadlines_are_reported_by_their_own_intent(owner: TestClient, conversation: str) -> None:
@@ -170,7 +174,7 @@ def test_the_report_only_sees_the_users_own_data(owner: TestClient, conversation
     send(other, theirs, "Qu'est-ce que je dois faire aujourd'hui ?")
     system = requests(provider)[0].system
     assert "Rapport de stage" not in system and "TP 2" not in system
-    assert "aucun créneau n'est placé" in system  # le cadre du proprietaire n'est pas le sien
+    assert "Aucune tâche à faire : rien à proposer." in system  # ni ses taches, ni son cadre
 
 
 def test_a_failing_sergent_does_not_break_the_chat(

@@ -103,3 +103,33 @@ La table `core_planning_preferences` est supprimée par la migration 0015, avec 
 ## Amendement du 2026-11-21 (PR 51) : lecture groupée
 
 `ModuleTasks.many(session, refs)` : les tâches d'un module pour une liste de références, en une requête (dictionnaire référence → `TaskView`, références inconnues absentes). La page Projets lit l'échéance et la durée de toutes les tâches de tous les projets sans une requête par tâche ; ces deux informations restent sur la tâche du planning, jamais recopiées dans le module.
+
+## Amendement du 2026-12-25 (D-AD) : Lorakus propose les heures de travail
+
+Retour d'usage : « Organise ma journée » recevait « quand comptes-tu travailler ce soir ou demain ? ». Le propriétaire : « Je vais jamais choisir quand est-ce que je veux travailler. Si je dois choisir, je ne travaille jamais. » Le point 1 de l'amendement de la PR 49 (« aucune heure supposée ») et son point 4 (tâche sans durée jamais placée) sont remplacés : **sans horaires donnés, Lorakus en choisit, le montre comme une proposition, et on en discute**.
+
+**Proposée ou donnée.** Une plage *donnée* est dite par l'utilisateur et confirmée par une carte (`core_planning_days`). Une plage *proposée* (`DayFrame.proposed`) est calculée à chaque lecture par `lorakus/core/planning/proposal.py`, des fonctions pures : ni base, ni réseau, ni modèle (D-M). Elle n'est jamais enregistrée (`set_frame` la refuse) ; aucune migration. Le planificateur la remplit comme une plage donnée : confirmer la carte garde donc le même plan.
+
+Règles de la proposition :
+
+1. **Heures** : de 10 h à 22 h ; rien ne commence après 21 h. Début au premier moment libre, 10 minutes après maintenant au plus tôt (arrondi au quart d'heure) et 30 minutes après un créneau de l'agenda. La plage finit avec le dernier travail placé.
+2. **Repas** : 12 h 30 – 13 h 30 et 19 h 30 – 20 h 30 restent libres.
+3. **Quantité : aucun plafond.** Elle vient de ce qu'il y a à faire et du temps libre réel : agenda, repas et pauses sont les seules bornes. Peu de tâches font une journée courte, beaucoup une journée longue, projets sans échéance compris ; ce qui est déjà fini n'est retiré de rien. Une première version proposait 2 h par jour, 6 h au plus. Le propriétaire l'a refusée le jour même : « Il faut pas qu'il se freine avec le 2 heures par jour », car certains jours il travaille vingt heures sur ses projets, d'autres presque pas. Un nombre choisi par nous serait faux presque tous les jours, et cacherait du travail faisable. C'est l'ordre qui fait le tri, pas un plafond : la première action reste évidente (dite d'abord dans la phrase et dans le chat), même si le plan est long ; « moins » raccourcit la journée quand il le veut.
+4. **Trop tard, ou agenda plein** : rien aujourd'hui, et le plan du lendemain est donné (« Demain, commence à 10 h par « … » »).
+5. **Sauf s'il le demande lui-même** (le chat, pas la page) : il est disponible, donc le plan commence maintenant et peut durer trois heures, même après minuit. Commencé après 21 h ou avant 6 h, il dit en une phrase que demain est possible aussi. Sa plage du jour déjà finie ne l'arrête pas non plus ; les horaires qu'il a donnés pour demain, si. Un plan qui commence après minuit a la carte du lendemain, sauf si elle remplaçait des horaires qu'il a donnés.
+6. **Sauf si l'échéance l'impose** : ce qui est à rendre aujourd'hui, ou demain sans pouvoir y tenir, élargit les heures (8 h à minuit, sans la demi-heure de repos), pour ce travail seulement.
+7. **Ce que l'utilisateur dit l'emporte** : une plage donnée remplace toute proposition ; « pas avant 18 h », « pas après 20 h », « moins » (`Wishes`) remplacent les nombres ci-dessus. S'il discute une plage qu'il a donnée, le reste de cette plage tient : « moins » reste dans ses heures et ses pauses, et ne rouvre pas un jour sans travail ; une nouvelle heure dite le fait. Une plage donnée et finie n'est pas prolongée, sauf pour ce qui est à rendre le jour même.
+
+Règles du planificateur changées, pour toutes les plages :
+
+- **Blocs d'une heure** au plus (2 h avant), avec 15 minutes de pause : un bloc plus court se commence plus facilement.
+- **Durée absente : 1 h supposée**, et dite partout. C'est déjà l'hypothèse des rappels (ADR 0044) ; la constante est la même (`ASSUMED_MINUTES`).
+- **D'abord ce qui risque de ne pas être prêt à temps, puis les retards, puis le reste** : quand les retards ne laissent pas leur place aux échéances à venir, passent devant ce qui est à rendre ce jour-là ou le lendemain, en entier, et la part du jour des autres (travail à rendre d'ici là, divisé par les jours qui restent). Vingt retards ne prennent donc jamais la place d'une échéance proche. Quand tout tient, les retards restent en tête.
+
+**Rien d'urgent ne disparaît en silence.** Si un travail à rendre ce jour-là ou le lendemain ne tient plus, même de 8 h à minuit, une phrase le dit avec le temps en trop et quoi faire (`warn`) : page, chat, briefing et rapport du Sergent. Une échéance s'arrête à minuit : le travail placé après, dans une nuit, est compté comme « de trop ». Un jour déclaré sans travail est son choix : aucune alerte. Le reste attend son jour ; seul le chat peut le mentionner. Quand rien n'est proposé aujourd'hui, l'API rend aussi le plan de demain (`tomorrow`), avec son cadre donné ou proposé.
+
+**« Plus tard » ne lit que la plage donnée** (`core/signals/later.py`), comme la journée en cours et le jour du briefing. Une proposition glisse avec l'heure et n'engage personne : retenir une notification à cause d'elle ferait dépendre un rappel d'heures que l'utilisateur n'a jamais acceptées. Confirmée, elle devient une plage donnée et compte.
+
+**Écarté** : un modèle de langage pour choisir les heures (non reproductible, non testable) ; l'apprentissage de ses heures réelles (trop peu de données, « Idées » de `ROADMAP.md`) ; enregistrer la proposition sans carte (ADR 0040) ; un plafond (ci-dessus) ; retirer du temps proposé ce qui est déjà fini dans la journée.
+
+**Limites connues** : tant que la carte n'est pas confirmée, la proposition glisse avec l'heure. Sur la page, elle s'arrête à minuit. À 8 h, la page propose 10 h et le chat maintenant : il l'a demandé. 30 minutes de travail au moins. Les trajets ne sont pas comptés. « Quoi faire ? » met toujours les retards d'abord : il peut nommer une autre tâche que le plan quand un retard et une échéance proche ne tiennent pas ensemble. 10 h, 22 h et les repas sont des choix de départ, pas des mesures de ses habitudes.

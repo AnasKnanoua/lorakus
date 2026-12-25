@@ -1,6 +1,6 @@
 /**
  * Page « Ma journée » (PR 47 et 49), contre le faux backend : cadre du jour, ligne de temps
- * (agenda, pauses et plan proposé), heures dans le fuseau du compte, tâches à estimer,
+ * (agenda, pauses et plan proposé), heures dans le fuseau du compte, durées supposées,
  * retards, échéances, liens vers les modules.
  */
 import { screen, waitFor, within } from "@testing-library/react";
@@ -37,12 +37,14 @@ const ERRAND = task({ id: "t3", title: "Courses", due_on: null, days_left: null,
 // Cadre du jour : de 8 h à 22 h à Ankara.
 const FRAME: FakeToday["frame"] = {
   off: false,
+  proposed: false,
   starts_at: "2026-11-18T05:00:00Z",
   ends_at: "2026-11-18T19:00:00Z",
   breaks: [],
 };
 const FULL = emptyToday({
   frame: FRAME,
+  note: null,
   agenda: [
     { title: "Jour férié", location: null, all_day: true, starts_at: null, ends_at: null, module: "calendars" },
     {
@@ -124,7 +126,8 @@ describe("ma journée", () => {
     installFakeApi({ loggedIn: true, today: FULL });
     renderApp("/today");
 
-    const waiting = within(await screen.findByRole("list", { name: "Pas de place aujourd'hui" }));
+    const waiting = within(await screen.findByRole("list", { name: "À finir un autre jour" }));
+    expect(screen.getByText(/Tu n'as rien à faire : Lorakus le reproposera/)).toBeVisible();
     expect(waiting.getByText("reste 1 h 30")).toBeVisible();
     const late = within(screen.getByRole("list", { name: "En retard" }));
     expect(late.getByText("Rapport")).toBeVisible();
@@ -138,18 +141,32 @@ describe("ma journée", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Cours" })).toBeVisible();
   });
 
-  it("sans cadre, ne suppose aucune heure et propose d'en parler à Lorakus", async () => {
+  it("sans horaires donnés, montre ceux que Lorakus propose, sans rien demander", async () => {
+    installFakeApi({
+      loggedIn: true,
+      today: { ...FULL, frame: { ...FRAME, proposed: true }, note: "Lorakus te propose de 8 h à 22 h.", unplanned: [] },
+    });
+    renderApp("/today");
+
+    expect(await screen.findByText("Lorakus te propose de 8 h à 22 h.")).toBeVisible();
+    expect(screen.queryByText(/Travail de/)).toBeNull(); // jamais présenté comme sa plage à lui
+    expect(screen.queryByRole("button", { name: "Effacer" })).toBeNull(); // rien d'enregistré
+    const organise = screen.getByRole("button", { name: "Organiser ma journée avec Lorakus" });
+    expect(organise).toHaveClass("bg-accent"); // l'action principale : en discuter, la confirmer
+    const lines = within(screen.getByRole("list", { name: "Déroulé de la journée" }));
+    expect(lines.getByText("Rapport")).toBeVisible();
+  });
+
+  it("sans tâche ni agenda, dit qu'il n'y a rien à proposer", async () => {
     installFakeApi({ loggedIn: true });
     renderApp("/today");
 
-    expect(await screen.findByText(/Tu n'as pas encore dit quand tu travailles aujourd'hui/)).toBeVisible();
-    expect(screen.getByText("Rien dans ton agenda aujourd'hui.")).toBeVisible();
+    expect(await screen.findByText("Aucune tâche à faire : rien à proposer.")).toBeVisible();
+    expect(screen.getByText("Rien de prévu aujourd'hui.")).toBeVisible();
     expect(screen.getByText("Aucune échéance cette semaine.")).toBeVisible();
-    const organise = screen.getByRole("button", { name: "Organiser ma journée avec Lorakus" });
-    expect(organise).toBeEnabled();
-    expect(organise).toHaveClass("bg-accent"); // l'action principale de la page, sans cadre
-    expect(screen.queryByRole("button", { name: "Effacer" })).toBeNull(); // rien à effacer
-    for (const name of ["En retard", "Pas de place aujourd'hui", "À estimer"]) {
+    expect(screen.getByRole("button", { name: "Organiser ma journée avec Lorakus" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Effacer" })).toBeNull();
+    for (const name of ["En retard", "À finir un autre jour", "Durées supposées"]) {
       expect(screen.queryByRole("heading", { name })).toBeNull();
     }
     expect(screen.queryByText(/Travail proposé/)).toBeNull();
@@ -183,36 +200,44 @@ describe("ma journée", () => {
     expect(screen.getByRole("button", { name: "Organiser ma journée avec Lorakus" })).toBeEnabled();
   });
 
-  it("dit que la plage de travail est finie", async () => {
+  it("dit que sa plage est finie et par quoi commencer demain", async () => {
+    const note = "Ta plage de travail est finie. Demain, commence à 10 h par « Rapport ».";
+    installFakeApi({
+      loggedIn: true,
+      today: emptyToday({ frame: { ...FRAME, ends_at: "2026-11-18T04:30:00Z" }, note, upcoming: [task()] }),
+    });
+    renderApp("/today");
+
+    expect(await screen.findByText(note)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Effacer" })).toBeVisible(); // c'est la sienne
+  });
+
+  it("montre le plan de demain quand rien n'est proposé aujourd'hui, et dit ce qui presse", async () => {
+    const block = FULL.plan[0];
+    if (!block) throw new Error("FULL n'a plus de bloc");
+    const later = { ...block, starts_at: "2026-11-19T07:00:00Z", ends_at: "2026-11-19T08:00:00Z" };
+    const warning = "Le temps manque pour « Rapport », à rendre aujourd'hui (1 h de trop).";
     installFakeApi({
       loggedIn: true,
       today: emptyToday({
-        frame: { ...FRAME, ends_at: "2026-11-18T04:30:00Z" }, // finie à l'heure du calcul
-        unplanned: [{ task: task(), minutes: 180 }],
-        upcoming: [task()],
+        note: "Il est trop tard pour commencer aujourd'hui.",
+        warning,
+        tomorrow: { day: "2026-11-19", frame: { ...FRAME, proposed: true }, plan: [later] },
       }),
     });
     renderApp("/today");
 
-    expect(await screen.findByText("Ta plage de travail est finie.")).toBeVisible();
-    expect(screen.getByText("reste 3 h")).toBeVisible();
-  });
-
-  it("ne dit pas que la plage est finie tant qu'elle est ouverte", async () => {
-    installFakeApi({
-      loggedIn: true,
-      today: emptyToday({ frame: FRAME, unplanned: [{ task: task(), minutes: 180 }] }),
-    });
-    renderApp("/today");
-
-    expect(await screen.findByText("Rien de prévu aujourd'hui.")).toBeVisible();
-    expect(screen.queryByText(/plage de travail est finie/)).toBeNull();
+    const lines = within(await screen.findByRole("list", { name: "Déroulé de demain" }));
+    expect(lines.getByText(block.task.title)).toBeVisible();
+    expect(lines.getByText("10:00 – 11:00")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Demain" })).toBeVisible();
+    expect(screen.getByText(warning)).toHaveClass("text-danger");
   });
 
   it("dit qu'une nuit de travail finit le lendemain", async () => {
     installFakeApi({
       loggedIn: true,
-      today: emptyToday({ frame: { ...FRAME, starts_at: "2026-11-18T12:00:00Z", ends_at: "2026-11-19T00:30:00Z" } }),
+      today: emptyToday({ note: null, frame: { ...FRAME, starts_at: "2026-11-18T12:00:00Z", ends_at: "2026-11-19T00:30:00Z" } }),
     });
     renderApp("/today");
 
@@ -266,40 +291,47 @@ describe("ma journée", () => {
   });
 
   it("dit qu'un jour est sans travail, avec ou sans créneaux", async () => {
-    const off: FakeToday["frame"] = { off: true, starts_at: null, ends_at: null, breaks: [] };
+    const off: FakeToday["frame"] = { off: true, proposed: false, starts_at: null, ends_at: null, breaks: [] };
     const state = installFakeApi({
       loggedIn: true,
-      today: emptyToday({ frame: off, unplanned: [{ task: task(), minutes: 180 }] }),
+      today: emptyToday({ note: null, frame: off, unplanned: [{ task: task(), minutes: 180 }] }),
     });
     const view = renderApp("/today");
     expect(await screen.findByText("Pas de travail aujourd'hui : rien n'est proposé.")).toBeVisible();
     expect(screen.getByText("Pas de travail aujourd'hui.")).toBeVisible();
     view.unmount();
 
-    state.today = emptyToday({ frame: off, agenda: FULL.agenda });
+    state.today = emptyToday({ note: null, frame: off, agenda: FULL.agenda });
     renderApp("/today");
     await screen.findByRole("list", { name: "Déroulé de la journée" });
     expect(screen.getByText("Pas de travail aujourd'hui : rien n'est proposé.")).toBeVisible();
     expect(screen.queryByText("Rien de prévu aujourd'hui.")).toBeNull();
   });
 
-  it("liste les tâches à estimer, jamais placées", async () => {
-    installFakeApi({ loggedIn: true, today: FULL });
+  it("signale un bloc dont la durée est supposée", async () => {
+    installFakeApi({
+      loggedIn: true,
+      today: emptyToday({
+        plan: [{ task: ERRAND, starts_at: "2026-11-18T09:00:00Z", ends_at: "2026-11-18T10:00:00Z", minutes: 60 }],
+      }),
+    });
     renderApp("/today");
-
-    const list = within(await screen.findByRole("list", { name: "À estimer" }));
-    expect(list.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Coursesdurée inconnue"]);
-    expect(screen.getByText(/Sans durée, une tâche n'est jamais placée/)).toBeVisible();
-    const planned = within(screen.getByRole("list", { name: "Déroulé de la journée" }));
-    expect(planned.queryByText("Courses")).toBeNull();
+    expect(await screen.findByText("Proposé · 1 h (durée supposée)")).toBeVisible();
   });
 
-  it("donne l'échéance d'une tâche à estimer", async () => {
-    installFakeApi({ loggedIn: true, today: emptyToday({ unestimated: [task({ estimate_minutes: null })] }) });
+  it("dit pour quelles tâches une heure est supposée, avec leur échéance", async () => {
+    installFakeApi({
+      loggedIn: true,
+      today: { ...FULL, unestimated: [ERRAND, task({ estimate_minutes: null })] },
+    });
     renderApp("/today");
 
-    const list = within(await screen.findByRole("list", { name: "À estimer" }));
-    expect(list.getByText("durée inconnue · pour vendredi 20 novembre (dans 2 jours)")).toBeVisible();
+    const list = within(await screen.findByRole("list", { name: "Durées supposées" }));
+    expect(list.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Coursesje compte 1 h",
+      "Machine Learning : TP 2je compte 1 h · pour vendredi 20 novembre (dans 2 jours)",
+    ]);
+    expect(screen.getByText(/dis-le à Lorakus : il refait le plan/)).toBeVisible();
   });
 
   it("efface le cadre du jour après confirmation", async () => {
@@ -323,8 +355,8 @@ describe("ma journée", () => {
     await waitFor(() => {
       expect(state.clearedDays).toEqual(["2026-11-18"]);
     });
-    // La journée est relue : sans cadre, rien n'est placé.
-    expect(await screen.findByText(/Tu n'as pas encore dit quand tu travailles/)).toBeVisible();
+    // La journée est relue : ses horaires oubliés, Lorakus en propose d'autres.
+    expect(await screen.findByText("Lorakus te propose de 10 h à 12 h 15.")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Effacer" })).toBeNull();
   });
 

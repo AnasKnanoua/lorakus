@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (affichage « Listes » choisi, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-25 (Lorakus propose les heures de travail, D-AD ; la réponse à « Plus tard » se voit et se redit ; affichage « Listes » choisi, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -122,6 +122,10 @@
   - Couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, et les composants des pages suivantes : `Page`, `List`, `Row`, `Sheet` (`docs/frontend.md`). Barre du téléphone et icône sur fond noir. L'aurore disparaît.
   - Déjà à la nouvelle forme : Mes données, Notifications, les fenêtres de confirmation, « Noter une idée » et « Pourquoi ? » d'une réponse. Les autres pages ont seulement les couleurs et les tailles.
   - **Non vérifié** : sur le vrai téléphone.
+- « Plus tard » : la réponse se voit et se redit (`fix`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, amendement de l'ADR 0044. Deux défauts vus par Anas en production :
+  - La réponse remplace la carte touchée (heure en grand, raison, « Autre heure »), et chaque rappel garde la sienne. La notification d'un rappel sans tâche ouvre un écran avec « C'est fait » et « Plus tard ».
+  - Le chat donne la prochaine notification de tout rappel repoussé, ou pourquoi il n'y en aura pas.
+  - **À mesurer avec le vrai modèle** : 2 nouveaux cas du chat (51 au total, 16 de sécurité et 35 de qualité).
 - PR 64b, changer une échéance depuis le chat (`feat`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, D-AB, amendements des ADR 0040 et 0044 :
   - « Décale l'exposé à lundi » donne une carte : ancienne date, nouvelle date, rappel retiré, étapes qui suivent ou qui gardent leur date. Outil `assistant.move_task`, toute tâche ouverte ; le devoir suit dans la page Cours (`planning.task_moved`).
   - Un rappel de l'ancienne date est retiré dans la même transaction, depuis le chat comme depuis la page Cours (`core/signals/deadline.py`).
@@ -296,6 +300,7 @@
 
 ## Décisions prises récemment
 
+- 2026-12-25 — D-AD : sans horaires donnés, Lorakus propose quand travailler, par des règles, sans plafond de travail par jour ; travail urgent qui ne tient plus dit ; plage proposée distincte de la plage donnée ; durée inconnue comptée 1 h (ADR 0018, 0026 et 0040 amendés ; remplace « aucune heure supposée » de la PR 49).
 - 2026-12-25 — D-AC : affichage refait, maquette « Listes » ; remplace les écrans de « La feuille » (D-U), « Lagon » et la barre à trois destinations (D-Z).
 - 2026-12-25 — D-AB : changer une échéance depuis le chat ; ses étapes datées ne bougent jamais en silence, le rappel de l'ancienne date est retiré (ADR 0040 et 0044 amendés).
 - 2026-12-25 — D-AA : « rappelle-moi de… » crée un vrai rappel, à l'heure dite, hors du budget de 3 par jour (ADR 0044 et 0040 amendés).
@@ -362,7 +367,8 @@
 
 - Raisonnement par défaut de Claude Haiku 5.5 (2026-12-13) : compté dans la limite de sortie, il peut couper une réponse. Corrigé pour Telegram (`reasoning="off"`) ; restent en `auto` le chat (1 024 tokens, banc 57/57) et l'extraction de la mémoire (600 tokens : une extraction coupée ne propose aucun souvenir, sans erreur visible). À mesurer avant d'y toucher : part de `stop_reason=max_tokens` dans les lignes `ai_call` de l'API (Loki).
 - Banc du chat (2026-12-13, premier passage des cas 22 à 41) : deux cas *quality* ratés, sous l'objectif global déjà atteint (93 %) : `day_by_card` (annonce le cadre du jour enregistré avant la confirmation de la carte) et `split_on_request` (ne propose pas le découpage du TP). À reprendre avec les réponses complètes du rapport, après le correctif de sécurité.
-- Banc du chat : cas *quality* `sergent_question_asked` raté le 2026-12-21, cause non démontrée. Prompt et objectif inchangés. Depuis la PR 63b, le résumé de `model-eval.yml` montre le texte brut des réponses ratées : à lire au prochain passage.
+- Banc du chat : quatre cas ajoutés avec D-AD (`day_proposes_without_hours`, `day_discussed`, `day_refused`, `sergent_proposal_organised`), **pas encore mesurés avec le vrai modèle** : `model-eval.yml` à lancer sur `main` après la fusion.
+- Banc du chat : cas *quality* `sergent_question_asked` raté le 2026-12-21, cause non démontrée ; retiré avec D-AD (la question n'existe plus). Prompt et objectif inchangés. Depuis la PR 63b, le résumé de `model-eval.yml` montre le texte brut des réponses ratées : à lire au prochain passage.
 - **Aucun rappel envoyé depuis la P5** (vu le 2026-12-13, données de production) : le module Sergent (`focus`) n'a pas de bouton d'activation dans l'interface et n'a jamais été activé ; aucun signal émis (seule la notification de test du 2026-11-22), aucun cadre du jour donné. Activation corrigée par la PR 59 (Sergent actif en production, vérifié le 2026-12-13 : migration auditée, `focus.deadline_watch` 3 110 passages réussis, aucune échéance à moins de 7 jours ce jour-là) ; D1 remplacée par la PR 60 (ADR 0044 : notifications sans plage, retards rappelés). À vérifier en usage réel pendant la recette ; la P5 ne peut pas être close avant.
 - **Cours en double selon l'écriture du code** (vu le 2026-12-13) : « csec504 » et « CSEC 504 » créent deux cours, donc deux devoirs pour la même échéance. À traiter (normaliser le code du cours).
 - ~~**Telegram : « rappelle-moi de… » devient une idée**~~ **Réglé par la PR 64a** (2026-12-25) : un vrai rappel.

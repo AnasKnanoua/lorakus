@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select, text
@@ -131,18 +132,30 @@ async def promised(session: AsyncSession, but: uuid.UUID, *, budget: bool) -> li
     return [moment for moment in rows if moment is not None]
 
 
+# Pourquoi aucune notification ne suivra ; garde dans `outcome` (« Pourquoi ? », et le chat).
+Silent = Literal["postponed_over", "postponed_sensitive", "postponed_no_device", "postponed_full"]
+SILENT: Final[dict[str, str]] = {
+    "postponed_over": "ce rappel s'arrête avant",
+    "postponed_sensitive": "donnée sensible, jamais en notification",
+    "postponed_no_device": "aucun appareil ne recevait les notifications quand il l'a repoussé",
+    "postponed_full": "les notifications du jour sont prises, et ce rappel s'arrête avant qu'il "
+    "y ait de la place",
+    "answered": "il a dit s'y être mis ou avoir fini, après l'avoir repoussé",
+}
+
+
 async def _promise(
     session: AsyncSession,
     row: SignalRow,
     at: datetime,
     context: TaskUrgency,
-) -> datetime | None:
-    """Quand la notification partira, au plus tot a `at` ; None si elle ne partira pas."""
+) -> datetime | Silent:
+    """Quand la notification partira, au plus tot a `at` ; sinon, pourquoi elle ne partira pas."""
     if row.data_class == "sensitive":
-        return None
+        return "postponed_sensitive"
     devices = await session.scalar(select(func.count()).select_from(PushSubscriptionRow))
     if not devices and await notify_chat(session) is None:
-        return None
+        return "postponed_no_device"
     task, moment = context.task, at
     while moment <= last_moment(row.expires_at):
         start, following = day_bounds(local_today(moment, context.tz), context.tz)
@@ -167,7 +180,7 @@ async def _promise(
         else:
             return moment
         moment = following
-    return None
+    return "postponed_full"
 
 
 # ------------------------------------------------------------------- report
@@ -215,12 +228,14 @@ async def postpone(
     """Repousse le rappel jusqu'a `at` (ligne deja verrouillee par l'appelant)."""
     row.seen_at = row.seen_at or now
     row.locked_until = None
-    row.outcome = "postponed"
     if at is None or at > last_moment(row.expires_at):
+        row.outcome = "postponed_over"
         row.snoozed_until = row.expires_at  # la carte ne revient pas
         row.status, row.next_check_at = "done", None
         return Comeback()
-    notify_at = await _promise(session, row, at, context)
+    promise = await _promise(session, row, at, context)
+    notify_at = promise if isinstance(promise, datetime) else None
+    row.outcome = promise if isinstance(promise, str) else "postponed"
     row.snoozed_until = at
     row.postponements += 1
     row.status = "done" if notify_at is None else "active"
@@ -233,6 +248,25 @@ def standing(row: SignalRow) -> Comeback | None:
     if row.status != "active" or row.postponements == 0 or row.next_check_at is None:
         return None
     return Comeback(row.snoozed_until, None, row.next_check_at)
+
+
+@dataclass(frozen=True)
+class LaterOn:
+    """Un rappel repousse, relu ensuite : ce qui l'attend encore."""
+
+    comeback: Comeback
+    silent: str | None  # pourquoi aucune notification ne suivra ; None : elle est annoncee
+
+
+def later_on(row: SignalRow, now: datetime) -> LaterOn | None:
+    """None : jamais repousse, ou deja revenu sans rien d'autre a attendre."""
+    if (promised_one := standing(row)) is not None:
+        return LaterOn(promised_one, None)
+    until = row.snoozed_until
+    if until is None or until <= now:
+        return None
+    back = until if until < row.expires_at else None
+    return LaterOn(Comeback(back), SILENT.get(row.outcome or "", "elle n'a pas pu être prévue"))
 
 
 async def postpone_card(
