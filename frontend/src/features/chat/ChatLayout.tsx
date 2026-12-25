@@ -1,4 +1,3 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { Outlet } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
@@ -10,10 +9,10 @@ import { CaptureButton } from "@/features/capture/CaptureButton";
 import { EssentialModulesBanner } from "@/features/modules/EssentialModulesBanner";
 import { cn } from "@/lib/cn";
 import { conversationsQuery } from "@/lib/queries";
-import { useSwipeToClose, useSwipeToOpen } from "@/lib/useSwipeToClose";
 
 import { EnableAssistant } from "./EnableAssistant";
 import { LayoutContext } from "./layout";
+import { PlacesBar } from "./PlacesBar";
 import { Sidebar } from "./Sidebar";
 
 const COLLAPSED_KEY = "lorakus.sidebar.collapsed";
@@ -28,22 +27,15 @@ function readCollapsed(): boolean {
 }
 
 /**
- * Mise en page : barre laterale repliable sur grand ecran, panneau coulissant sur telephone.
+ * Mise en page : la barre a quatre mots en bas sur telephone (PlacesBar), la barre laterale
+ * repliable sur ordinateur.
  * La zone principale n'affiche rien tant qu'on ne sait pas si l'assistant est active : sinon
  * l'accueil s'affichait un instant avant l'ecran d'activation.
  */
 export function ChatLayout() {
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const conversations = useQuery(conversationsQuery);
   const disabled = conversations.error instanceof AssistantDisabledError;
-  const swipe = useSwipeToClose(() => {
-    setDrawerOpen(false);
-  });
-  const swipeOpen = useSwipeToOpen(() => {
-    setDrawerOpen(true);
-  });
-
   const setSidebar = useCallback((value: boolean) => {
     setCollapsed(value);
     try {
@@ -56,9 +48,6 @@ export function ChatLayout() {
   const [captureOpen, setCaptureOpen] = useState(false);
   const layout = useMemo(
     () => ({
-      openDrawer: () => {
-        setDrawerOpen(true);
-      },
       sidebarCollapsed: collapsed,
       expandSidebar: () => {
         setSidebar(false);
@@ -72,7 +61,7 @@ export function ChatLayout() {
 
   return (
     <LayoutContext.Provider value={layout}>
-      <div className="flex h-dvh overflow-hidden bg-background">
+      <div className="flex h-dvh flex-col overflow-hidden bg-background lg:flex-row">
         <aside
           aria-hidden={collapsed}
           inert={collapsed}
@@ -90,25 +79,7 @@ export function ChatLayout() {
           </div>
         </aside>
 
-        <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
-          <Dialog.Portal>
-            <Dialog.Overlay className="scrim fixed inset-0 z-40 bg-[var(--scrim)] backdrop-blur-[2px] lg:hidden" />
-            <Dialog.Content
-              aria-describedby={undefined}
-              className="drawer fixed inset-y-0 left-0 z-50 w-[86%] max-w-[320px] shadow-float lg:hidden"
-              {...swipe}
-            >
-              <Dialog.Title className="sr-only">Conversations</Dialog.Title>
-              <Sidebar
-                onNavigate={() => {
-                  setDrawerOpen(false);
-                }}
-              />
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
-
-        <main className="vt-page relative flex min-w-0 flex-1 flex-col" {...swipeOpen}>
+        <main className="vt-page relative flex min-h-0 min-w-0 flex-1 flex-col">
           {conversations.isPending ? (
             <div className="flex flex-1 items-center justify-center" aria-busy="true">
               <Orb thinking className="size-8" />
@@ -131,6 +102,7 @@ export function ChatLayout() {
             </>
           )}
         </main>
+        <PlacesBar />
       </div>
     </LayoutContext.Provider>
   );

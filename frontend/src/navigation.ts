@@ -1,35 +1,93 @@
 import type { LucideIcon } from "lucide-react";
-import { Brain, CalendarSync, FolderKanban, GraduationCap, Sun } from "lucide-react";
+import {
+  Brain,
+  CalendarSync,
+  CirclePlay,
+  FolderKanban,
+  GraduationCap,
+  LayoutGrid,
+  MessageCircle,
+  Sun,
+} from "lucide-react";
 
 /**
  * Destinations de l'application, declarees ici et nulle part ailleurs (docs/frontend.md,
- * « Navigation »). La barre laterale les affiche par groupe :
- *
- * - "assistant" : ce que Lorakus sait et gere pour toi (Ma journee, Memoire ; puis Taches,
- *   Agenda...). Toujours visible, quatre ou cinq entrees au plus. « Ma journee » et non
- *   « Aujourd'hui » : ce mot est deja le titre du premier groupe de conversations, juste
- *   en dessous.
- * - "tools" : services secondaires et modules (Cours, Projets, Calendriers ; puis veille, finances...). Affiches
- *   a plat sous l'assistant tant qu'ils sont peu nombreux : un groupe replie cachait chaque
- *   outil derriere un clic. Un regroupement reviendra si la liste depasse six entrees.
- *
- * Les reglages et le compte vivent dans le menu du profil, en bas : jamais dans la liste.
- * Une nouvelle fonctionnalite = une entree ici, sans toucher a la barre laterale.
+ * « Navigation ») : la barre a quatre mots du telephone, la barre laterale de l'ordinateur, et
+ * la page ou mene le retour.
  */
-export type NavGroup = "assistant" | "tools";
 
+/** Une entree de la barre du bas. `pages` : les adresses qui se trouvent « dans » cet endroit. */
+export interface Place {
+  label: string;
+  to: "/today" | "/maintenant" | "/" | "/discussions";
+  icon: LucideIcon;
+  pages: readonly string[];
+}
+
+export const PLACES: readonly Place[] = [
+  { label: "Ma journée", to: "/today", icon: Sun, pages: ["/today"] },
+  { label: "Quoi faire", to: "/maintenant", icon: CirclePlay, pages: ["/maintenant"] },
+  {
+    label: "Mes choses",
+    to: "/",
+    icon: LayoutGrid,
+    pages: [
+      "/",
+      "/academic",
+      "/projets",
+      "/revisions",
+      "/calendriers",
+      "/reglages",
+      "/memoire",
+      "/notifications",
+      "/donnees",
+    ],
+  },
+  { label: "Discuter", to: "/discussions", icon: MessageCircle, pages: ["/discussions"] },
+];
+
+/** Dans une conversation, la barre s'efface : la place est au champ, le retour est en haut. */
+export function inConversation(path: string): boolean {
+  return path === "/nouvelle" || path.startsWith("/c/");
+}
+
+export interface Parent {
+  label: string;
+  to: "/" | "/reglages" | "/discussions";
+}
+
+const THINGS: Parent = { label: "Mes choses", to: "/" };
+const SETTINGS: Parent = { label: "Réglages", to: "/reglages" };
+const PARENTS: Readonly<Record<string, Parent>> = {
+  "/academic": THINGS,
+  "/projets": THINGS,
+  "/revisions": THINGS,
+  "/calendriers": THINGS,
+  "/reglages": THINGS,
+  "/memoire": SETTINGS,
+  "/notifications": SETTINGS,
+  "/donnees": SETTINGS,
+};
+
+/** La page au-dessus de celle-ci : toujours la meme, d'ou qu'on vienne. Absente pour les quatre endroits. */
+export function parentOf(path: string): Parent | undefined {
+  return inConversation(path) ? { label: "Discuter", to: "/discussions" } : PARENTS[path];
+}
+
+/** Barre laterale de l'ordinateur, a plat ; Discuter n'y est pas : les conversations sont juste dessous. */
 export interface NavItem {
   id: string;
   label: string;
-  to: "/today" | "/memoire" | "/academic" | "/projets" | "/calendriers";
+  to: "/today" | "/maintenant" | "/" | "/memoire" | "/academic" | "/projets" | "/calendriers";
   icon: LucideIcon;
-  group: NavGroup;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { id: "today", label: "Ma journée", to: "/today", icon: Sun, group: "assistant" },
-  { id: "memory", label: "Mémoire", to: "/memoire", icon: Brain, group: "assistant" },
-  { id: "academic", label: "Cours", to: "/academic", icon: GraduationCap, group: "tools" },
-  { id: "projects", label: "Projets", to: "/projets", icon: FolderKanban, group: "tools" },
-  { id: "calendars", label: "Calendriers", to: "/calendriers", icon: CalendarSync, group: "tools" },
+  { id: "today", label: "Ma journée", to: "/today", icon: Sun },
+  { id: "now", label: "Quoi faire", to: "/maintenant", icon: CirclePlay },
+  { id: "things", label: "Mes choses", to: "/", icon: LayoutGrid },
+  { id: "memory", label: "Mémoire", to: "/memoire", icon: Brain },
+  { id: "academic", label: "Cours", to: "/academic", icon: GraduationCap },
+  { id: "projects", label: "Projets", to: "/projets", icon: FolderKanban },
+  { id: "calendars", label: "Calendriers", to: "/calendriers", icon: CalendarSync },
 ];

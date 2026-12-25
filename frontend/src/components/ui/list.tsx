@@ -1,5 +1,6 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { useId } from "react";
+import { Link, type LinkProps } from "@tanstack/react-router";
+import { ChevronRight, type LucideIcon } from "lucide-react";
+import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 
@@ -49,6 +50,49 @@ export function Row({ title, detail, action }: { title: string; detail?: string;
         {detail && <span className="mt-0.5 block text-sm text-ink-muted">{detail}</span>}
       </span>
       {action && <span className="shrink-0 pr-1.5">{action}</span>}
+    </li>
+  );
+}
+
+/** La couleur d'une sorte de chose, la même partout. Jamais seule : son mot est à côté. */
+const KINDS = {
+  accent: "bg-accent",
+  course: "bg-kind-course",
+  project: "bg-kind-project",
+  idea: "bg-kind-idea",
+  revision: "bg-kind-revision",
+  alert: "bg-kind-alert",
+  plain: "bg-kind-plain",
+} as const;
+export type Kind = keyof typeof KINDS;
+
+/** L'icône blanche dans son rond de couleur. */
+export function Badge({ kind, icon: Icon }: { kind: Kind; icon: LucideIcon }) {
+  return (
+    <span aria-hidden="true" className={cn("grid size-8.5 shrink-0 place-items-center rounded-full text-kind-ink", KINDS[kind])}>
+      <Icon className="size-[19px]" />
+    </span>
+  );
+}
+
+/** Une ligne qui ouvre une page ; la flèche seulement avec une icône : dans une longue liste, elle ne dit rien. */
+export function RowLink({
+  badge,
+  detail,
+  children,
+  ...props
+}: Pick<LinkProps, "to" | "params"> & { badge?: { kind: Kind; icon: LucideIcon }; detail?: string | undefined; children: string }) {
+  return (
+    <li className={cn(ROW, badge && "before:left-16")}>
+      <Link
+        {...props}
+        className="flex min-h-15 min-w-0 flex-1 items-center gap-3.5 py-2 pr-3 pl-4 transition-colors hover:bg-hover focus-visible:-outline-offset-3"
+      >
+        {badge && <Badge {...badge} />}
+        <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{children}</span>{" "}
+        {detail && <span className="shrink-0 text-sm text-ink-muted">{detail}</span>}
+        {badge && <ChevronRight aria-hidden="true" className="size-6 shrink-0 text-ink-muted opacity-60" />}
+      </Link>
     </li>
   );
 }

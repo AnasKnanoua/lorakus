@@ -33,7 +33,7 @@ export function ConversationScreen() {
     await deleteConversation(conversationId);
     queryClient.removeQueries({ queryKey: ["assistant", "conversation", conversationId] });
     await queryClient.invalidateQueries({ queryKey: ["assistant", "conversations"] });
-    await navigate({ to: "/" });
+    await navigate({ to: "/discussions" });
   }
 
   if (conversation.isError) {

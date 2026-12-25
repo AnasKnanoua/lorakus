@@ -1,15 +1,11 @@
-import { Link } from "@tanstack/react-router";
-
 import { Orb } from "@/components/Orb";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/cn";
 
 import { Composer } from "./Composer";
 import { TopBar } from "./layout";
 import { useStartConversation } from "./startConversation";
 
 /**
- * Accueil : la question et le champ de saisie au centre de la zone principale (barre
+ * Nouvelle conversation : la question et le champ de saisie au centre de la zone principale (barre
  * laterale exclue). Au premier envoi, le navigateur fait glisser le champ vers le bas de la
  * conversation (transition « composer », voir Composer).
  */
@@ -25,7 +21,6 @@ export function NewConversationScreen() {
           <h1 className="mb-8 text-center text-[1.75rem] leading-tight font-medium tracking-[-0.025em] text-balance sm:text-[2.125rem]">
             Que puis-je faire pour toi aujourd'hui&nbsp;?
           </h1>
-          {/* Sous le champ : « Quoi faire ? » (PR 65b), et l'erreur s'il y en a une. */}
           <Composer
             variant="hero"
             onSend={(text) => void start(text)}
@@ -39,12 +34,6 @@ export function NewConversationScreen() {
               ) : null
             }
           />
-          <Link
-            to="/maintenant"
-            className={cn(buttonVariants({ variant: "secondary" }), "mt-5 h-12 rounded-2xl px-5 text-md")}
-          >
-            Quoi faire ?
-          </Link>
         </div>
       </div>
     </div>
