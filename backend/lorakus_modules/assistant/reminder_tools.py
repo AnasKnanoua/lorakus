@@ -28,6 +28,7 @@ from lorakus.core.reminders.service import spoken, upcoming
 from lorakus.core.signals.postpone import TaskUrgency, describe
 from lorakus.core.signals.replies import (
     ReminderNotFoundError,
+    ReminderView,
     answer,
     answerable,
 )
@@ -118,47 +119,66 @@ def _facts(context: TaskUrgency, now: datetime) -> dict[str, Any]:
     return line
 
 
-async def _with_upcoming(call: ToolCall, now: datetime, found: dict[str, Any]) -> dict[str, Any]:
-    """Ajoute les rappels demandes encore a venir, le plus proche d'abord. Un rappel repousse
-    n'est montre qu'ici, avec l'heure de sa prochaine notification."""
-    pending = await upcoming(call.session, now)
-    if not pending:
-        return found
-    ids = {str(r.id) for r in pending}
-    found = {**found, "rappels": [r for r in found["rappels"] if r["id"] not in ids]}
-    tz = await user_timezone(call.session)
-    lines: list[dict[str, str]] = []
-    for r in pending[:MAX_UPCOMING]:
-        line = {"id": str(r.id), "texte": inert(r.text), "quand": spoken(r.at, now, tz)}
-        size = len(json.dumps({**found, "à venir": [*lines, line]}, default=str))
+def _sent(view: ReminderView, now: datetime) -> dict[str, Any]:
+    """Ou en sont ses notifications. Pour un rappel repousse, seule la suite compte : dire aussi
+    qu'une notification est partie a deja fait repondre « c'est envoyé », sans l'heure."""
+    if view.later is None:
+        return {"notifié": view.notified}
+    comeback, tz = view.later.comeback, view.context.tz
+    line: dict[str, Any] = {
+        "repoussé": True,
+        "prochaine notification": f"aucune : {view.later.silent}"
+        if comeback.notify_at is None
+        else spoken(comeback.notify_at, now, tz),
+    }
+    if comeback.at is not None and comeback.at > now and comeback.at != comeback.notify_at:
+        line["revient dans Ma journée"] = spoken(comeback.at, now, tz)
+    return line
+
+
+def _fitting(found: dict[str, Any], key: str, lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Les premieres lignes, tant que le resultat reste sous la limite des outils."""
+    kept: list[dict[str, Any]] = []
+    for line in lines:
+        size = len(json.dumps({**found, key: [*kept, line]}, default=str))
         if size > MAX_RESULT_CHARS - REMARK_CHARS:
             break
-        lines.append(line)
-    result = {**found, "à venir": lines}
-    if len(pending) > len(lines):
-        result["remarque"] = f"{len(pending)} à venir, seuls les {len(lines)} premiers sont listés."
-    return result
+        kept.append(line)
+    return kept
 
 
 async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
+    """Les rappels ouverts, puis ceux demandes encore a venir, le plus proche d'abord. Un rappel
+    demande puis repousse n'est montre que dans les seconds, a sa nouvelle heure."""
     now = call.ports.clock()
-    reminders = await answerable(call.session, now)
-    found: dict[str, Any] = {
-        "rappels": [
-            {
-                "id": str(view.id),
-                "titre": inert(view.title),
-                "texte": inert(view.body),
-                "notifié": view.notified,
-                **_facts(view.context, now),
-            }
-            for view in reminders
+    pending = await upcoming(call.session, now)
+    views = await answerable(call.session, now, {r.id for r in pending})
+    cards = [
+        {
+            "id": str(view.id),
+            "titre": inert(view.title),
+            "texte": inert(view.body),
+            **_sent(view, now),
+            **_facts(view.context, now),
+        }
+        for view in views
+    ]
+    found: dict[str, Any] = {"rappels": _fitting({}, "rappels", cards)}
+    remarks: list[str] = []
+    if len(found["rappels"]) < len(cards):
+        remarks.append(f"{len(cards)} ouverts, seuls les {len(found['rappels'])} premiers sont là.")
+    if pending:
+        tz = await user_timezone(call.session)
+        lines = [
+            {"id": str(r.id), "texte": inert(r.text), "quand": spoken(r.at, now, tz)}
+            for r in pending[:MAX_UPCOMING]
         ]
-    }
-    found = await _with_upcoming(call, now, found)
-    if not reminders and "à venir" not in found:
-        found["remarque"] = "Aucun rappel ouvert."
-    return found
+        found["à venir"] = _fitting(found, "à venir", lines)
+        if (shown := len(found["à venir"])) < len(pending):
+            remarks.append(f"{len(pending)} à venir, seuls les {shown} premiers sont listés.")
+    elif not views:
+        remarks.append("Aucun rappel ouvert.")
+    return {**found, "remarque": " ".join(remarks)} if remarks else found
 
 
 async def _answer(call: ToolCall, args: AnswerIn) -> dict[str, Any]:
@@ -203,8 +223,9 @@ REMINDER_TOOLS: Final = [
         "assistant.list_reminders",
         "Lit les rappels ouverts (cartes « À noter » : échéances proches, retards), avec leur "
         "urgence calculée et l'heure limite pour commencer, et ceux qu'il a demandés et qui "
-        "viendront plus tard (« à venir »). À lire avant de répondre quand l'utilisateur parle "
-        "d'un rappel ou y répond, et avant d'en déplacer ou d'en annuler un.",
+        "viendront plus tard (« à venir »). Un rappel repoussé donne sa prochaine notification, "
+        "ou pourquoi il n'y en aura pas : dis-le. À lire avant de répondre quand l'utilisateur "
+        "parle d'un rappel ou y répond, et avant d'en déplacer ou d'en annuler un.",
         "read",
         NoArgs,
         _list,
