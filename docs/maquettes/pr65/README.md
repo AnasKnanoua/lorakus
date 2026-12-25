@@ -54,7 +54,14 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
 
 **Ordre** : celui du tableau. La navigation passe devant 65c, parce que « je m'y perds » est la plainte la plus forte. Règle : **aucun écran ne disparaît avant que sa fonction soit reprise ailleurs**. Jusqu'à 65g, l'ancien menu reste donc ouvert à côté de la nouvelle barre.
 
-**Pages à dessiner d'abord**, avec le lien donné au propriétaire avant tout code : conversation, Mémoire, Calendriers, Notifications, Mes données, et la version ordinateur.
+**Pages dessinées ensuite** (`v2-pages.html`, 2026-12-25) : conversation, Ma journée, Rappels, Mémoire, Cours et agenda, Conversations, Compte, et la version ordinateur. **En attente de l'avis du propriétaire** : leur nouvelle version n'est pas codée avant.
+
+- **Réglages** a cinq entrées, avec Conversations, au lieu de quatre. **Ma journée** s'ouvre depuis « Quoi faire » : c'est là que les rappels apparaissent.
+- **Carte à confirmer** : ses deux boutons restent dans la carte. L'orbe se cache tant qu'elle attend, pour qu'un appui au même endroit ne puisse pas confirmer par erreur.
+- **Mémoire** : la recherche et la catégorie sous chaque souvenir remplacent les filtres et les groupes repliés.
+- **Ordinateur** : les trois endroits à gauche, la liste au milieu, la chose ouverte à droite.
+- Mesuré comme la version 2, avec les mêmes seuils (30 écrans, sombre et clair, 412, 360 et 1 280 px) : 18 mots par écran en moyenne, 17 pour la conversation, 32 au plus ailleurs (seuil : 40) ; aucune icône sans mot, aucune cible sous 48 px, axe sans défaut (contraste de 4,5:1 ; les 7:1 du texte courant n'ont pas été mesurés). Pas essayé sur un vrai téléphone.
+- La recherche par le sens, « Synchroniser », les erreurs de chargement et l'organisation de la journée gardent leur fonction, mais ne sont pas toutes dessinées.
 
 ### 65a : arriver d'une notification
 
