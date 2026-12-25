@@ -6,8 +6,8 @@ l'avance : « Session faite » et un changement de réglage comptent donc jusqu'
 moment. La cle du signal est le jour local : jamais deux rappels le meme jour.
 
 Le module ne notifie jamais lui-meme : la politique d'intervention du Core decide. Elle ne
-fait pas attendre 24 h ce seul signal (policy.NO_CARD_DELAY, ADR 0044) ; l'agenda, le budget
-et le plafond s'appliquent comme a tous.
+fait pas attendre 24 h ce seul signal (policy.NO_CARD_DELAY, ADR 0044) ; le budget et le plafond
+s'appliquent comme a tous.
 """
 
 import uuid

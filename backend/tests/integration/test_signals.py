@@ -327,6 +327,14 @@ def test_an_overdue_task_rings_at_once_even_at_night(owner: TestClient, vapid: V
     assert watch(at(9, 10))["withdrawn"] == 1
 
 
+def test_the_agenda_still_counts_in_the_urgency(owner: TestClient) -> None:
+    """8 h de travail pour demain soir : large sans cours, urgent avec 10 h de cours lundi."""
+    task("Rapport", TUESDAY, 480)
+    lesson(at(9), at(19))
+    watch(at(8))
+    assert dispatch(at(8, 1), None) == {"level1_pending_high": 1}
+
+
 def test_a_class_does_not_hold_the_notification(owner: TestClient, vapid: VapidKeys) -> None:
     """D-X, choix du proprietaire : une notification peut arriver pendant un cours."""
     task("Rapport", THURSDAY)

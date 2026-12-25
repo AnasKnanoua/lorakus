@@ -5,7 +5,7 @@ Chaque minute, `signals.dispatch` reserve les signaux dont le prochain examen es
 de son utilisateur :
 
 1. verifie que la cause existe encore (module toujours active, tache toujours ouverte) ;
-2. rassemble ce qu'il faut a la politique (urgence, agenda, budget, appareils : ADR 0044) ;
+2. rassemble ce qu'il faut a la politique (urgence, budget, appareils : ADR 0044) ;
 3. applique la decision : carte (niveau 1), notification (niveau 2), attente, fin, expiration.
 
 Jamais deux fois la meme notification : la decision d'envoyer est enregistree (une ligne par

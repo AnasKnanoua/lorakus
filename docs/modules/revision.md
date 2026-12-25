@@ -19,7 +19,7 @@ Un rappel par jour, à l'heure choisie, vers une page de révision **extérieure
 | Worker arrêté à l'heure due | Le rappel part à la reprise, le même jour seulement |
 | Rappel arrêté, ou jour retiré | La carte du jour disparaît |
 | Module réactivé, ou fuseau changé, après l'heure du jour | Le rappel du jour part aussitôt, une seule fois : il est dû et pas fait |
-| Minuit | La carte et la notification en attente expirent (dix minutes de vie au moins pour un rappel réglé à 23 h 59) : un rappel retenu jusqu'à minuit par le budget est perdu, sa carte est restée visible |
+| Minuit | La carte et la notification en attente expirent (dix minutes de vie au moins pour un rappel réglé à 23 h 59) : un rappel retenu jusqu'à minuit par le budget est perdu, sa carte est restée visible ; réglé après 23 h 50, il vit encore à minuit et part avec le budget du lendemain |
 | « Plus tard » | La carte revient trois heures après, sans notification ; pas au-delà de minuit |
 
 ## Données

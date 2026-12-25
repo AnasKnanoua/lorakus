@@ -1,7 +1,8 @@
 """Politique d'intervention (ADR 0042, puis 0044) : chaque regle, puis des semaines simulees.
 
 Horloge fixe. Repere : lundi 23 novembre 2026, Ankara (UTC+3). Aucune plage de travail :
-l'urgence, l'agenda et le budget decident (ADR 0044) ; le sommeil ne retient rien (D-T).
+l'urgence et le budget decident (ADR 0044) ; ni le sommeil (D-T) ni un cours (D-X) ne
+retiennent rien.
 """
 
 import random

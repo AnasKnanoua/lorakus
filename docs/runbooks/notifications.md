@@ -2,7 +2,7 @@
 
 Alertes (avertissements, composant `worker` : `LorakusWorkerDown` les masque) : `LorakusSignalsDispatchLate`, `LorakusSignalsDispatchErrors`, `LorakusInterventionDuplicate`, `LorakusNotificationsFailing`, `LorakusTelegramPollStopped`.
 
-Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements, puis ADR 0044 (quand prévenir : urgence, agenda, budget ; plus de plage de travail, et le sommeil ne retient plus rien depuis D-T : une notification en pleine nuit est normale).
+Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements, puis ADR 0044 (quand prévenir : urgence, qui tient compte de l'agenda, et budget ; plus de plage de travail ; ni le sommeil (D-T) ni un cours (D-X) ne retiennent plus rien : une notification en pleine nuit ou pendant un cours est normale, et la raison `in_event` n'existe plus que sur des signaux anciens).
 
 ## Symptôme
 

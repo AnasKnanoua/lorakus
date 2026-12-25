@@ -147,8 +147,8 @@ Décision du propriétaire : « on peut m'envoyer des notifications même quand 
 
 L'ordre du niveau 2 devient : délai selon l'urgence ; plafond, puis budget ; envoyer.
 
-**Conséquences** : une notification peut arriver pendant un cours. Un rappel qui attendait la fin d'un cours au moment du déploiement part à la fin de ce cours, comme prévu avant. Les cartes déjà en base gardent dans « Pourquoi ? » l'ancien texte de leur règle, jusqu'à leur échéance.
+**Conséquences** : une notification peut arriver pendant un cours. Un rappel qui attendait la fin d'un cours au moment du déploiement (`in_event`) est réexaminé à la fin de ce cours, comme prévu avant. Les cartes déjà en base gardent dans « Pourquoi ? » l'ancien texte de leur règle, jusqu'à leur échéance.
 
-**Mots** : l'application dit « notification », jamais « sonner ». Lorakus n'impose ni son ni vibration (`frontend/public/sw.js` n'en règle aucun) : c'est le réglage du téléphone qui décide.
+**Mots** : les textes de l'application disent « notification », pas « sonner » (reste une phrase de « Commence maintenant », à changer avec cet écran, PR 65b). Lorakus n'impose ni son ni vibration (`frontend/public/sw.js` n'en règle aucun) : c'est le réglage du téléphone qui décide.
 
 **Écarté** : une option « ne pas me déranger en cours » (personne ne la demande ; le mode « Ne pas déranger » du téléphone fait mieux).
