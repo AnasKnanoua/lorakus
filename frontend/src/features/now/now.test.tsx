@@ -117,7 +117,7 @@ describe("répondre", () => {
     const kept = state.reminderDetails;
     state.reminderDetails = new Map();
     await user.click(button("Je commence"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("n'a pas pu être enregistrée");
+    expect(await screen.findByRole("alert")).toHaveTextContent("n'a pas confirmé ta réponse");
     state.reminderDetails = kept;
     await user.click(button("Je commence"));
     expect(await heading("C'est parti.")).toBeVisible();
@@ -134,7 +134,7 @@ describe("j'ai fini", () => {
     expect(posts(state)).toEqual([]);
     expect((await axe.run(document.body)).violations).toEqual([]);
     await user.click(button("Pas encore fini"));
-    expect(await heading(/Commence maintenant/)).toBeVisible();
+    expect(await heading(/Commence maintenant/)).toHaveFocus();
     expect(posts(state)).toEqual([]);
   });
 

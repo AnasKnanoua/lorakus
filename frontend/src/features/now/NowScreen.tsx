@@ -80,6 +80,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
   const timeZone = account.data?.timezone;
   const [step, setStep] = useState<Step>("asked");
   const [finishing, setFinishing] = useState(false);
+  const [back, setBack] = useState(false);
   const { state, task } = reminder;
 
   const answer = useMutation({
@@ -142,6 +143,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
           onClick={() => {
             finish.reset();
             setFinishing(false);
+            setBack(true);
           }}
         >
           Pas encore fini
@@ -187,7 +189,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
 
   const open = state === "open";
   return (
-    <Panel lead={open ? "Commence maintenant" : "Toujours à faire"} title={task.title}>
+    <Panel lead={open ? "Commence maintenant" : "Toujours à faire"} title={task.title} moved={back}>
       <Due task={task} />
       {open ? (
         <div className="flex flex-col gap-2">
@@ -248,7 +250,7 @@ function Due({ task }: { task: ReminderTask }) {
 function Failure() {
   return (
     <p role="alert" className="text-sm text-danger">
-      Ta réponse n'a pas pu être enregistrée. Réessaie.
+      Le serveur n'a pas confirmé ta réponse. Réessaie.
     </p>
   );
 }

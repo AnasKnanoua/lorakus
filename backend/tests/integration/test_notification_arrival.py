@@ -17,12 +17,32 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from test_chat_tools import OTHER_EMAIL, OTHER_PASSWORD
-from test_signals import BASE, MONDAY, THURSDAY, TUESDAY, at, cards, dispatch, fix_now, task, watch
+from test_signals import (
+    BASE,
+    MONDAY,
+    THURSDAY,
+    TUESDAY,
+    at,
+    cards,
+    dispatch,
+    fix_now,
+    run,
+    task,
+    watch,
+)
 from test_task_tools import seed
 
 from lorakus.api.routes import planning as planning_route
 from lorakus.core.identity.passwords import HASHER
-from lorakus.core.planning.service import ModuleTasks, NewTask, add_task, delete_task
+from lorakus.core.planning.service import (
+    ModuleTasks,
+    NewTask,
+    TaskStateError,
+    add_task,
+    complete_task,
+    delete_task,
+)
+from lorakus.db.database import Database
 
 pytestmark = pytest.mark.integration
 
@@ -236,6 +256,34 @@ def test_finishing_twice_changes_nothing(owner: TestClient) -> None:
     again = asyncio.run(migrator_sql("SELECT completed_at, updated_at FROM lorakus.core_tasks"))
     assert again == first and traces() == (1, 1)
     assert tasks_in_base() == [("Rapport", "done", 90)]
+
+
+def test_two_calls_at_once_finish_only_once(owner: TestClient) -> None:
+    """Le second appel attend la fin du premier, puis voit la tache terminee."""
+
+    async def make(session: Any, user: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
+        view = await ModuleTasks("academic").upsert(
+            session, user, str(uuid.uuid4()), "Rapport", due_on=THURSDAY
+        )
+        return user, view.id
+
+    user, ident = cast(tuple[uuid.UUID, uuid.UUID], seed(make))
+
+    async def both(db: Database) -> None:
+        async def second() -> None:
+            async with db.transaction(user) as session:
+                await complete_task(session, user, ident, at(9, 1))
+
+        async with db.transaction(user) as session:
+            await complete_task(session, user, ident, at(9))
+            late = asyncio.create_task(second())
+            await asyncio.sleep(0.5)
+            assert not late.done()
+        with pytest.raises(TaskStateError):
+            await late
+
+    run(both)
+    assert traces() == (1, 1)
 
 
 @pytest.mark.parametrize(

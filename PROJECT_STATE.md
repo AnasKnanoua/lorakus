@@ -122,6 +122,7 @@
   - Toucher une notification ouvre « Commence maintenant » (`/maintenant`) : une tâche, « Je commence », « Plus tard », « J'ai fini » (seconde réponse exigée, le temps passé, car terminer ne se défait pas). Les notifications déjà reçues marchent ; Révisions garde sa page ; Telegram ne change pas.
   - Deux routes : `GET /api/v1/notifications/cards/{id}` et `POST /api/v1/planning/tasks/{id}/complete` (rejouable sans effet, isolation testée).
   - **Limite** : « Plus tard » ramène la carte dans Ma journée 3 heures après, **sans** nouvelle notification (règle « une notification par cause », ADR 0042).
+  - **Limite** (déjà là avant) : session expirée, la connexion mène à l'accueil et le rappel touché est oublié ; il reste dans Ma journée.
   - **Non vérifié** : sur le vrai téléphone, avec une vraie notification.
 
 - Rappel quotidien de révision (`feat`, **déploiement**, migration `revision_0001`, aucune clé), faite le 2026-12-24, D-V, amendement de l'ADR 0044, `docs/modules/revision.md` :
