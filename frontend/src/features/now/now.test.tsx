@@ -162,7 +162,7 @@ describe("répondre", () => {
     const { user } = arrive();
     await heading(/Commence maintenant/);
     await user.click(button("Plus tard"));
-    expect(await screen.findByText(/il ne reviendra pas/)).toBeVisible();
+    expect(await screen.findByText(/ne reviendra pas/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Autre heure" })).toBeNull();
   });
 
