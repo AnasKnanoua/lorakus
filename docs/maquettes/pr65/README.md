@@ -4,6 +4,8 @@ Le 2026-12-24, le propriétaire a choisi **La feuille** parmi trois maquettes (d
 
 **Statut : découpage et ajouts validés par le propriétaire le 2026-12-24. 65a et 65b sont faites (2026-12-25).**
 
+**Version 2 proposée le 2026-12-25, en attente du propriétaire.** Après essai de l'application, il la trouve trop chargée en texte et en petites icônes, terne, et s'y perd. Aucune PR de 65c à 65h ne commence avant sa réponse. La maquette est dans [v2.html](v2.html), les critères et les mesures dans [criteres-v2.md](criteres-v2.md). Si elle est acceptée, elle change trois points de la suite de ce document : trois destinations toujours visibles (Noter, Quoi faire, Mes choses) à côté de l'orbe ; l'orbe seul veut dire « Parler » et devient le bouton principal de chaque écran ; une couleur franche par type de chose à la place du jade partout.
+
 ## Ce qui est décidé
 
 - **Accueil** : une page blanche où l'on écrit. La phrase est rangée en idée, projet ou devoir, et le rangement se voit et se corrige avant de valider.

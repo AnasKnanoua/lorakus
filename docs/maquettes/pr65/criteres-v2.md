@@ -51,3 +51,26 @@ Une chose à la fois, sans aide. Seule la première tentative compte. Les phrase
 5. « Ton compte rendu de réseaux est rendu. L'application doit le savoir. »
 
 Réussite, fixée avant l'essai : 5 sur 5 sans aide, et un bon premier appui au moins 4 fois sur 5. On relève aussi le nombre d'appuis et le temps. Avec une seule personne, un échec prouve un vrai blocage ; une réussite ne prouve pas que ce serait facile pour quelqu'un d'autre.
+
+## Résultat, mesuré après le dessin
+
+Même outil et même taille d'écran que le point de départ, sur `v2.html` : 16 écrans, trois ambiances, à 412, 360 et 1 280 px. Les seuils ci-dessus n'ont pas bougé.
+
+| N° | Résultat | Atteint |
+| --- | --- | --- |
+| 1 et 2 | de 8 à 20 mots par écran | oui |
+| 3 | 27 mots avant, 13 après, en moyenne sur les sept écrans présents dans les deux (accueil, noter, quoi faire, devoirs, idées, révision, réglages) ; soit 52 % de moins | oui, de peu |
+| 4 | trois, avec leur mot | oui |
+| 5 | 1 bouton plein au plus | oui |
+| 6 | 0, contre 5,6 en moyenne sur ces sept écrans | oui |
+| 7 | 0 cible sous 48 px, contre 9,1 | oui |
+| 8 | 64 px, en bas ; clavier ouvert, il remonte au-dessus du clavier | oui, sauf clavier ouvert |
+| 9 | texte courant au-dessus de 7:1 sur le fond uni ; au pire 6,4:1 sur le halo et 5,4:1 sur les boutons secondaires (Lagon) ; axe sans violation | 4,5:1 oui, 7:1 non partout |
+| 10 | 17 px ; 15 px dans la barre du bas | oui |
+| 11 | une couleur par type, toujours avec son mot | oui |
+| 12 | Mes choses, puis Réglages | oui |
+
+- **L'accueil gagne des mots** (8 avant, 13 après) : ce sont les noms des destinations, cachées jusqu'ici.
+- Pas encore dessinés, donc pas comptés : Mémoire, Calendriers, Notifications, Mes données, la conversation et la version ordinateur.
+- Les cinq missions sont faisables de bout en bout (jouées par un programme). Cela ne dit pas si elles sont faciles : seul l'essai du propriétaire le dira.
+- Non vérifié sur un vrai téléphone : le clavier, la taille réelle des boutons, les couleurs de l'écran.
