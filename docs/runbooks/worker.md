@@ -44,6 +44,7 @@ dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select id, task_name, s
 | `OOM=true` | Un job charge trop de données en mémoire |
 | Boucle bloquée, `event_handler_failed` absent des journaux | Un handler ou un job attend indéfiniment (appel externe sans délai d'expiration) |
 | `last_error` identique sur plusieurs événements | Un handler en panne (bogue, service externe indisponible) |
+| `Stopped worker on all queues` dans les journaux, puis plus aucun job, alors que le conteneur est sain | PostgreSQL a redémarré sous le worker (défaut connu, `PROJECT_STATE.md`) : action 1 |
 | PostgreSQL injoignable dans les journaux | [api-down](api-down.md) |
 
 ## Actions
