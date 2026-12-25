@@ -292,7 +292,7 @@
 
 ## Décisions prises récemment
 
-- 2026-12-25 — D-AD : sans horaires donnés, Lorakus propose quand travailler, par des règles ; plage proposée distincte de la plage donnée ; durée inconnue comptée 1 h (ADR 0018, 0026 et 0040 amendés ; remplace « aucune heure supposée » de la PR 49).
+- 2026-12-25 — D-AD : sans horaires donnés, Lorakus propose quand travailler, par des règles, sans plafond de travail par jour ; travail urgent qui ne tient plus dit ; plage proposée distincte de la plage donnée ; durée inconnue comptée 1 h (ADR 0018, 0026 et 0040 amendés ; remplace « aucune heure supposée » de la PR 49).
 - 2026-12-25 — D-AC : affichage refait, maquette « Listes » ; remplace les écrans de « La feuille » (D-U), « Lagon » et la barre à trois destinations (D-Z).
 - 2026-12-25 — D-AB : changer une échéance depuis le chat ; ses étapes datées ne bougent jamais en silence, le rappel de l'ancienne date est retiré (ADR 0040 et 0044 amendés).
 - 2026-12-25 — D-AA : « rappelle-moi de… » crée un vrai rappel, à l'heure dite, hors du budget de 3 par jour (ADR 0044 et 0040 amendés).

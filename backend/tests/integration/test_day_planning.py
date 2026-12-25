@@ -579,8 +579,14 @@ def test_a_proposal_is_discussed_then_kept_exactly_by_its_card(
     fix_now(owner, at(15, 0))
     seed(lambda session, user: add_task(session, user, NewTask("TP", None, 300)))
 
-    # Cinq heures de travail : toutes proposees, sans plafond.
-    whole = [("15:15", "16:15"), ("16:30", "17:30"), ("17:45", "18:45"), ("20:30", "21:30")]
+    # Cinq heures de travail : tout le temps libre jusqu'a 22 h sert, sans plafond.
+    whole = [
+        ("15:15", "16:15"),
+        ("16:30", "17:30"),
+        ("17:45", "18:45"),
+        ("19:00", "19:30"),
+        ("20:30", "21:30"),
+    ]
     assert slots(read_plan(owner, conversation, {})) == whole
     evening = read_plan(owner, conversation, {"not_before": "18:00"})
     assert slots(evening) == [("18:00", "19:00"), ("20:30", "21:30")]

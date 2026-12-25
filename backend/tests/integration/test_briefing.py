@@ -114,12 +114,14 @@ def test_scenario_3_tomorrow_is_prepared_once_today_is_over(owner: TestClient) -
         "13:40 - 15:30 · Machine Learning",
     ]
     assert content["Ta journée"] == [
-        # Le rapport est a rendre demain : il passe avant les retards, qui ne lui laisseraient
-        # pas la place.
-        "Proposé : travail de 11:00 à 16:30, pauses 12:30 - 13:30.",
-        "Proposé : 2 h de travail.",
-        "11:00 - 12:00 · Rapport CSEC507",
-        "15:30 - 16:30 · Rapport CSEC507",
+        # Tout tient, sans plafond : les retards d'abord, puis le rapport a rendre demain.
+        "Proposé : travail de 11:00 à 20:45, pauses 12:30 - 13:30, 19:30 - 20:30.",
+        "Proposé : 4 h 30 de travail.",
+        "11:00 - 12:00 · Vieux devoir",
+        "15:30 - 16:00 · Exercice du jour",
+        "16:15 - 17:15 · Rapport CSEC507",
+        "17:30 - 18:30 · Rapport CSEC507",
+        "… et 2 autres créneaux proposés.",
         "2 tâches sans durée : je compte 1 h chacune.",
     ]
     assert content["Échéances"] == [

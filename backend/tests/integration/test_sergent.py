@@ -130,7 +130,7 @@ def test_without_a_frame_the_sergent_proposes_and_asks_nothing(
     provider = use_model(owner, "Le TP de 13 h 30 à 14 h 30. Ça te va ?")
     send(owner, conversation, "Organise ma journée")
     system = requests(provider)[0].system
-    assert "- [Sergent] Lorakus te propose de 13 h 30 à 14 h 30." in system
+    assert "- [Sergent] Lorakus te propose de 13 h 30 à 14 h 30, en commençant par" in system
     assert (
         "Ta journée : proposé par Lorakus, pas encore confirmé : travail de 13:30 à 14:30 "
         "(estimé, source : Plan calculé par Lorakus (règles))"
