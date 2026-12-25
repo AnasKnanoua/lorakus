@@ -116,8 +116,8 @@ export function NotificationsScreen() {
               choisie, sans ce délai.
             </p>
             <p>
-              Elle peut arriver à toute heure, même la nuit, mais attend la fin d'un cours ou d'un rendez-vous de ton
-              agenda. Trois par jour au plus. Seul un rappel critique passe outre ces deux limites.
+              Elle peut arriver à toute heure, même la nuit ou pendant un cours. Trois par jour au plus, sauf rappel
+              critique.
             </p>
           </section>
 

@@ -2,7 +2,7 @@
 
 Alertes (avertissements, composant `worker` : `LorakusWorkerDown` les masque) : `LorakusSignalsDispatchLate`, `LorakusSignalsDispatchErrors`, `LorakusInterventionDuplicate`, `LorakusNotificationsFailing`, `LorakusTelegramPollStopped`.
 
-Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements, puis ADR 0044 (quand prévenir : urgence, agenda, budget ; plus de plage de travail, et le sommeil ne retient plus rien depuis D-T : une notification en pleine nuit est normale).
+Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements, puis ADR 0044 (quand prévenir : urgence, qui tient compte de l'agenda, et budget ; plus de plage de travail ; ni le sommeil (D-T) ni un cours (D-X) ne retiennent plus rien : une notification en pleine nuit ou pendant un cours est normale, et la raison `in_event` n'existe plus que sur des signaux anciens).
 
 ## Symptôme
 
@@ -23,7 +23,6 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 | `outcome` | Ce qui se passe |
 | --- | --- |
 | `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure. Jamais pour `revision.daily_session`, qui part à l'heure choisie (raison `chosen_time`) |
-| `in_event` | Un créneau de l'agenda est en cours ; la notification attend sa fin, sauf urgence critique |
 | `budget` | Déjà 3 notifications aujourd'hui (jour local) ; seule une urgence critique passe |
 | `ceiling` | Déjà 10 notifications aujourd'hui : plafond de sûreté, aucune exception ; voir `lorakus_interventions_total` (une boucle ?) |
 

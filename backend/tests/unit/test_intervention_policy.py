@@ -1,7 +1,8 @@
 """Politique d'intervention (ADR 0042, puis 0044) : chaque regle, puis des semaines simulees.
 
 Horloge fixe. Repere : lundi 23 novembre 2026, Ankara (UTC+3). Aucune plage de travail :
-l'urgence, l'agenda et le budget decident (ADR 0044) ; le sommeil ne retient rien (D-T).
+l'urgence et le budget decident (ADR 0044) ; ni le sommeil (D-T) ni un cours (D-X) ne
+retiennent rien.
 """
 
 import random
@@ -54,25 +55,18 @@ def around(
     pushes: int = 0,
     devices: int = 1,
     day: date = TUESDAY,
-    event_until: datetime | None = None,
 ) -> Surroundings:
     return Surroundings(
         next_day_start=day_bounds(day + timedelta(days=1), TZ)[0],
         pushes_today=pushes,
         devices=devices,
         urgency=urgency(level),
-        event_until=event_until,
     )
 
 
 # ------------------------------------------------------------------- regles
 def test_a_new_cause_first_becomes_a_card() -> None:
     assert decide(SIGNAL, around(), at(8)) == Decision("app", "new")
-
-
-def test_a_card_shows_even_in_class_it_never_rings() -> None:
-    assert decide(SIGNAL, around(), at(3)).action == "wait"  # trop tot (not_before)
-    assert decide(SIGNAL, around(event_until=at(9)), at(8)) == Decision("app", "new")
 
 
 def test_too_early_waits_until_not_before() -> None:
@@ -126,11 +120,9 @@ def test_the_revision_reminder_rings_right_after_its_card_and_only_it() -> None:
 
 
 def test_the_revision_reminder_is_never_critical() -> None:
-    """Meme si une urgence critique lui etait donnee : agenda, budget et plafond tiennent."""
+    """Meme si une urgence critique lui etait donnee : budget et plafond tiennent."""
     levels: tuple[Level, ...] = ("normal", "high", "critical")
     for level in levels:
-        busy = around(level=level, event_until=at(9))
-        assert decide(REVISION, busy, at(8)) == Decision("wait", "in_event", at(9))
         full = around(level=level, pushes=DAILY_PUSH_BUDGET)
         assert decide(REVISION, full, at(8)).reason == "budget"
         over = around(level=level, pushes=DAILY_PUSH_CEILING)
@@ -193,24 +185,16 @@ def test_no_hour_of_the_day_holds_a_notification(hour: int) -> None:
     assert decide(CARD, around(level="high"), now) == Decision("push", "ignored_3h")
 
 
-def test_the_policy_is_told_nothing_about_sleep_or_activity() -> None:
-    """Liste figee : ce que la politique sait. Y remettre l'eveil, l'activite ou une plage
-    horaire serait revenir sur D-T : une decision ecrite, pas un parametre de plus."""
+def test_the_policy_is_told_nothing_about_sleep_activity_or_classes() -> None:
+    """Liste figee : ce que la politique sait. Y remettre l'eveil, l'activite, une plage
+    horaire (D-T) ou le creneau en cours (D-X) serait revenir sur un choix du proprietaire :
+    une decision ecrite, pas un parametre de plus."""
     assert {f.name for f in fields(Surroundings)} == {
         "next_day_start",
         "pushes_today",
         "devices",
         "urgency",
-        "event_until",
     }
-
-
-def test_an_agenda_slot_waits_for_its_end_unless_critical() -> None:
-    end = LATER + timedelta(minutes=50)
-    assert decide(CARD, around(event_until=end), LATER) == Decision("wait", "in_event", end)
-    assert decide(CARD, around(level="critical", event_until=end), LATER).action == "push"
-    # Un creneau fini n'empeche plus rien.
-    assert decide(CARD, around(event_until=LATER), LATER).action == "push"
 
 
 def test_three_notifications_a_day_unless_critical() -> None:
@@ -230,13 +214,11 @@ def test_never_wait_past_the_expiry() -> None:
     short = replace(CARD, expires_at=LATER + timedelta(minutes=5))
     decision = decide(short, around(pushes=DAILY_PUSH_BUDGET), LATER)
     assert decision == Decision("wait", "budget", short.expires_at)
-    in_class = around(event_until=LATER + timedelta(hours=2))
-    assert decide(short, in_class, LATER) == Decision("wait", "in_event", short.expires_at)
 
 
-def test_a_test_notification_goes_now_outside_budget_and_agenda() -> None:
+def test_a_test_notification_goes_now_outside_the_budget() -> None:
     test = replace(SIGNAL, name=TEST_SIGNAL, not_before=at(3))
-    assert decide(test, around(pushes=99, event_until=at(9)), at(3)) == Decision("push", "test")
+    assert decide(test, around(pushes=99), at(3)) == Decision("push", "test")
     assert decide(test, around(devices=0), at(3)) == Decision("done", "no_device")
     assert decide(replace(test, level2_done=True), around(), at(3)) == Decision("done", "tested")
 
@@ -244,17 +226,12 @@ def test_a_test_notification_goes_now_outside_budget_and_agenda() -> None:
 # --------------------------------------------------------- semaines simulees
 @pytest.mark.parametrize("seed", range(40))
 def test_simulated_weeks_never_break_a_rule(seed: int) -> None:
-    """Une semaine, toutes les 5 minutes, avec des creneaux d'agenda et des urgences tires au
-    hasard, et des causes nombreuses : jamais deux notifications pour une cause ; jamais en
-    cours sans urgence critique ; jamais plus de 3 par jour sans urgence critique, jamais plus
-    de 10 ; jamais avant le delai de la carte ; jamais pour une cause expiree, vue ou
-    sensible."""
+    """Une semaine, toutes les 5 minutes, avec des urgences tirees au hasard et des causes
+    nombreuses : jamais deux notifications pour une cause ; jamais plus de 3 par jour sans
+    urgence critique, jamais plus de 10 ; jamais avant le delai de la carte ; jamais pour une
+    cause expiree, vue ou sensible."""
     rng = random.Random(seed)  # noqa: S311 (tirage de test reproductible)
     start = at(0)
-    events = []
-    for _ in range(20):
-        begin = start + timedelta(minutes=rng.randrange(0, 7 * 24 * 60, 15))
-        events.append((begin, begin + timedelta(minutes=rng.randrange(30, 240, 15))))
     levels: list[Level] = [rng.choice(["normal", "normal", "high", "critical"]) for _ in range(14)]
     states = [
         replace(
@@ -274,7 +251,6 @@ def test_simulated_weeks_never_break_a_rule(seed: int) -> None:
     end = start + timedelta(days=7)
     while now < end:
         today = now.astimezone(TZ).date()
-        ongoing = max((e for b, e in events if b <= now < e), default=None)
         for i, state in enumerate(states):
             if done[i] or now < next_check[i]:
                 continue
@@ -283,7 +259,6 @@ def test_simulated_weeks_never_break_a_rule(seed: int) -> None:
                 pushes_today=pushes.get(today, 0),
                 devices=1,
                 urgency=urgency(levels[i]),
-                event_until=ongoing,
             )
             decision = decide(state, surroundings, now)
             if decision.action == "app":
@@ -297,7 +272,6 @@ def test_simulated_weeks_never_break_a_rule(seed: int) -> None:
                 assert now >= state.level1_at + LEVEL1_IGNORED_AFTER[levels[i]]
                 assert now < state.expires_at and state.data_class != "sensitive"
                 assert state.seen_at is None and not state.level2_done
-                assert critical or ongoing is None, (now, ongoing)
                 pushes[today] = pushes.get(today, 0) + 1
                 assert pushes[today] <= DAILY_PUSH_CEILING
                 assert critical or pushes[today] <= DAILY_PUSH_BUDGET
