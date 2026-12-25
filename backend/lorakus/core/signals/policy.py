@@ -23,7 +23,7 @@ donner, aucune heure supposee) :
 2. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
    une place promise a un rappel repousse n'est pas prise par un autre ; le rappel demande
    (ON_TIME) est hors budget : il part a l'heure dite et ne prend la place d'aucun autre ;
-3. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
+3. plafond de surete : 10 par jour local, sans exception, rappels demandes compris.
 
 Le sommeil et l'inactivite ne retiennent rien (D-T, 2026-12-24) : une notification peut partir
 la nuit. Un cours ou un rendez-vous non plus (D-X, 2026-12-25) : l'agenda ne sert plus qu'a

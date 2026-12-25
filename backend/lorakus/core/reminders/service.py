@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.account.dates import day_and_time, french_date
@@ -42,8 +42,9 @@ SILENT: Final = (
     "Notifications pour l'activer)."
 )
 RULE: Final = (
-    "Tu l'as demandé : la carte, puis une seule notification à l'heure que tu as dite, de jour "
-    "comme de nuit. Jamais plus de dix notifications par jour, tous rappels confondus."
+    "Tu l'as demandé : la carte, puis une notification à l'heure que tu as dite, de jour comme "
+    "de nuit, et une nouvelle si tu touches « Plus tard ». Jamais plus de dix "
+    "notifications par jour, tous rappels confondus."
 )
 
 Source = Literal["chat", "telegram"]
@@ -61,7 +62,7 @@ class ReminderError(ValueError):
 class Reminder:
     id: uuid.UUID
     text: str
-    at: datetime  # UTC
+    at: datetime  # UTC : quand la notification partira (« Plus tard » compris)
 
 
 def clean_text(text: str) -> str:
@@ -89,6 +90,7 @@ def _pending(now: datetime):
         SignalRow.module == MODULE,
         SignalRow.name == USER_REMINDER,
         SignalRow.status == "active",
+        SignalRow.closed_at.is_(None),
         SignalRow.expires_at > now,
     )
 
@@ -96,9 +98,11 @@ def _pending(now: datetime):
 async def upcoming(session: AsyncSession, now: datetime) -> list[Reminder]:
     """Les rappels a venir, le plus proche d'abord."""
     rows = await session.scalars(
-        select(SignalRow).where(*_pending(now)).order_by(SignalRow.not_before, SignalRow.id)
+        select(SignalRow)
+        .where(*_pending(now))
+        .order_by(func.greatest(SignalRow.not_before, SignalRow.next_check_at), SignalRow.id)
     )
-    return [Reminder(row.id, row.title, row.not_before) for row in rows]
+    return [_view(row) for row in rows]
 
 
 async def get(session: AsyncSession, reminder_id: uuid.UUID, now: datetime) -> Reminder:
@@ -152,9 +156,10 @@ async def cancel(
 ) -> Reminder:
     """Annule un rappel a venir : ni carte, ni notification."""
     row = await _row(session, reminder_id, now, lock=True)
+    gone = _view(row)  # avant le retrait, qui efface l'heure
     await withdraw(session, MODULE, row.dedup_key, "cancelled")
     await _audit(session, user_id, "reminder.cancel", source)
-    return _view(row)
+    return gone
 
 
 async def move(
@@ -188,7 +193,7 @@ async def last_from_telegram(session: AsyncSession, now: datetime) -> Reminder |
 
 
 def _view(row: SignalRow) -> Reminder:
-    return Reminder(row.id, row.title, row.not_before)
+    return Reminder(row.id, row.title, max(row.not_before, row.next_check_at or row.not_before))
 
 
 async def _row(

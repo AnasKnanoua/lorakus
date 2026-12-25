@@ -248,7 +248,7 @@ async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
     )
     asked = await session.scalar(
         visible.where(SignalRow.name == USER_REMINDER)
-        .order_by(SignalRow.not_before.desc(), SignalRow.id)
+        .order_by(func.greatest(SignalRow.not_before, SignalRow.snoozed_until).desc(), SignalRow.id)
         .limit(1)
     )
     rows = list(

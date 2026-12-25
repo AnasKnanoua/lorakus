@@ -192,7 +192,7 @@ La place annoncée est prise à ce moment-là : les autres rappels non critiques
 
 **Ce qui part chez Telegram** : l'heure de la notification et sa raison (« quand ton agenda se libère »), donc parfois l'heure de fin d'un cours ; jamais son nom, ni rien du rappel. Le modèle ne les reçoit pas.
 
-**Limites** : sans place aujourd'hui, la notification part au début du premier jour qui en a, minuit, sans regarder l'agenda de ce jour. Au-delà de 10 notifications dans la journée, une heure annoncée peut être repoussée à minuit. L'heure du rappel de révision n'est pas connue du Core avant qu'il soit dû : deux notifications peuvent se suivre de près. Un « jour sans travail » n'écarte pas ce jour. Un rappel repoussé avant le déploiement reste sans notification, comme l'écran l'avait dit.
+**Limites** : sans place aujourd'hui, la notification part au début du premier jour qui en a, minuit, sans regarder l'agenda de ce jour. Si des urgences ou des rappels ajoutés ensuite atteignent le plafond de 10, une heure déjà annoncée est repoussée à minuit. L'heure du rappel de révision n'est pas connue du Core avant qu'il soit dû : deux notifications peuvent se suivre de près. Un « jour sans travail » n'écarte pas ce jour. Un rappel repoussé avant le déploiement reste sans notification, comme l'écran l'avait dit.
 
 **Écarté** : une heure fixe (3 h, 1 h) ; un modèle de langage (D-M) ; l'apprentissage de ses heures (trop peu de notifications réelles : `ROADMAP.md`, « Idées ») ; un second signal pour la relance (ADR 0042).
 
@@ -235,4 +235,6 @@ Si aucun canal n'est actif, la carte du chat et la réponse Telegram préviennen
 
 **Écarté** : une table de rappels (elle aurait doublé les signaux) ; une date calculée par le modèle (erreurs de jour, de fuseau, de changement d'heure) ; une bibliothèque de dates en langage naturel (une dépendance de plus, alors que le modèle lit déjà chaque message Telegram) ; une heure par défaut pour « ce soir » (inventée en silence) ; un bouton Telegram de confirmation (un geste de plus pour un effet qu'un mot annule).
 
-**Limites connues** : changer le fuseau du compte ne déplace pas un rappel déjà créé ; un redémarrage du worker oublie la question en attente, et un « annule » relu juste après pourrait retirer aussi le rappel précédent (la réponse dit lequel) ; un rappel créé sur Telegram puis déplacé dans le chat ne s'annule plus par « annule » ; pas de rappel répété (« tous les lundis »).
+**Un rappel repoussé** se liste, se déplace et s'annule comme les autres, à l'heure de sa prochaine notification.
+
+**Limites connues** : au-delà de 10 notifications prévues le même jour, un rappel est créé sans avertissement et part à minuit ; changer le fuseau du compte ne déplace pas un rappel déjà créé ; un redémarrage du worker oublie la question en attente, et un « annule » relu juste après pourrait retirer aussi le rappel précédent (la réponse dit lequel) ; un rappel créé sur Telegram puis déplacé dans le chat ne s'annule plus par « annule » ; pas de rappel répété (« tous les lundis »).

@@ -153,11 +153,18 @@ async def _promise(
             and assess(moment, context.due_end, task.estimate_minutes, context.agenda).level
             == "critical"
         )
-        budget = not critical and row.name not in ON_TIME
-        taken = await pushes_between(session, start, following, budget=budget) + sum(
-            start <= other < following for other in await promised(session, row.id, budget=budget)
-        )
-        if taken < (DAILY_PUSH_BUDGET if budget else DAILY_PUSH_CEILING):
+        # Le plafond compte tout ; le budget, seulement ce qui y entre.
+        limits = {False: DAILY_PUSH_CEILING}
+        if not critical and row.name not in ON_TIME:
+            limits[True] = DAILY_PUSH_BUDGET
+        for budget, limit in limits.items():
+            taken = await pushes_between(session, start, following, budget=budget) + sum(
+                start <= other < following
+                for other in await promised(session, row.id, budget=budget)
+            )
+            if taken >= limit:
+                break
+        else:
             return moment
         moment = following
     return None
@@ -281,5 +288,5 @@ def describe(comeback: Comeback, now: datetime, tz: ZoneInfo) -> str:
         return f"{back}, sans notification."
     return (
         f"{back} ; la notification attendra {clock(comeback.notify_at)}, "
-        f"car les {DAILY_PUSH_BUDGET} du jour sont prises."
+        "car celles du jour sont prises."
     )

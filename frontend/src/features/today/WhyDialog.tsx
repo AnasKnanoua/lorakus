@@ -19,7 +19,7 @@ const OUTCOMES: Record<string, string> = {
   postponed_due: "La nouvelle notification est partie ; il n'y en aura pas d'autre, sauf si tu touches encore « Plus tard ».",
   escalated: "Une notification est partie ; il n'y en aura pas d'autre.",
   ignored_24h: "Une notification est partie ; il n'y en aura pas d'autre.",
-  budget: "Trois notifications aujourd'hui : plus aucune avant demain, sauf urgence critique.",
+  budget: "Trois notifications aujourd'hui : plus aucune avant demain, sauf urgence critique ou rappel que tu as demandé.",
   chosen_time: "Une notification est partie à l'heure que tu as choisie ; il n'y en aura pas d'autre aujourd'hui.",
   session_done: "Tu as noté la session faite : plus de rappel aujourd'hui.",
   reminder_off: "Tu as arrêté ce rappel, ou retiré ce jour.",

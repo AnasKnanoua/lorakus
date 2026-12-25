@@ -119,10 +119,13 @@ def _facts(context: TaskUrgency, now: datetime) -> dict[str, Any]:
 
 
 async def _with_upcoming(call: ToolCall, now: datetime, found: dict[str, Any]) -> dict[str, Any]:
-    """Ajoute les rappels demandes encore a venir, le plus proche d'abord."""
+    """Ajoute les rappels demandes encore a venir, le plus proche d'abord. Un rappel repousse
+    n'est montre qu'ici, avec l'heure de sa prochaine notification."""
     pending = await upcoming(call.session, now)
     if not pending:
         return found
+    ids = {str(r.id) for r in pending}
+    found = {**found, "rappels": [r for r in found["rappels"] if r["id"] not in ids]}
     tz = await user_timezone(call.session)
     lines: list[dict[str, str]] = []
     for r in pending[:MAX_UPCOMING]:

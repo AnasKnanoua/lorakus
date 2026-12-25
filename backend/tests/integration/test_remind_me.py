@@ -19,6 +19,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 from test_chat_tools import OTHER_EMAIL, OTHER_PASSWORD, of, send, use_model
+from test_postpone import later, shown, spend
 from test_reminder_replies import CORPUS, Model, Unlimited, call, create_user, say
 from test_signals import (
     MONDAY,
@@ -189,6 +190,81 @@ def test_it_comes_during_a_class_and_beyond_three_a_day(
     dispatch(at(10, 30), pusher)
     assert len(pusher.sent) == DAILY_PUSH_CEILING > DAILY_PUSH_BUDGET
     assert sum(1 for s in signals() if s[2] == "ceiling") == 1  # le plafond tient toujours
+
+
+def postponed(client: TestClient) -> str:
+    """Un rappel de 15 h, notifie, puis repousse a 16 h 10."""
+    make(client, SET, {"text": "Four", "hour": "15:00"}, at(14))
+    dispatch(at(15), FakePusher())
+    [card] = cards(client, at(15, 5))
+    assert later(client, card["id"], at(15, 10))["notify_at"] == at(16, 10)
+    return cast(str, card["id"])
+
+
+def test_a_postponed_reminder_is_listed_and_moved_at_its_new_hour(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    add_device(owner)
+    card = postponed(owner)
+    listed = call(owner, "assistant.list_reminders", {}, at(15, 20)).json()["result"]
+    assert listed["rappels"] == []  # une seule fois dans la liste
+    [entry] = listed["à venir"]
+    assert (entry["id"], entry["quand"]) == (card, "aujourd'hui, lundi 23 novembre 2026, à 16:10")
+    moved = make(owner, MOVE, {"reminder_id": card, "hour": "18:00"}, at(15, 20))
+    assert "Avant : aujourd'hui, lundi 23 novembre 2026, à 16:10\n" in moved["summary"]
+    pusher = FakePusher()
+    dispatch(at(16, 10), pusher)
+    assert pusher.sent == []
+    dispatch(at(18), pusher)
+    assert [p["title"] for _, p, _ in pusher.sent] == ["Four"]
+
+
+def test_a_postponed_reminder_is_cancelled_or_closed_for_good(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    add_device(owner)
+    card = postponed(owner)
+    gone = make(owner, CANCEL, {"reminder_id": card}, at(15, 20))
+    assert gone["summary"].endswith("à 16:10")
+    card = postponed(owner)
+    assert owner.post(f"/api/v1/notifications/cards/{card}/close").status_code == 204
+    assert upcoming(owner, at(15, 30)) == []
+    pusher = FakePusher()
+    dispatch(at(16, 10), pusher)
+    assert pusher.sent == []
+
+
+def test_a_postponed_asked_reminder_stays_outside_the_budget(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    add_device(owner)
+    pusher = FakePusher()
+    spend(owner, pusher, DAILY_PUSH_BUDGET - 1)
+    postponed(owner)  # ne prend pas la derniere place
+    report = shown(owner, "Rapport", THURSDAY)
+    assert later(owner, report, at(15, 30), "20:00")["notify_at"] == at(20)
+    # Le budget est plein : une autre echeance attend, un rappel demande non.
+    other = shown(owner, "Autre", THURSDAY)
+    assert later(owner, other, at(15, 30), "21:00")["notify_at"] == at(0, 0, TUESDAY)
+    make(owner, SET, {"text": "Lessive", "hour": "17:00"}, at(16, 30))
+    dispatch(at(17), pusher)
+    [laundry] = [c for c in cards(owner, at(17, 1)) if c["title"] == "Lessive"]
+    assert later(owner, laundry["id"], at(17, 1), "19:00")["notify_at"] == at(19)
+
+
+def test_no_notification_is_promised_beyond_the_ceiling(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Dix rappels demandes partis : le budget est vide, mais le plafond arrete tout."""
+    add_device(owner)
+    pusher = FakePusher()
+    for minute in range(DAILY_PUSH_CEILING):
+        make(owner, SET, {"text": f"Rappel {minute}", "hour": f"07:{minute:02d}"}, at(6))
+    dispatch(at(7, 30), pusher)
+    assert len(pusher.sent) == DAILY_PUSH_CEILING
+    asyncio.run(migrator_sql("UPDATE lorakus.core_signals SET closed_at = now()"))
+    report = shown(owner, "Rapport", THURSDAY)
+    assert later(owner, report, at(8, 10))["notify_at"] == at(0, 0, TUESDAY)
 
 
 def test_asked_reminders_leave_the_budget_and_the_promises_alone(
@@ -364,8 +440,16 @@ def test_the_reminder_that_just_rang_is_always_on_the_page(
         make(owner, SET, {"text": f"Rappel de {hour} h", "hour": f"{hour:02d}:00"}, at(8))
     for hour in (9, 10, 11, 12):
         dispatch(at(hour), FakePusher())
-    shown = [card["title"] for card in cards(owner, at(12))]
-    assert len(shown) == 3 and shown[0] == "Rappel de 12 h"
+    titles = [card["title"] for card in cards(owner, at(12))]
+    assert len(titles) == 3 and titles[0] == "Rappel de 12 h"
+    # Repousse, il repasse devant quand sa nouvelle notification part.
+    for card in cards(owner, at(12)):
+        if card["title"] == "Rappel de 9 h":
+            assert later(owner, card["id"], at(12, 5), "13:00")["notify_at"] == at(13)
+    pusher = FakePusher()
+    dispatch(at(13), pusher)
+    assert [p["title"] for _, p, _ in pusher.sent] == ["Rappel de 9 h"]
+    assert cards(owner, at(13))[0]["title"] == "Rappel de 9 h"
 
 
 def test_an_hour_that_exists_twice_is_asked_never_rung_an_hour_early(owner: TestClient) -> None:
