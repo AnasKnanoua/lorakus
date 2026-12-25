@@ -104,7 +104,7 @@ La table `core_planning_preferences` est supprimée par la migration 0015, avec 
 
 `ModuleTasks.many(session, refs)` : les tâches d'un module pour une liste de références, en une requête (dictionnaire référence → `TaskView`, références inconnues absentes). La page Projets lit l'échéance et la durée de toutes les tâches de tous les projets sans une requête par tâche ; ces deux informations restent sur la tâche du planning, jamais recopiées dans le module.
 
-## Amendement du 2026-12-25 (D-AC) : Lorakus propose les heures de travail
+## Amendement du 2026-12-25 (D-AD) : Lorakus propose les heures de travail
 
 Retour d'usage : « Organise ma journée » recevait « quand comptes-tu travailler ce soir ou demain ? ». Le propriétaire : « Je vais jamais choisir quand est-ce que je veux travailler. Si je dois choisir, je ne travaille jamais. » Le point 1 de l'amendement de la PR 49 (« aucune heure supposée ») et son point 4 (tâche sans durée jamais placée) sont remplacés : **sans horaires donnés, Lorakus en choisit, le montre comme une proposition, et on en discute**.
 

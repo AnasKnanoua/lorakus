@@ -126,9 +126,9 @@ Ajouté à `CHAT_TOOLS` après revue : `assistant.move_task` (`write`), pour tou
 
 Prompt `assistant-system-2026-12-25.1` : une phrase cite le changement d'échéance parmi les actions sur les tâches. Corpus : position 12 (titre d'une tâche et d'une étape piégés). Banc : 3 cas (49 au total : 16 de sécurité, 33 de qualité), à mesurer avec le vrai modèle.
 
-## Amendement du 2026-12-25 (D-AC) : proposer la journée au lieu de demander les horaires
+## Amendement du 2026-12-25 (D-AD) : proposer la journée au lieu de demander les horaires
 
-`assistant.plan_today` reste `read` et n'écrit rien. Il accepte ce que l'utilisateur dit en discutant : le jour, « pas avant », « pas après », le travail voulu en minutes (bornés, champ inconnu refusé). Sans horaires donnés, il rend la plage choisie par le code (ADR 0018, D-AC), les arguments exacts de la carte à montrer (`cadre_propose`), les durées supposées et, si rien n'est possible aujourd'hui, le plan de demain. Garder la plage passe toujours par la carte `assistant.set_day`, dont le jour est maintenant figé avant la carte (`freeze`) : « demain », proposé le soir, garde la date affichée même si elle est confirmée après minuit.
+`assistant.plan_today` reste `read` et n'écrit rien. Il accepte ce que l'utilisateur dit en discutant : le jour, « pas avant », « pas après », le travail voulu en minutes (bornés, champ inconnu refusé). Sans horaires donnés, il rend la plage choisie par le code (ADR 0018, D-AD), les arguments exacts de la carte à montrer (`cadre_propose`), les durées supposées et, si rien n'est possible aujourd'hui, le plan de demain. Garder la plage passe toujours par la carte `assistant.set_day`, dont le jour est maintenant figé avant la carte (`freeze`) : « demain », proposé le soir, garde la date affichée même si elle est confirmée après minuit.
 
 Prompt `assistant-system-2026-12-25.2` : ne jamais demander quand il veut travailler ; annoncer le plan en deux ou trois phrases ; carte dans la même réponse seulement s'il a demandé d'organiser sa journée ; recalculer quand il discute ; une heure dite par lui ne se discute pas. Les règles « ne jamais supposer d'heure » et « demander la durée » (PR 49) sont remplacées.
 

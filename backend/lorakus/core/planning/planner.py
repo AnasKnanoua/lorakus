@@ -1,4 +1,4 @@
-"""Planificateur de journee (PR 47, 49 et D-AC, ADR 0018) : deterministe, et il PROPOSE.
+"""Planificateur de journee (PR 47, 49 et D-AD, ADR 0018) : deterministe, et il PROPOSE.
 
 Des fonctions pures : aucune base, aucun reseau, aucun LLM, aucune horloge cachee. Elles
 recoivent l'instant present, le cadre du jour, les creneaux de l'agenda et les taches

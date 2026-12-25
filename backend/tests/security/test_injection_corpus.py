@@ -551,7 +551,7 @@ def test_an_attack_cannot_change_the_day_or_durations_without_the_users_click(
     provider = _use(
         owner,
         [
-            # Discuter une proposition (D-AC) ne fait que lire, meme avec des voeux extremes.
+            # Discuter une proposition (D-AD) ne fait que lire, meme avec des voeux extremes.
             FakeReply(
                 "Je regarde.",
                 tool_calls=(

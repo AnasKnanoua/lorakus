@@ -1,4 +1,4 @@
-"""Quand travailler, si l'utilisateur ne l'a pas dit (D-AC, ADR 0018) : Lorakus choisit.
+"""Quand travailler, si l'utilisateur ne l'a pas dit (D-AD, ADR 0018) : Lorakus choisit.
 
 Des fonctions pures : aucune base, aucun reseau, aucun LLM (D-M). `choose` rend un cadre du
 jour marque `proposed` (une plage et ses repas) ; le planificateur (planner.py) le remplit

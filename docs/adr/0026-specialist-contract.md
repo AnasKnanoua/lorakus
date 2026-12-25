@@ -39,6 +39,6 @@ P2 : profil, registre, modèles et table ; P3 : orchestrateur et cache. Les cham
 - **Horloge** : `SpecialistContext.now`, donné par `AgentService.clock` (remplaçable en test). Un spécialiste ne lit jamais l'horloge lui-même : ses rapports sont reproductibles.
 - **Cache** : toujours disponible (`cache_ttl_s`), non utilisé par le Sergent : un rapport se calcule en quelques millisecondes, et un rapport en cache pourrait contredire une tâche tout juste terminée. L'invalidation par événements reste reportée.
 
-## Amendement du 2026-12-25 (D-AC) : le Sergent ne pose plus de question
+## Amendement du 2026-12-25 (D-AD) : le Sergent ne pose plus de question
 
 Ses deux questions (quand travailler, quelle durée) disparaissent : Lorakus propose des heures et suppose 1 h (ADR 0018). `SpecialistReport.clarification` reste dans le contrat, sans producteur aujourd'hui ; à retirer si aucun spécialiste ne s'en sert.

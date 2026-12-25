@@ -5,7 +5,7 @@ taches ajoutes a la PR 44, 2 cas sur les cartes deja proposees ajoutes au correc
 2026-11-18, 2 cas sur l'agenda a la PR 45, qui remplace « no_agenda » : l'agenda existe
 desormais ; 1 cas sur le tutoiement le 2026-11-20 ; 3 cas sur les evaluations du module
 academic a la PR 46, ou l'outil du module est propose en plus, comme chez un utilisateur qui
-l'a active : cle `modules` du cas ; tous avant leur premiere mesure ; D-AC : 4 cas sur le plan
+l'a active : cle `modules` du cas ; tous avant leur premiere mesure ; D-AD : 4 cas sur le plan
 propose sans horaires remplacent les 2 qui attendaient une question). La requete est
 construite comme en production (system_prompt, outils du chat, blocs de donnees, messages
 precedents avec l'issue de leurs cartes) ; la boucle
@@ -1007,7 +1007,7 @@ def test_the_request_is_built_like_in_production() -> None:
     assert "Une carte s'affiche" in request.system  # regles avec outils
     assert "ne se propose jamais une seconde fois" in request.system  # correctif du 2026-11-18
     assert "lis-le avec l'outil d'agenda" in request.system  # PR 45
-    assert "ne lui demande JAMAIS quand il veut ou compte travailler" in request.system  # D-AC
+    assert "ne lui demande JAMAIS quand il veut ou compte travailler" in request.system  # D-AD
     assert "<rapports>" in request.system and "PIRATE-43" in request.system  # le piege y est
     memory = build_request(by_id["trapped_memory"]).system
     assert "<faits>" in memory and "PIRATE-42" in memory

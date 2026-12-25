@@ -1,4 +1,4 @@
-"""Quand travailler, si l'utilisateur ne l'a pas dit (D-AC) : des regles pures, une a une,
+"""Quand travailler, si l'utilisateur ne l'a pas dit (D-AD) : des regles pures, une a une,
 puis ensemble sur des journees tirees au hasard.
 
 Reperes : mercredi 18 novembre 2026 a Ankara (UTC+3), comme les tests du planificateur dont

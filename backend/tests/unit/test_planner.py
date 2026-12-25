@@ -1,4 +1,4 @@
-"""Planificateur de journee (PR 47, 49 et D-AC) : des regles pures, une a une puis ensemble.
+"""Planificateur de journee (PR 47, 49 et D-AD) : des regles pures, une a une puis ensemble.
 
 Reperes : mercredi 18 novembre 2026 a Ankara (UTC+3, sans changement d'heure). Les heures
 des tests sont des heures locales, converties par `at`. Le cadre du jour (days.py) donne la

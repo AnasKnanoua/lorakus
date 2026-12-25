@@ -1,4 +1,4 @@
-"""Outils du chat pour organiser la journee (PR 49 et D-AC, ADR 0018 et 0040).
+"""Outils du chat pour organiser la journee (PR 49 et D-AD, ADR 0018 et 0040).
 
 L'utilisateur dit quand il travaille, ou ne le dit pas : alors Lorakus choisit
 (planning/proposal.py) et il en discute (« plutot ce soir », « pas avant 18 h », « moins »).

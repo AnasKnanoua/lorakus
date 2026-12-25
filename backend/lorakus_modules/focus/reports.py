@@ -13,7 +13,7 @@ l'agenda) ou estime (un creneau propose, une duree). Le rapport tient en 1 500 c
 (contrat, ADR 0026) : les faits sont ajoutes par ordre d'importance tant qu'il y a la place,
 et le rapport devient « partiel » s'il en manque.
 
-Aucune question (D-AC) : sans horaires, Lorakus en propose ; sans duree, il compte 1 h et le
+Aucune question (D-AD) : sans horaires, Lorakus en propose ; sans duree, il compte 1 h et le
 dit. L'utilisateur corrige s'il le veut, au lieu de devoir choisir d'abord.
 """
 

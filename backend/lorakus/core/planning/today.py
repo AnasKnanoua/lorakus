@@ -1,4 +1,4 @@
-"""Vue « Aujourd'hui » (PR 47, 49 et D-AC) : le cadre du jour, l'agenda, le plan propose, les
+"""Vue « Aujourd'hui » (PR 47, 49 et D-AD) : le cadre du jour, l'agenda, le plan propose, les
 retards, les echeances.
 
 Le cadre est celui que l'utilisateur a donne ; sinon Lorakus en propose un (proposal.py), et

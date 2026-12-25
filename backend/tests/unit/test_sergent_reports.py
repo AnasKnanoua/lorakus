@@ -1,4 +1,4 @@
-"""Rapports du Sergent (PR 50, D-AC) : des regles, chaque fait avec sa source, aucune question.
+"""Rapports du Sergent (PR 50, D-AD) : des regles, chaque fait avec sa source, aucune question.
 
 Reperes : mercredi 18 novembre 2026 a Ankara (UTC+3), comme les tests du planificateur dont
 on reprend les aides. La vue du jour est construite sans base : plan_day est pur.
