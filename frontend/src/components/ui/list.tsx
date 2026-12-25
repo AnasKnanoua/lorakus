@@ -1,5 +1,5 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
 import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
@@ -10,11 +10,21 @@ import { cn } from "@/lib/cn";
  */
 
 /** Un groupe : son titre au-dessus, son aide en dessous, le contenu entre les deux. */
-export function Group({ title, help, children }: { title: string; help?: ReactNode; children: ReactNode }) {
+export function Group({
+  title,
+  tone,
+  help,
+  children,
+}: {
+  title: string;
+  tone?: "danger";
+  help?: ReactNode;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="px-4 pb-2.5 text-lg font-bold">
+      <h2 id={id} className={cn("px-4 pb-2.5 text-lg font-bold", tone && "text-danger")}>
         {title}
       </h2>
       {children}
@@ -55,7 +65,7 @@ export function Row({ title, detail, action }: { title: string; detail?: string;
 }
 
 /** La couleur d'une sorte de chose, la même partout. Jamais seule : son mot est à côté. */
-const KINDS = {
+export const KINDS = {
   accent: "bg-accent",
   course: "bg-kind-course",
   project: "bg-kind-project",
@@ -116,5 +126,119 @@ export function RowButton({
         {children}
       </button>
     </li>
+  );
+}
+
+const RINGS: Record<Kind, string> = {
+  accent: "border-accent",
+  course: "border-kind-course",
+  project: "border-kind-project",
+  idea: "border-kind-idea",
+  revision: "border-kind-revision",
+  alert: "border-kind-alert",
+  plain: "border-kind-plain",
+};
+
+/**
+ * Une chose à faire : le rond la termine (après une question), le texte l'ouvre. Un titre trop long
+ * s'arrête à deux lignes et un nom de cours à une, pour que les lignes restent comparables ; la
+ * feuille ouverte dit tout.
+ */
+export function TaskRow({
+  title,
+  from,
+  detail,
+  tag,
+  late = false,
+  time,
+  lateTime = false,
+  kind,
+  onFinish,
+  onOpen,
+}: {
+  title: string;
+  /** D'où elle vient : son cours. Coupé avant le reste s'il est long. */
+  from?: string | undefined;
+  detail?: string | undefined;
+  /** Un mot qui compte, comme « Examen ». */
+  tag?: string | undefined;
+  /** Écrit « en retard » à la suite. */
+  late?: boolean;
+  time?: string | undefined;
+  lateTime?: boolean;
+  kind: Kind;
+  onFinish: () => void;
+  onOpen: () => void;
+}) {
+  const parts: ReactNode[] = [];
+  const add = (key: string, node: string, className: string) => {
+    if (parts.length > 0) parts.push(<span key={`${key}-dot`} className="shrink-0 whitespace-pre">{" · "}</span>);
+    parts.push(
+      <span key={key} className={className}>
+        {node}
+      </span>,
+    );
+  };
+  if (tag) add("tag", tag, "shrink-0 font-semibold text-ink");
+  if (from) add("from", from, "min-w-0 truncate");
+  if (detail) add("detail", detail, "shrink-0");
+  if (late) add("late", "en retard", "shrink-0 text-danger");
+  return (
+    <li className={cn(ROW, "before:left-13")}>
+      <button
+        type="button"
+        aria-label={`Terminer ${title}`}
+        className="grid w-13 shrink-0 place-items-center self-stretch focus-visible:-outline-offset-3"
+        onClick={onFinish}
+      >
+        <span aria-hidden="true" className={cn("size-6.5 rounded-full border-2", RINGS[kind])} />
+      </button>
+      <button
+        type="button"
+        className="flex min-h-15.5 min-w-0 flex-1 items-center text-left focus-visible:-outline-offset-3"
+        onClick={onOpen}
+      >
+        <span className="min-w-0 flex-1 py-2.5">
+          <span className="line-clamp-2 font-medium [overflow-wrap:anywhere]">{title}</span>{" "}
+          {parts.length > 0 && <span className="flex text-sm text-ink-muted">{parts}</span>}
+        </span>{" "}
+        {time ? <RowTime late={lateTime}>{time}</RowTime> : <span className="w-4 shrink-0" />}
+      </button>
+    </li>
+  );
+}
+
+export function RowTime({ late = false, children }: { late?: boolean; children: string }) {
+  return (
+    <span className={cn("shrink-0 pr-4 pl-3 text-sm tabular-nums", late ? "text-danger" : "text-ink-muted")}>
+      {children}
+    </span>
+  );
+}
+
+/** Ce qui ne presse pas : une ligne et un nombre, ouvert d'un appui. Rien si c'est vide. */
+export function Fold({
+  title,
+  count,
+  help,
+  children,
+}: {
+  title: string;
+  count: number;
+  help?: string;
+  children: ReactNode;
+}) {
+  if (count === 0) return null;
+  return (
+    <details className="group overflow-hidden rounded-card bg-raised">
+      <summary className="flex min-h-15 cursor-pointer list-none items-center gap-2 px-4 font-medium focus-visible:-outline-offset-3 [&::-webkit-details-marker]:hidden">
+        <span className="flex-1">{title}</span> <span className="text-sm text-ink-muted tabular-nums">{count}</span>
+        <ChevronDown aria-hidden="true" className="size-5 text-ink-muted transition-transform group-open:rotate-180" />
+      </summary>
+      {help && <p className="px-4 pb-2 text-sm text-ink-muted">{help}</p>}
+      <ul aria-label={title} className="border-t border-line">
+        {children}
+      </ul>
+    </details>
   );
 }

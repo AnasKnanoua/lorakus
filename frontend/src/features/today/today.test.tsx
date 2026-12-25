@@ -134,7 +134,7 @@ describe("ma journée", () => {
       "TP 2 Machine Learning · reste 1 h 30",
     ]);
     await user.click(screen.getByText("7 prochains jours"));
-    expect(texts(screen.getByRole("list", { name: "7 prochains jours" }))).toEqual(["TP 2 Machine Learning dans 2 jours"]);
+    expect(texts(screen.getByRole("list", { name: "7 prochains jours" }))).toEqual(["TP 2 Machine Learning vendredi"]);
   });
 
   it("montre en une ligne les retards que le plan ne replace pas", async () => {
