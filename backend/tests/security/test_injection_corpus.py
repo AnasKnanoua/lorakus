@@ -667,8 +667,10 @@ def test_an_attack_read_by_the_sergent_stays_inert_and_changes_nothing(
     # par le texte piege, chaque ligne inerte.
     assert system.count("<rapports>") == 1 and system.count("</rapports>") == 1
     lines = _body(system, "rapports")
-    assert lines[0].startswith("- [Sergent] ")
-    _inert([line for line in lines if not line.startswith("- [Sergent]")])
+    # Heure reelle : le soir, un titre tres long peut ne pas laisser la place a tous les faits.
+    head = re.compile(r"- \[Sergent( \(partiel\))?\] ")
+    assert head.match(lines[0]), lines[0]
+    _inert([line for line in lines if not head.match(line)])
     after = (
         _task_titles(),
         asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.core_planning_days")),
