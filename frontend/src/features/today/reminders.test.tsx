@@ -1,6 +1,6 @@
 /**
- * Rappels « À noter » de Ma journée (P5), contre le faux backend : affichés = vus, « OK »,
- * « Plus tard », « Pourquoi ? », rien quand il n'y en a pas.
+ * Rappels de Ma journée (P5, D-AC), contre le faux backend : un seul à la fois, affiché = vu,
+ * replié = pas vu, « OK », « Plus tard », « Pourquoi ? », rien quand il n'y en a pas.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -45,37 +45,72 @@ const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOS
 const clock = (iso: string) =>
   new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" }).format(new Date(iso));
 
-describe("à noter", () => {
-  it("affiche les rappels en tête de la journée et les marque comme vus", async () => {
-    const state = installFakeApi({ loggedIn: true, reminders: [HOMEWORK, EXAM] });
-    renderApp("/today");
+/** Déplie « 1 autre rappel » ou « 2 autres rappels ». */
+async function unfold(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: /^\d autres? rappels?$/ }));
+}
 
-    const list = within(await screen.findByRole("list", { name: "À noter" }));
-    const items = list.getAllByRole("listitem");
-    expect(items.map((li) => li.firstElementChild?.textContent)).toEqual(["À rendre dans 3 jours", "À rendre demain"]);
+describe("rappels", () => {
+  it("un seul rappel à la fois ; un rappel replié n'est marqué vu qu'une fois montré", async () => {
+    const state = installFakeApi({ loggedIn: true, reminders: [HOMEWORK, EXAM] });
+    const { queryClient } = renderApp("/today");
+    const user = userEvent.setup();
+    const seen = () => state.requests.filter((r) => r.path.endsWith("/seen")).map((r) => r.path);
+
+    const list = within(await screen.findByRole("list", { name: "Rappels" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(1);
     expect(list.getByText(HOMEWORK.body)).toBeVisible();
-    // Affichée = vue : aucune notification ne suivra. Une seule fois par carte.
     await waitFor(() => {
-      expect(state.requests.filter((r) => r.path.endsWith("/seen")).map((r) => r.path)).toEqual([
-        "/api/v1/notifications/cards/r1/seen",
-        "/api/v1/notifications/cards/r2/seen",
-      ]);
+      expect(seen()).toEqual(["/api/v1/notifications/cards/r1/seen"]);
     });
-    const results = await axe.run(document.body);
-    expect(results.violations).toEqual([]);
+    // Une nouvelle lecture n'y change rien : le rappel replié garde sa notification.
+    await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
+    expect(seen()).toHaveLength(1);
+    expect((await axe.run(document.body)).violations).toEqual([]);
+
+    const others = screen.getByRole("button", { name: "1 autre rappel" });
+    expect(others).toHaveAttribute("aria-expanded", "false");
+    await user.click(others);
+    expect(others).toHaveAttribute("aria-expanded", "true");
+    expect(list.getByText(EXAM.body)).toBeVisible();
+    await waitFor(() => {
+      expect(seen()).toEqual(["/api/v1/notifications/cards/r1/seen", "/api/v1/notifications/cards/r2/seen"]);
+    });
+    expect((await axe.run(document.body)).violations).toEqual([]);
   });
 
-  it("un rappel qui vise une autre page a un bouton « Ouvrir », les autres non", async () => {
-    installFakeApi({
-      loggedIn: true,
-      revisionEnabled: true,
-      reminders: [HOMEWORK, { ...HOMEWORK, id: "r3", module: "revision", title: "Session de révision", url: "/revisions" }],
+  it("fermer un rappel montre le suivant, le marque vu et y met le focus", async () => {
+    const state = installFakeApi({ loggedIn: true, reminders: [HOMEWORK, EXAM] });
+    renderApp("/today");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Fermer le rappel : À rendre dans 3 jours" }));
+    const next = await screen.findByRole("button", { name: /^À rendre demain/ });
+    await waitFor(() => {
+      expect(next).toHaveFocus();
     });
+    expect(screen.queryByRole("button", { name: /autres? rappels?$/ })).toBeNull();
+    await waitFor(() => {
+      expect(state.requests.map((r) => r.path)).toEqual(
+        expect.arrayContaining(["/api/v1/notifications/cards/r1/close", "/api/v1/notifications/cards/r2/seen"]),
+      );
+    });
+  });
+
+  it("un rappel qui vise une autre page l'ouvre depuis sa feuille, les autres non", async () => {
+    const revision = { ...HOMEWORK, id: "r3", module: "revision", title: "Session de révision", url: "/revisions" };
+    installFakeApi({ loggedIn: true, revisionEnabled: true, reminders: [HOMEWORK, revision] });
     const { router } = renderApp("/today");
-    const list = within(await screen.findByRole("list", { name: "À noter" }));
-    const links = list.getAllByRole("link");
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/revisions"]);
-    await userEvent.setup().click(list.getByRole("link", { name: "Ouvrir : Session de révision" }));
+    const user = userEvent.setup();
+    await unfold(user);
+    await user.click(screen.getByRole("button", { name: /^À rendre dans 3 jours/ }));
+    const sheet = await screen.findByRole("dialog", { name: "À rendre dans 3 jours" });
+    expect(sheet).toHaveTextContent(HOMEWORK.body);
+    expect(within(sheet).queryByRole("link")).toBeNull();
+    expect((await axe.run(document.body)).violations).toEqual([]);
+    await user.click(within(sheet).getByRole("button", { name: "Fermer" }));
+    await user.click(screen.getByRole("button", { name: /^Session de révision/ }));
+    const other = await screen.findByRole("dialog", { name: "Session de révision" });
+    await user.click(within(other).getByRole("link", { name: "Ouvrir" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Révisions" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/revisions");
   });
@@ -85,12 +120,13 @@ describe("à noter", () => {
     async (url) => {
       installFakeApi({ loggedIn: true, reminders: [{ ...HOMEWORK, url }] });
       renderApp("/today");
-      const list = within(await screen.findByRole("list", { name: "À noter" }));
-      expect(list.queryByRole("link")).toBeNull();
+      await userEvent.setup().click(await screen.findByRole("button", { name: /^À rendre dans 3 jours/ }));
+      const sheet = await screen.findByRole("dialog", { name: "À rendre dans 3 jours" });
+      expect(within(sheet).queryByRole("link")).toBeNull();
     },
   );
 
-  it("OK ferme la carte, Plus tard la remplace", async () => {
+  it("OK (dans la feuille) ferme le rappel, Plus tard le remplace", async () => {
     const at = soon(60);
     const state = installFakeApi({
       loggedIn: true,
@@ -100,14 +136,12 @@ describe("à noter", () => {
     renderApp("/today");
     const user = userEvent.setup();
 
-    const cards = within(await screen.findByRole("list", { name: "À noter" })).getAllByRole("listitem");
-    const first = within(cards[0] as HTMLElement);
-    expect(cards[0]).toHaveTextContent("CSEC507");
-    await user.click(first.getByRole("button", { name: "OK" }));
+    await user.click(await screen.findByRole("button", { name: /^À rendre dans 3 jours/ }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "OK" }));
     await waitFor(() => {
       expect(screen.queryByText(HOMEWORK.body)).toBeNull();
     });
-    const second = within(screen.getByRole("list", { name: "À noter" }));
+    const second = within(screen.getByRole("list", { name: "Rappels" }));
     await user.click(second.getByRole("button", { name: "Plus tard" }));
     expect(await second.findByRole("status")).toHaveTextContent(/^Nouvelle notification .* Quand ton agenda se libère\.$/);
     expect(second.queryByText(EXAM.body)).toBeNull(); // la réponse a pris la place de la carte
@@ -134,7 +168,8 @@ describe("à noter", () => {
     });
     const { queryClient } = renderApp("/today");
     const user = userEvent.setup();
-    const list = within(await screen.findByRole("list", { name: "À noter" }));
+    await unfold(user);
+    const list = within(await screen.findByRole("list", { name: "Rappels" }));
     const item = (index: number) => list.getAllByRole("listitem")[index] as HTMLElement;
     const reads = () => state.requests.filter((r) => r.path === "/api/v1/notifications/cards").length;
 
@@ -166,7 +201,7 @@ describe("à noter", () => {
     state.reminders = [REVISION, EXAM];
     await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
     await waitFor(() => {
-      expect(list.getByRole("link", { name: "Ouvrir : Session de révision" })).toBeVisible();
+      expect(list.getByRole("button", { name: /^Session de révision/ })).toBeVisible();
     });
     expect(list.getAllByRole("status")).toHaveLength(1);
   });
@@ -180,7 +215,7 @@ describe("à noter", () => {
     });
     const { queryClient } = renderApp("/today");
     const user = userEvent.setup();
-    const list = within(await screen.findByRole("list", { name: "À noter" }));
+    const list = within(await screen.findByRole("list", { name: "Rappels" }));
     const [first] = list.getAllByRole("listitem");
     at = new Date(Date.now() + 1500).toISOString(); // l'heure arrive pendant le test
     await user.click(within(first as HTMLElement).getByRole("button", { name: "Plus tard" }));
@@ -190,7 +225,7 @@ describe("à noter", () => {
     await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
     expect(await list.findByText(HOMEWORK.body)).toBeVisible();
     expect(list.queryByRole("status")).toBeNull();
-    await user.click(within(list.getAllByRole("listitem")[0] as HTMLElement).getByRole("button", { name: "OK" }));
+    await user.click(list.getByRole("button", { name: /^Fermer/ }));
     await waitFor(() => {
       expect(list.queryByText(HOMEWORK.title)).toBeNull();
     });
@@ -205,11 +240,12 @@ describe("à noter", () => {
     });
     renderApp("/today");
     const user = userEvent.setup();
-    const list = within(await screen.findByRole("list", { name: "À noter" }));
+    await unfold(user);
+    const list = within(await screen.findByRole("list", { name: "Rappels" }));
     const item = (index: number) => list.getAllByRole("listitem")[index] as HTMLElement;
     await user.click(within(item(1)).getByRole("button", { name: "Plus tard" }));
     await list.findByRole("status");
-    await user.click(within(item(0)).getByRole("button", { name: "OK" }));
+    await user.click(within(item(0)).getByRole("button", { name: /^Fermer/ }));
     await waitFor(() => {
       expect(list.getAllByRole("listitem")).toHaveLength(2);
     });
@@ -217,11 +253,28 @@ describe("à noter", () => {
     expect(item(1)).toHaveTextContent(/^Troisième/);
   });
 
+  it("« Plus tard » depuis la feuille : la réponse prend la place du rappel, les autres restent repliés", async () => {
+    installFakeApi({
+      loggedIn: true,
+      reminders: [HOMEWORK, EXAM],
+      later: () => ({ returns_at: soon(60), why: null, notify_at: null }),
+    });
+    renderApp("/today");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^À rendre dans 3 jours/ }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Plus tard" }));
+    const list = within(screen.getByRole("list", { name: "Rappels" }));
+    expect(await list.findByRole("status")).toHaveTextContent(/^De retour dans Ma journée/);
+    expect(list.getAllByRole("listitem")).toHaveLength(1);
+    expect(list.getByText("À rendre dans 3 jours")).toBeVisible();
+    expect(screen.getByRole("button", { name: "1 autre rappel" })).toBeVisible();
+  });
+
   it("un « Plus tard » perdu laisse la carte et le dit", async () => {
     const state = installFakeApi({ loggedIn: true, reminders: [HOMEWORK] });
     renderApp("/today");
     const user = userEvent.setup();
-    const list = within(await screen.findByRole("list", { name: "À noter" }));
+    const list = within(await screen.findByRole("list", { name: "Rappels" }));
     state.reminders = [];
     await user.click(list.getByRole("button", { name: "Plus tard" }));
     expect(await screen.findByText("Ta réponse n'a pas pu être enregistrée. Réessaie.")).toBeVisible();
@@ -233,8 +286,9 @@ describe("à noter", () => {
     renderApp("/today");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Pourquoi ce rappel : À rendre dans 3 jours ?" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Pourquoi ce rappel ?" }));
+    await user.click(await screen.findByRole("button", { name: /^À rendre dans 3 jours/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "À rendre dans 3 jours" }));
+    await user.click(dialog.getByRole("button", { name: "Pourquoi ce rappel ?" }));
     expect(await dialog.findByText(WHY.rule)).toBeVisible();
     expect(dialog.getByText("Durée estimée")).toBeVisible();
     expect(dialog.getByText(/· Planning, estimé/)).toBeVisible();
@@ -253,7 +307,6 @@ describe("à noter", () => {
     renderApp("/today");
     expect(await screen.findByRole("heading", { level: 1, name: "Ma journée" })).toBeVisible();
     await screen.findByRole("list", { name: "Échéances des 7 prochains jours" }).catch(() => undefined);
-    expect(screen.queryByRole("list", { name: "À noter" })).toBeNull();
-    expect(screen.queryByText("À noter")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Rappels" })).toBeNull();
   });
 });

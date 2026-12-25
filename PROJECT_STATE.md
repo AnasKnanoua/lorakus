@@ -120,6 +120,7 @@
 
 - Refonte « Listes », 4 sur 9 : Ma journée (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - Ce qui se passe maintenant, les retards en une ligne, puis la suite dans l'ordre des heures ; le reste est replié. Une tâche se termine depuis son rond, après une question. Le résumé du matin n'est plus ici.
+  - Un seul rappel affiché à la fois ; un rappel replié n'est pas marqué vu, donc sa notification part. Critère tenu : à 412 × 870, avec trois rappels, un cours en cours et des retards, trois lignes de « Ensuite » se voient à l'ouverture.
   - Le serveur ne dit pas dans cette vue combien d'étapes restent à une tâche : la question le rappelle sans nombre.
   - **Pas testé** : un vrai téléphone, un lecteur d'écran réel.
 - Refonte « Listes », 3 sur 9 : « Noter » (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :

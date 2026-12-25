@@ -110,7 +110,7 @@ function WhyBody({ why, timeZone }: { why: ReminderWhy; timeZone: string }) {
   );
 }
 
-function WhyContent({ id, timeZone }: { id: string; timeZone: string }) {
+export function WhyContent({ id, timeZone }: { id: string; timeZone: string }) {
   const why = useQuery({ queryKey: ["notifications", "why", id], queryFn: () => explainReminder(id) });
   if (why.isPending) return <p className="mt-4 text-ink-muted">Chargement…</p>;
   if (why.isError) {
@@ -123,7 +123,7 @@ function WhyContent({ id, timeZone }: { id: string; timeZone: string }) {
   return <WhyBody why={why.data} timeZone={timeZone} />;
 }
 
-/** « Pourquoi ? » d'un rappel, dans Ma journée et sur « Commence maintenant ». */
+/** « Pourquoi ? » d'un rappel, sur « Commence maintenant » (Ma journée le dit dans la feuille du rappel). */
 export function WhyDialog({
   reminder,
   timeZone,
