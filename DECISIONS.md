@@ -23,7 +23,7 @@ Les décisions d'architecture sont consignées dans [`docs/adr/`](docs/adr). Sta
 | [0015](docs/adr/0015-data-provenance.md) | Provenance et contraintes de licence des données | Accepté | À chaque nouveau connecteur |
 | [0016](docs/adr/0016-minimal-usage-collection.md) | Collecte d'usage numérique minimale | Accepté | Phase 11 |
 | [0017](docs/adr/0017-motivation-curation.md) | Motivation = curation, pas un flux | Accepté | 2 mois après la phase 10 |
-| [0018](docs/adr/0018-planning-in-core.md) | Tâches et agenda dans le Core (`planning`) | Validé (2026-11-18, D-F, amendé : temps en UTC, fuseau de l'utilisateur, agenda sans récurrence ; 2026-12-25 : Lorakus propose les heures de travail, D-AD) | Fin de la phase 5 |
+| [0018](docs/adr/0018-planning-in-core.md) | Tâches et agenda dans le Core (`planning`) | Validé (2026-11-18, D-F, amendé : temps en UTC, fuseau de l'utilisateur, agenda sans récurrence ; 2026-12-25 : Lorakus propose les heures de travail, D-AD ; le cours ou le projet d'une tâche, D-AC) | Fin de la phase 5 |
 | [0019](docs/adr/0019-unified-signals.md) | Signaux unifiés, aucune notification directe | Accepté (mis en œuvre 2026-11-22, ADR 0042) | — |
 | [0020](docs/adr/0020-mvp-integrations.md) | Intégrations du MVP : ICS en lecture, Telegram, Web Push | Accepté | Phase 8 |
 | [0021](docs/adr/0021-baseline-versions.md) | Socle de versions (Python 3.13, PostgreSQL 18) | Accepté | Tous les 12 mois |

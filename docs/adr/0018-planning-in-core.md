@@ -133,3 +133,9 @@ Règles du planificateur changées, pour toutes les plages :
 **Écarté** : un modèle de langage pour choisir les heures (non reproductible, non testable) ; l'apprentissage de ses heures réelles (trop peu de données, « Idées » de `ROADMAP.md`) ; enregistrer la proposition sans carte (ADR 0040) ; un plafond (ci-dessus) ; retirer du temps proposé ce qui est déjà fini dans la journée.
 
 **Limites connues** : tant que la carte n'est pas confirmée, la proposition glisse avec l'heure. Sur la page, elle s'arrête à minuit. À 8 h, la page propose 10 h et le chat maintenant : il l'a demandé. 30 minutes de travail au moins. Les trajets ne sont pas comptés. 10 h, 22 h et les repas sont des choix de départ, pas des mesures de ses habitudes.
+
+## Amendement du 2026-12-25 (D-AC) : le cours ou le projet d'une tâche
+
+`GET /planning/today` donne pour chaque tâche `group` : l'identifiant et le nom de son cours ou de son projet. Le Core ne les connaît pas : il les demande au module propriétaire, par une fonction facultative de son manifeste (`task_groups`, `core/planning/groups.py`), sous la RLS et seulement si le module est actif. Une étape a le groupe de sa tâche, si celle-ci est parmi les 200 tâches lues (`MAX_LIST`). `academic` et `projects` la fournissent. Une erreur dans cette lecture fait échouer la page, comme toute autre lecture de la journée : même base, même transaction.
+
+**Écarté** : couper le titre au premier « : » (un nom peut en contenir, et un cours et un projet peuvent porter le même) ; recopier le nom dans `core_tasks` (une migration, et une copie à tenir à jour).

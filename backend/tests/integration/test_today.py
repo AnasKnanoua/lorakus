@@ -32,6 +32,7 @@ from lorakus.core.planning.service import (
     NewTask,
     add_task,
     complete_task,
+    list_tasks,
 )
 
 pytestmark = pytest.mark.integration
@@ -230,6 +231,8 @@ def test_the_day_shows_agenda_plan_overdue_and_upcoming(owner: TestClient) -> No
         "estimate_minutes": 60,
         "priority": 3,
         "module": None,
+        "group": None,
+        "open_steps": 0,
     }
     assert body["plan"][2]["task"]["module"] == "academic"
     assert [t["id"] for t in body["overdue"]] == [ids["late"]]
@@ -429,6 +432,51 @@ def test_today_is_the_day_of_the_account_timezone(owner: TestClient) -> None:
     # 18:30 a New York : le plan commence maintenant, dans SON fuseau.
     [block] = west["plan"]
     assert datetime.fromisoformat(block["starts_at"]) == datetime(2026, 11, 18, 23, 30, tzinfo=UTC)
+
+
+def test_a_task_says_its_course_or_project_and_its_open_steps(owner: TestClient) -> None:
+    """Le nom et l'identifiant viennent du module, sous la RLS ; une etape suit sa tache."""
+    ankara(owner)
+    for module in ("academic", "projects"):
+        assert owner.put(f"/api/v1/modules/{module}", json={"enabled": True}).status_code == 200
+    # Le nom contient « : » : couper le titre au premier « : » se tromperait.
+    project = owner.post("/api/v1/projects/projects", json={"name": "Lorakus : v2"}).json()
+    added = owner.post(
+        f"/api/v1/projects/projects/{project['id']}/tasks",
+        json={"title": "README", "due_on": "2026-11-20", "estimate_minutes": 60},
+    )
+    assert added.status_code == 201, added.text
+    course = owner.post("/api/v1/academic/courses", json={"name": "Machine Learning"}).json()
+    homework = {"course_id": course["id"], "kind": "assignment", "title": "TP 2"}
+    noted = owner.post("/api/v1/academic/assessments", json={**homework, "due_on": "2026-11-21"})
+    assert noted.status_code == 201, noted.text
+
+    async def _seed(session: Any, user: uuid.UUID) -> None:
+        await work(session, user)
+        await add_task(session, user, NewTask("Courses", date(2026, 11, 19), 30))
+        [parent] = [t for t in await list_tasks(session) if t.owner_module == "projects"]
+        for number in (1, 2):
+            step = NewTask(f"Étape {number}", None, 30, parent_id=parent.id, step_number=number)
+            await add_task(session, user, step)
+
+    seed(_seed)
+    lorakus = {"id": project["id"], "name": "Lorakus : v2"}
+    learning = {"id": course["id"], "name": "Machine Learning"}
+    body = today(owner)
+    assert [(t["title"], t["group"], t["open_steps"]) for t in body["upcoming"]] == [
+        ("Courses", None, 0),
+        ("Lorakus : v2 : README", lorakus, 2),
+        ("Machine Learning : TP 2", learning, 0),
+    ]
+    planned = {b["task"]["title"]: b["task"]["group"] for b in body["plan"]}
+    assert planned["Étape 1"] == planned["Étape 2"] == lorakus
+    assert planned["Machine Learning : TP 2"] == learning
+
+    # Un module desactive n'est pas appele ; sa tache reste au planning.
+    assert owner.put("/api/v1/modules/projects", json={"enabled": False}).status_code == 200
+    groups = {t["title"]: t["group"] for t in today(owner)["upcoming"]}
+    assert groups["Lorakus : v2 : README"] is None
+    assert groups["Machine Learning : TP 2"] == learning
 
 
 def test_reading_the_day_writes_nothing(owner: TestClient) -> None:
