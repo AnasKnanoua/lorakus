@@ -161,10 +161,18 @@ dc exec -T postgres psql -v ON_ERROR_STOP=1 -U lorakus_migrator -d lorakus -q \
 [ "$(marker)" = "ecrite-avant-la-mise-a-jour" ] || fail "donnee temoin non ecrite"
 
 step "2/6 Mise a jour vers la nouvelle version ($NEW_COMMIT)"
+postgres_before=$(docker inspect -f '{{.Id}}' lorakus-postgres-1)
 deploy_new
 expect_release "$NEW_COMMIT"
 check_public_access
 [ "$(backups | wc -l)" -ge 1 ] || fail "aucune sauvegarde avant migration"
+# Si l'image de PostgreSQL a change, la sauvegarde doit etre finie avant le demarrage de la nouvelle.
+if [ "$(docker inspect -f '{{.Id}}' lorakus-postgres-1)" != "$postgres_before" ]; then
+  postgres_started=$(date -d "$(docker inspect -f '{{.State.StartedAt}}' lorakus-postgres-1)" +%s)
+  [ "$(stat -c %Y "$(backups | head -n 1)")" -le "$postgres_started" ] \
+    || fail "PostgreSQL a ete remplace avant la sauvegarde"
+  echo "OK : base sauvegardee avant le remplacement de PostgreSQL"
+fi
 [ "$(marker)" = "ecrite-avant-la-mise-a-jour" ] || fail "donnee temoin perdue pendant la mise a jour"
 
 step "3/6 Retour arriere puis redeploiement"

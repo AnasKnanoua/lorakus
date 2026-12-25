@@ -20,8 +20,10 @@
 # l'empreinte web qu'a un serveur dont le script la connait (protocole 2) ; sinon il deploie
 # d'abord sans elle, ce qui installe ce script, puis recommence avec elle.
 #
-# Deroulement d'un deploiement : sauvegarde de la base -> migrations -> demarrage -> test de
-# /api/health/ready. Si une etape echoue, la version precedente est remise en service.
+# Deroulement d'un deploiement : sauvegarde de la base encore en service -> demarrage de la
+# nouvelle base -> migrations -> demarrage -> test de /api/health/ready. Avant la fin de la
+# sauvegarde, aucun service n'est touche. Ensuite, si une etape echoue, la version precedente est
+# remise en service.
 set -euo pipefail
 
 # Fichiers lisibles par les conteneurs (configuration montee en lecture seule).
@@ -148,6 +150,11 @@ OBSERVABILITY_SERVICES=(prometheus alertmanager grafana)
 
 start_services() {
   local release_file="$1"
+  # La base d'abord, puis un worker NEUF : si PostgreSQL redemarre sous un worker en marche, celui-ci
+  # n'execute plus aucun job (rappels, Telegram) tout en paraissant sain (vu le 2026-12-25). Compose
+  # ne le recree que si son image ou ses reglages changent, donc pas lors d'un retour automatique.
+  compose "$release_file" up -d --wait postgres || return 1
+  compose "$release_file" up -d --no-deps --force-recreate worker || return 1
   compose "$release_file" up -d --wait --remove-orphans || return 1
   compose "$release_file" up -d --wait --no-deps --force-recreate "${OBSERVABILITY_SERVICES[@]}" || return 1
 }
@@ -199,11 +206,73 @@ prune_images() {
   say "Anciennes images supprimees : $removed"
 }
 
-# Remet en service la version enregistree dans release.env.
-restore_current() {
+# Remet la configuration (copie du depot) sur la version enregistree dans release.env.
+checkout_release() {
   local commit
   commit=$(release_value "$RELEASE" LORAKUS_RELEASE_COMMIT)
-  git -C "$APP" checkout --quiet --force --detach "$commit" || return 1
+  git -C "$APP" checkout --quiet --force --detach "$commit"
+}
+
+STALE_CONFIG="ATTENTION : $APP est reste sur la nouvelle configuration ; le remettre sur le commit de $RELEASE avant toute autre commande (docs/runbooks/deploy-failed.md, action 5)"
+
+# Abandon avant d'avoir demarre la nouvelle version. La configuration de la nouvelle version est deja en
+# place : la laisser ferait changer l'image de PostgreSQL a la prochaine commande compose, par
+# exemple la sauvegarde de nuit.
+abandon() {
+  trap - EXIT
+  rm -f "$NEXT"
+  if [ -f "$RELEASE" ] && ! checkout_release; then
+    fail "$1 (la nouvelle version n'a pas ete demarree). $STALE_CONFIG"
+  fi
+  fail "$1 (la nouvelle version n'a pas ete demarree)"
+}
+
+# Arret imprevu (disque plein, connexion coupee) avant d'avoir demarre la nouvelle version : meme
+# remise en place, sans message garanti.
+abandon_on_exit() {
+  rm -f "$NEXT" || true
+  if [ -f "$RELEASE" ]; then
+    checkout_release || true
+  fi
+}
+
+# Sauvegarde avant migration, sur la base ENCORE EN SERVICE.
+# - La base est (re)demarree avec la configuration de la version en service. Sans effet si elle
+#   tourne deja, ce qui est le cas normal.
+# - --no-deps : sinon Compose applique d'abord la nouvelle configuration a postgres, dont la
+#   sauvegarde depend, et remplace la base avant de la sauvegarder (vu le 2026-12-25).
+# - Image de sauvegarde de la NOUVELLE version. Celle en service peut etre plus ancienne que le
+#   schema (apres un retour arriere) et ne plus savoir le lire : ex. pg_dump sans
+#   --enable-row-security. Et pg_dump lit un serveur de sa version majeure ou d'une plus ancienne,
+#   jamais d'une plus recente : la nouvelle image convient donc a la base en service.
+backup_before_deploy() {
+  local commit="$1"
+  checkout_release || abandon "configuration de la version en service introuvable : deploiement annule"
+  if ! compose "$RELEASE" up -d --wait postgres; then
+    # La base en service etait deja arretee ou en panne : dire son etat, pas « rien n'a change ».
+    compose "$RELEASE" ps -a postgres || true
+    database_failure "$RELEASE"
+    trap - EXIT
+    rm -f "$NEXT"
+    fail "la base de la version en service n'est pas en bon etat (voir ci-dessus) : pas de sauvegarde, deploiement annule. La nouvelle version n'a pas ete demarree"
+  fi
+  git -C "$APP" checkout --quiet --force --detach "$commit" \
+    || abandon "configuration de la nouvelle version introuvable : deploiement annule"
+  compose "$NEXT" run --rm --no-deps -T backup </dev/null \
+    || abandon "sauvegarde impossible : deploiement annule"
+}
+
+# Pourquoi la base a refuse de demarrer. Seulement les erreurs fatales : ces lignes finissent dans
+# le journal public de GitHub, et une erreur SQL ordinaire peut citer une donnee. Le motif porte sur
+# le niveau de la ligne (« date heure fuseau [processus] FATAL: »), jamais sur son texte.
+database_failure() {
+  compose "$1" logs --no-color --no-log-prefix --tail 200 postgres 2>/dev/null \
+    | grep -E '^[0-9-]+ [0-9:.]+ [A-Z]+ \[[0-9]+\] (FATAL|PANIC):|^Error: ' | tail -n 5 || true
+}
+
+# Remet en service la version enregistree dans release.env.
+restore_current() {
+  checkout_release || return 1
   start_services "$RELEASE" || return 1
   wait_ready || return 1
 }
@@ -247,31 +316,27 @@ cmd_apply() {
   [ "${LORAKUS_DEPLOY_LOCKED:-}" = "1" ] || fail "apply est une etape interne : utiliser deploy ou rollback"
   [ "$mode" = "deploy" ] || [ "$mode" = "rollback" ] || fail "mode inconnu : $mode"
 
+  trap abandon_on_exit EXIT
+
   # Nouveaux secrets internes de cette version, avant tout demarrage. Lance depuis le
   # commit deploye : une nouvelle version apporte elle-meme ses secrets (jamais une valeur
   # existante n'est modifiee).
-  "$APP/infra/deploy/init-env.sh" --generated-only "$ENV_FILE"
+  "$APP/infra/deploy/init-env.sh" --generated-only "$ENV_FILE" \
+    || abandon "creation des nouveaux secrets impossible"
 
   write_release "$NEXT" "$commit" "$api" "$backup" "$web"
 
   say "Telechargement des images"
-  if ! compose "$NEXT" --profile tools pull --quiet; then
-    rm -f "$NEXT"
-    fail "telechargement des images impossible (rien n'a ete modifie)"
-  fi
+  compose "$NEXT" --profile tools pull --quiet || abandon "telechargement des images impossible"
 
-  # Avant de toucher a la base : une sauvegarde, faite avec l'image de sauvegarde de la
-  # NOUVELLE version. Celle en service peut etre plus ancienne que le schema (apres un
-  # retour arriere) et ne plus savoir le lire : ex. pg_dump sans --enable-row-security.
-  # Elle n'a pas lieu au premier deploiement (la base n'existe pas encore).
+  # Pas de sauvegarde au premier deploiement (la base n'existe pas encore).
   if [ "$mode" = "deploy" ] && [ -f "$RELEASE" ] && [ "${LORAKUS_DEPLOY_SKIP_BACKUP:-}" != "1" ]; then
-    say "Sauvegarde avant migration"
-    if ! compose "$NEXT" run --rm -T backup </dev/null; then
-      rm -f "$NEXT"
-      fail "sauvegarde impossible : deploiement annule (rien n'a ete modifie)"
-    fi
+    say "Sauvegarde avant migration (base encore en service)"
+    backup_before_deploy "$commit"
   fi
 
+  # A partir d'ici, des services changent : un echec passe par le retour automatique.
+  trap - EXIT
   if ! activate "$mode" "$NEXT"; then
     if [ -f "$RELEASE" ]; then
       # Avant de la remplacer : ce que la version refusee a dit (sinon ses journaux disparaissent).
@@ -279,12 +344,23 @@ cmd_apply() {
       say "Echec : journaux de la nouvelle version"
       compose "$NEXT" ps -a || true
       compose "$NEXT" logs --no-color --tail 80 api migrate || true
+      database_failure "$NEXT"
       if [ -n "$web" ]; then
         compose "$NEXT" logs --no-color --tail 40 web || true
       fi
       rm -f "$NEXT"
       say "Echec : remise en service de la version en place avant ce deploiement"
-      restore_current || fail "le retour automatique a aussi echoue : intervention manuelle necessaire"
+      if ! checkout_release; then
+        fail "retour automatique impossible : des services de la nouvelle version tournent peut-etre encore. $STALE_CONFIG"
+      fi
+      if ! restore_current; then
+        compose "$RELEASE" ps -a || true
+        database_failure "$RELEASE"
+        if curl -fsS --max-time 5 -o /dev/null "$READY_URL"; then
+          fail "retour automatique incomplet : l'API de la version precedente repond, mais un service au moins n'est pas en bon etat (voir ci-dessus)"
+        fi
+        fail "le retour automatique a aussi echoue : le site est en panne. Etat des services ci-dessus, version attendue dans $RELEASE ; intervention manuelle necessaire"
+      fi
       fail "la nouvelle version n'a pas demarre correctement ; la version precedente est de nouveau en service"
     fi
     rm -f "$NEXT"

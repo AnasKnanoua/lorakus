@@ -278,6 +278,7 @@
 
 ## Décisions prises récemment
 
+- 2026-12-25 — D-Z : couleurs « Lagon » et navigation à trois destinations (maquette v2 de la PR 65).
 - 2026-12-25 — D-X : un cours ou un rendez-vous ne retient plus aucune notification (ADR 0044 amendé).
 - 2026-12-24 — D-V : rappel quotidien de révision, exception nommée au délai de 24 h (ADR 0044 amendé).
 - 2026-12-24 — D-U : interface simplifiée, maquette « La feuille » (PR 65) ; tri des phrases par des règles, sans IA.
@@ -363,7 +364,8 @@
   - Prochaine image `pg18` : depuis le 2026-12-08, l'étiquette `pg18` désigne Debian 13 (`trixie`) et non plus Debian 12. Changer de Debian change la glibc, donc l'ordre de tri des textes : les index sur du texte seraient à reconstruire. Ne pas accepter cette mise à jour comme une simple version corrective.
   - Caddy 2.11.7 → 2.11.9 (PR #100), seul service public : les failles corrigées touchent surtout PHP/FastCGI et des options que le `Caddyfile` n'utilise pas ; aucune ne paraît exploitable ici (lecture des notes, pas d'essai).
   - Grafana 13.3.1 (PR #103), Loki 3.7.10 (#99) et Alertmanager 0.35.0 (#88) : correctifs de sécurité aussi, sur des services qui ne sont pas publics.
-- **La « sauvegarde avant migration » arrive après le changement de PostgreSQL** (vu le 2026-12-25, essai local) : `deploy.sh` la lance avec la nouvelle configuration, et Compose remplace alors `postgres` d'abord. Sans effet tant que l'image de la base ne change pas. Si la nouvelle base ne démarrait pas, le script s'arrêterait en disant « rien n'a ete modifie », avec l'API en 503 et sans retour automatique. Le staging, qui passe avant la production, rejoue ce passage. À corriger dans une PR séparée.
+- **Le worker n'exécute plus aucun job après un redémarrage de PostgreSQL** (vu le 2026-12-25, essai local) : Procrastinate s'arrête quand sa connexion tombe, et `run_worker` (`core/jobs/procrastinate_queue.py`) ne le voit pas. Le battement de cœur continue, donc le conteneur paraît sain, mais il n'y a plus de rappels, de Telegram ni de calendriers. L'alerte `LorakusSignalsDispatchLate` le signale après une dizaine de minutes ; `dc restart worker` répare. `deploy.sh` recrée le worker à chaque mise en service, mais un redémarrage de la base en dehors d'un déploiement reste concerné. À corriger dans le backend, dans une PR séparée.
+- **Corrigé : la « sauvegarde avant migration » arrivait après le changement de PostgreSQL** (vu et corrigé le 2026-12-25). `deploy.sh` sauvegarde maintenant la base encore en service, puis change l'image. Si la nouvelle base ne démarre pas, la version précédente revient toute seule. Un déploiement abandonné avant ce démarrage remet aussi la configuration de la version en service : avant, la sauvegarde de nuit suivante aurait changé l'image de PostgreSQL. Le premier déploiement qui contient ce correctif l'utilise déjà (`deploy.sh` se relance depuis la nouvelle version).
 - Tests frontend en local : avec le réglage normal de Vitest (24 processus sur le Dell), 3 à 7 tests échouent parce que le premier affichage dépasse une seconde (vu le 2026-12-24, sur `main` aussi) ; `pnpm vitest run --maxWorkers=4` passe (191 sur 191), la CI aussi.
 
 ## Dette technique acceptée
@@ -377,7 +379,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
-3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer), puis 65c.
+3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer). Maquette v2 validée (D-Z) : couleurs « Lagon », puis navigation à trois destinations, puis 65c à 65h.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

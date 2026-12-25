@@ -112,6 +112,13 @@ Problèmes réellement rencontrés sur Lorakus, avec leur correction. À complé
 - **Correction** : `ip_range` (`172.31.250.128/25`) limite l'attribution automatique à la moitié haute du réseau ; les adresses fixes (Caddy) sont prises dans la moitié basse.
 - **Corrigé au passage** : en cas d'échec, `deploy.sh` supprimait `release.next.env` avant d'afficher les journaux de la version refusée (« couldn't find env file ») ; il le garde désormais jusque-là.
 
+## `docker compose run` remplace la base avant de la sauvegarder
+
+- **Symptôme** (2026-12-25, essai local de PostgreSQL 18.7) : la « sauvegarde avant migration » était faite par la nouvelle base. Avec une nouvelle base qui ne démarre pas : aucune sauvegarde, API en 503, aucun retour automatique, et le message « rien n'a ete modifie ».
+- **Cause** : le service `backup` dépend de `postgres`. `docker compose run` applique d'abord la configuration en place aux services dont il dépend ; or c'était déjà celle de la nouvelle version.
+- **Correction** : `deploy.sh` vérifie la base avec la configuration de la version en service, puis lance la sauvegarde avec `--no-deps`. Le staging vérifie que la sauvegarde est finie avant le démarrage de la nouvelle base.
+- **À retenir** : la copie du dépôt sur le serveur doit correspondre à `release.env`. Sinon, une simple commande `dc` peut changer une image. `deploy.sh` la remet en place quand il abandonne avant de démarrer la nouvelle version ; coupé net pendant le démarrage (connexion SSH perdue, serveur éteint), il ne peut pas le garantir : [deploy-failed](deploy-failed.md), action 5.
+
 ## Le retour arrière ramène l'étape intermédiaire d'un déploiement en deux passages
 
 - **Symptôme** (2026-11-12, staging) : après le déploiement de la PR 35, `rollback` remet le même commit sans Caddy au lieu de la version d'avant.
