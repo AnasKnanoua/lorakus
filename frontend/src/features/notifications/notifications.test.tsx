@@ -78,8 +78,9 @@ describe("notifications", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Notifications" })).toBeVisible();
     expect(screen.getByText(/Trois par jour au plus/)).toBeVisible();
-    // D-T : la nuit est annoncée, et plus rien ne promet le silence.
-    expect(screen.getByText(/à toute heure, même la nuit/)).toBeVisible();
+    // D-T et D-X : la nuit et les cours sont annoncés, et plus rien ne promet le silence.
+    expect(screen.getByText(/à toute heure, même la nuit ou pendant un cours/)).toBeVisible();
+    expect(screen.queryByText(/attend la fin/)).toBeNull();
     expect(screen.queryByText(/plage de travail/)).toBeNull();
     expect(await screen.findByText("Aucun appareil.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Activer sur cet appareil" }));

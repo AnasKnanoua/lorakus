@@ -159,7 +159,7 @@ function Suggestion({
     return (
       <Panel title="C'est parti." moved>
         <p className="text-md text-ink-muted [overflow-wrap:anywhere]">
-          {task.title}. {silenced && "Ce rappel ne sonnera plus. "}Tu peux fermer Lorakus.
+          {task.title}. {silenced && "Plus de notification pour ce rappel. "}Tu peux fermer Lorakus.
         </p>
         {finishButton(MAIN, "primary")}
         <DayLink />

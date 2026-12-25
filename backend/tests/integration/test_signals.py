@@ -327,18 +327,23 @@ def test_an_overdue_task_rings_at_once_even_at_night(owner: TestClient, vapid: V
     assert watch(at(9, 10))["withdrawn"] == 1
 
 
-def test_an_agenda_slot_holds_the_notification_until_it_ends(
-    owner: TestClient, vapid: VapidKeys
-) -> None:
+def test_the_agenda_still_counts_in_the_urgency(owner: TestClient) -> None:
+    """8 h de travail pour demain soir : large sans cours, urgent avec 10 h de cours lundi."""
+    task("Rapport", TUESDAY, 480)
+    lesson(at(9), at(19))
+    watch(at(8))
+    assert dispatch(at(8, 1), None) == {"level1_pending_high": 1}
+
+
+def test_a_class_does_not_hold_the_notification(owner: TestClient, vapid: VapidKeys) -> None:
+    """D-X, choix du proprietaire : une notification peut arriver pendant un cours."""
     task("Rapport", THURSDAY)
     watch(at(8))
     dispatch(at(8, 1), None)
     add_device(owner)
     lesson(at(9, 0, TUESDAY), at(12, 0, TUESDAY))
     pusher = FakePusher()
-    dispatch(at(10, 0, TUESDAY), pusher)
-    assert pusher.sent == [] and signals()[0][2] == "in_event"
-    dispatch(at(12, 0, TUESDAY), pusher)
+    assert dispatch(at(10, 0, TUESDAY), pusher) == {"ignored_24h": 1}
     assert len(pusher.sent) == 1
 
 

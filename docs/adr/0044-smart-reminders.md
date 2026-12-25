@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision (amendement du même jour). **Complété le 2026-12-25 (PR 65b)** : « Quoi faire ? » utilise la même urgence (dernier amendement)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision. **Complété le 2026-12-25 (PR 65b)** : « Quoi faire ? » utilise la même urgence. **Amendé le 2026-12-25 (D-X) : un cours ou un rendez-vous ne retient plus aucune notification** ; la section 3 et la règle 3 du niveau 2 ne s'appliquent plus (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -146,3 +146,19 @@ Le bouton « Quoi faire ? » propose une tâche à commencer. S'il avait sa prop
 **« Je commence »** ferme le rappel encore ouvert de la tâche, carte affichée, repoussée ou à venir : sinon une notification partirait pour une tâche déjà commencée. Les règles de rappel ne changent pas. Le retard, lui, sera toujours signalé. **Limite** : sans rappel en cours, rien n'est enregistré. Une tâche commencée plus de 3 jours avant son échéance aura donc son rappel à J-3, et une tâche notée depuis moins de 10 minutes le sien au passage suivant du Sergent, sauf si une de ses étapes est terminée.
 
 **Écarté** : le plan de Ma journée (vide tant qu'aucune plage de travail n'est donnée) ; un modèle de langage (plus lent, non reproductible, et le nom des tâches partirait chez un fournisseur pour un simple tri).
+
+## Amendement du 2026-12-25 (D-X) : un cours ne retient plus rien
+
+Décision du propriétaire : « on peut m'envoyer des notifications même quand je suis en cours, même quand je suis en train de dormir ». Son téléphone est en vibreur : une notification en cours ne le gêne pas, un rappel qui arrive trop tard, si.
+
+**Supprimé** : la règle « créneau de l'agenda en cours : attendre sa fin », pour tous les niveaux et tous les signaux, révision comprise. Avec elle partent la raison `in_event`, `event_until` (`Surroundings` et décision enregistrée) et `current_event_end`, qui n'avaient plus d'usage. Un test fige la liste de ce que la politique sait : le créneau en cours n'y est plus.
+
+**Inchangé** : la carte d'abord, les délais (24 h, 3 h, aucun), 3 notifications par jour (sauf urgence critique), le plafond de 10, une seule notification par cause. L'agenda sert toujours à calculer le temps libre, donc l'urgence d'un rappel et son verdict.
+
+L'ordre du niveau 2 devient : délai selon l'urgence ; plafond, puis budget ; envoyer.
+
+**Conséquences** : une notification peut arriver pendant un cours. Un rappel qui attendait la fin d'un cours au moment du déploiement (`in_event`) est réexaminé à la fin de ce cours, comme prévu avant. Les cartes déjà en base gardent dans « Pourquoi ? » l'ancien texte de leur règle, jusqu'à leur échéance.
+
+**Mots** : les textes de l'application disent « notification », pas « sonner ». Lorakus n'impose ni son ni vibration (`frontend/public/sw.js` n'en règle aucun) : c'est le réglage du téléphone qui décide.
+
+**Écarté** : une option « ne pas me déranger en cours » (personne ne la demande ; le mode « Ne pas déranger » du téléphone fait mieux).

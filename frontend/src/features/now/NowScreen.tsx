@@ -138,7 +138,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
     return (
       <Panel title="C'est parti." moved>
         <p className="text-md text-ink-muted [overflow-wrap:anywhere]">
-          {task.title}. Ce rappel ne sonnera plus, tu peux fermer Lorakus.
+          {task.title}. Plus de notification pour ce rappel, tu peux fermer Lorakus.
         </p>
         {finishButton(true)}
         <DayLink />

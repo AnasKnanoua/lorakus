@@ -5,7 +5,7 @@ Chaque minute, `signals.dispatch` reserve les signaux dont le prochain examen es
 de son utilisateur :
 
 1. verifie que la cause existe encore (module toujours active, tache toujours ouverte) ;
-2. rassemble ce qu'il faut a la politique (urgence, agenda, budget, appareils : ADR 0044) ;
+2. rassemble ce qu'il faut a la politique (urgence, budget, appareils : ADR 0044) ;
 3. applique la decision : carte (niveau 1), notification (niveau 2), attente, fin, expiration.
 
 Jamais deux fois la meme notification : la decision d'envoyer est enregistree (une ligne par
@@ -38,7 +38,6 @@ from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, Si
 from lorakus.core.signals.policy import TEST_SIGNAL, Decision, SignalState, Surroundings, decide
 from lorakus.core.signals.replies import task_urgency
 from lorakus.core.signals.service import open_tasks_among, task_ref
-from lorakus.core.signals.urgency import current_event_end
 from lorakus.core.signals.webpush import VapidKeys, check_endpoint, encrypt
 from lorakus.core.telegram.service import notify_chat
 from lorakus.db.database import Database
@@ -216,7 +215,6 @@ async def _surroundings(
         pushes_today=pushes or 0,
         devices=devices,
         urgency=context.urgency,
-        event_until=current_event_end(context.agenda, now),
     )
 
 
@@ -235,8 +233,7 @@ async def _gone(session: AsyncSession, row: SignalRow) -> str | None:
 
 
 def _record(decision: Decision, around: Surroundings) -> dict[str, Any]:
-    """Ce qui justifie la decision (ADR 0044) : jamais un texte de l'utilisateur, ni le titre
-    d'un evenement de l'agenda."""
+    """Ce qui justifie la decision (ADR 0044) : jamais un texte de l'utilisateur."""
     urgency = around.urgency
     return {
         "reason": decision.reason,
@@ -249,7 +246,6 @@ def _record(decision: Decision, around: Surroundings) -> dict[str, Any]:
             "minutes": urgency.minutes,
             "assumed": urgency.assumed,
         },
-        "event_until": around.event_until.isoformat() if around.event_until else None,
     }
 
 
