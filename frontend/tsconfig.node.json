@@ -12,6 +12,7 @@
   },
   "include": [
     "vite.config.ts",
+    "theme.test.ts",
     "eslint.config.js"
   ]
 }

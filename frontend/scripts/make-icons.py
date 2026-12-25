@@ -1,9 +1,9 @@
-"""Genere les icones de l'application installee : l'orbe de Lorakus sur fond encre de nuit.
+"""Genere les icones de l'application installee : l'orbe de Lorakus sur fond Lagon.
 
     python3 scripts/make-icons.py      (necessite Pillow ; sortie dans public/icons/)
 
-Meme dessin que l'orbe de l'interface (src/styles.css, .orb) : un coeur jade qui tire vers
-le violet en bas a droite, un reflet en haut a gauche, un halo diffus. Les icones
+Meme dessin que l'orbe de l'interface (src/styles.css, .orb) : un coeur jaune qui tire vers
+le corail, puis le bleu en bas a droite, un reflet en haut a gauche, un halo diffus. Les icones
 « maskable » gardent l'orbe dans la zone sure (80 % centraux), car Android y applique sa
 propre forme (cercle, goutte...).
 """
@@ -12,9 +12,10 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-NIGHT = (11, 14, 19)  # --background (theme sombre)
-JADE = (79, 217, 189)  # --accent
-VIOLET = (139, 123, 247)  # --violet
+LAGOON = (10, 58, 74)  # --background (theme sombre)
+WARM = (255, 203, 71)  # --orb-warm
+CORAL = (255, 148, 128)  # --orb-coral
+BLUE = (111, 185, 255)  # --orb-blue
 OUT = Path(__file__).resolve().parents[1] / "public" / "icons"
 
 
@@ -23,7 +24,7 @@ def lerp(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[in
 
 
 def orb(diameter: int) -> Image.Image:
-    """Sphere : degrade diagonal jade -> violet, ombre basse, reflet ; masque circulaire."""
+    """Sphere : degrade diagonal jaune -> corail -> bleu, ombre basse, reflet ; masque circulaire."""
     size = diameter
     sphere = Image.new("RGB", (size, size))
     pixels = sphere.load()
@@ -34,7 +35,7 @@ def orb(diameter: int) -> Image.Image:
         for x in range(size):
             # Diagonale haut-gauche -> bas-droite, accentuee vers le bord.
             t = min(1.0, max(0.0, ((x - cx) + (y - cy)) / (2 * r) + 0.5))
-            color = lerp(JADE, VIOLET, t**1.4)
+            color = lerp(WARM, CORAL, t / 0.6) if t < 0.6 else lerp(CORAL, BLUE, (t - 0.6) / 0.4)
             # Ombre : le bas de la sphere s'assombrit legerement.
             d = (((x - cx) ** 2 + (y - cy) ** 2) ** 0.5) / r
             shade = 1 - 0.28 * max(0.0, d - 0.55) / 0.45 * (0.6 + 0.4 * (y / size))
@@ -55,7 +56,7 @@ def draw(size: int, maskable: bool) -> Image.Image:
     scale = 2  # sur-echantillonnage pour des bords nets
     big = size * scale
     canvas = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    background = Image.new("RGBA", (big, big), (*NIGHT, 255))
+    background = Image.new("RGBA", (big, big), (*LAGOON, 255))
     if maskable:
         canvas = background
     else:
@@ -69,7 +70,7 @@ def draw(size: int, maskable: bool) -> Image.Image:
     halo = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     hd = round(d * 1.35)
     ImageDraw.Draw(halo).ellipse(
-        ((big - hd) // 2, (big - hd) // 2, (big + hd) // 2, (big + hd) // 2), fill=(*JADE, 70)
+        ((big - hd) // 2, (big - hd) // 2, (big + hd) // 2, (big + hd) // 2), fill=(*WARM, 60)
     )
     halo = halo.filter(ImageFilter.GaussianBlur(big * 0.06))
     canvas = Image.alpha_composite(canvas, ImageChops.multiply(halo, Image.new("RGBA", (big, big), (255, 255, 255, 255))))
@@ -84,10 +85,10 @@ def draw(size: int, maskable: bool) -> Image.Image:
 
 SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
 <defs>
-<radialGradient id="c" cx="40%" cy="40%" r="70%"><stop offset="0" stop-color="#4fd9bd"/><stop offset="1" stop-color="#8b7bf7"/></radialGradient>
+<radialGradient id="c" cx="36%" cy="32%" r="75%"><stop offset=".25" stop-color="#ffcb47"/><stop offset=".65" stop-color="#ff9480"/><stop offset="1" stop-color="#6fb9ff"/></radialGradient>
 <radialGradient id="g" cx="35%" cy="28%" r="25%"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
 </defs>
-<rect width="32" height="32" rx="7.5" fill="#0b0e13"/>
+<rect width="32" height="32" rx="7.5" fill="#0a3a4a"/>
 <circle cx="16" cy="16" r="9" fill="url(#c)"/>
 <circle cx="16" cy="16" r="9" fill="url(#g)"/>
 </svg>

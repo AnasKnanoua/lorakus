@@ -9,6 +9,7 @@ Seul fichier du projet qui importe Procrastinate.
 
 import asyncio
 import contextlib
+import time
 import uuid
 from datetime import timedelta
 from typing import Any, Final
@@ -27,6 +28,10 @@ MAX_ATTEMPTS: Final = 5
 JOB_FAILURES = Counter("lorakus_job_failures_total", "Echecs d'execution de jobs", ["job"])
 
 
+class JobsStoppedError(RuntimeError):
+    """Procrastinate s'est arrete sans qu'on le lui demande : plus aucun job ne serait execute."""
+
+
 class ProcrastinateQueue:
     """File de jobs ; le worker l'execute avec run_worker()."""
 
@@ -40,6 +45,7 @@ class ProcrastinateQueue:
             connector=procrastinate.PsycopgConnector(conninfo=conninfo, min_size=1, max_size=4)
         )
         self._db = database
+        self._last_job_end = time.monotonic()
         for name, handler in registry.jobs.items():
             task = self._register(name, handler)
             cron = registry.schedules.get(name)
@@ -62,6 +68,8 @@ class ProcrastinateQueue:
             except Exception:
                 JOB_FAILURES.labels(job=name).inc()
                 raise
+            finally:
+                self._last_job_end = time.monotonic()
 
         register = self.app.task(
             name=name,
@@ -102,12 +110,28 @@ class ProcrastinateQueue:
     async def close(self) -> None:
         await self.app.close_async()
 
+    def seconds_since_last_job(self) -> float:
+        """Depuis la fin du dernier job, reussi ou non (ou depuis la creation de la file)."""
+        return time.monotonic() - self._last_job_end
+
     async def run_worker(self, stop: asyncio.Event) -> None:
-        """Execute les jobs jusqu'a ce que stop soit leve (arret propre)."""
+        """Execute les jobs jusqu'a ce que stop soit leve (arret propre).
+
+        Leve JobsStoppedError si Procrastinate s'arrete de lui-meme. Il le fait quand sa connexion
+        tombe et que PostgreSQL n'accepte pas aussitot la suivante, parfois sans aucune erreur.
+        Il attend d'abord la fin des jobs en cours : aucun n'est interrompu.
+        """
         worker = asyncio.create_task(
             self.app.run_worker_async(install_signal_handlers=False, concurrency=2)
         )
-        await stop.wait()
-        worker.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await worker
+        stopping = asyncio.create_task(stop.wait())
+        try:
+            await asyncio.wait({worker, stopping}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            stopping.cancel()
+        if stop.is_set():
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
+            return
+        raise JobsStoppedError("Procrastinate s'est arrete tout seul") from worker.exception()
