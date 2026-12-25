@@ -1,5 +1,7 @@
 # PR 65 : « La feuille », décision et découpage
 
+> **Remplacé par « Listes » le 2026-12-25 (D-AC, [refonte](../refonte/README.md))**, sauf le tri des phrases par des règles et 65c. Gardé pour mémoire.
+
 Le 2026-12-24, le propriétaire a choisi **La feuille** parmi trois maquettes (décision D-U). Les trois restent dans [index.html](index.html), à ouvrir dans un navigateur ; `index.html#feuille` ouvre directement la maquette retenue. Tout ce qu'on y voit est inventé. L'inventaire des 46 blocs actuels (où va chacun, et pourquoi) est en bas de la même page.
 
 **Statut : découpage et ajouts validés par le propriétaire le 2026-12-24, revus le 2026-12-25 pour la version 2. 65a et 65b sont faites (2026-12-25).**
