@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (PR 64a, « rappelle-moi de… », D-Z ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-25 (PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -118,7 +118,7 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
-- PR 64a, « rappelle-moi de… » (`feat`, **déploiement** de l'API et du worker, aucune migration, aucune clé), faite le 2026-12-25, D-Z, amendements des ADR 0044 et 0040 :
+- PR 64a, « rappelle-moi de… » (`feat`, **déploiement** de l'API et du worker, aucune migration, aucune clé), faite le 2026-12-25, D-AA, amendements des ADR 0044 et 0040 :
   - **Un signal du Core** `core.reminder` (`lorakus/core/reminders/`) : ni table, ni route, ni écran de plus. Carte dans Ma journée et notification à l'heure dite, une seule fois, nuit comprise ; « Plus tard » en donne une nouvelle (D-Y).
   - **Le modèle rend des mots, le code calcule** (`when.py`) ; heure absente, floue ou passée : une question. Chat : carte de confirmation, date figée avant la carte (`ToolSpec.freeze`). Telegram : pas de carte, la réponse redit la date, « annule » retire le dernier.
   - **Exceptions nommées** : `NO_CARD_DELAY`, et `ON_TIME` : hors du budget de 3 par jour, dans les deux sens. Plafond de 10 inchangé.
@@ -283,8 +283,9 @@
 
 ## Décisions prises récemment
 
-- 2026-12-25 — D-Z : « rappelle-moi de… » crée un vrai rappel, à l'heure dite, hors du budget de 3 par jour (ADR 0044 et 0040 amendés).
-- 2026-12-25 — D-Y : « Plus tard » donne une nouvelle notification, à une heure choisie (ADR 0042 et 0044 amendés).
+- 2026-12-25 — D-AA : « rappelle-moi de… » crée un vrai rappel, à l'heure dite, hors du budget de 3 par jour (ADR 0044 et 0040 amendés).
+- 2026-12-25 — D-Z : couleurs « Lagon » et navigation à trois destinations (maquette v2 de la PR 65).
+- 2026-12-25 — D-Y : « Plus tard » donne une nouvelle notification, à une heure choisie par des règles (ADR 0042 et 0044 amendés ; remplace D-W).
 - 2026-12-25 — D-X : un cours ou un rendez-vous ne retient plus aucune notification (ADR 0044 amendé).
 - 2026-12-24 — D-V : rappel quotidien de révision, exception nommée au délai de 24 h (ADR 0044 amendé).
 - 2026-12-24 — D-U : interface simplifiée, maquette « La feuille » (PR 65) ; tri des phrases par des règles, sans IA.
@@ -370,7 +371,8 @@
   - Prochaine image `pg18` : depuis le 2026-12-08, l'étiquette `pg18` désigne Debian 13 (`trixie`) et non plus Debian 12. Changer de Debian change la glibc, donc l'ordre de tri des textes : les index sur du texte seraient à reconstruire. Ne pas accepter cette mise à jour comme une simple version corrective.
   - Caddy 2.11.7 → 2.11.9 (PR #100), seul service public : les failles corrigées touchent surtout PHP/FastCGI et des options que le `Caddyfile` n'utilise pas ; aucune ne paraît exploitable ici (lecture des notes, pas d'essai).
   - Grafana 13.3.1 (PR #103), Loki 3.7.10 (#99) et Alertmanager 0.35.0 (#88) : correctifs de sécurité aussi, sur des services qui ne sont pas publics.
-- **La « sauvegarde avant migration » arrive après le changement de PostgreSQL** (vu le 2026-12-25, essai local) : `deploy.sh` la lance avec la nouvelle configuration, et Compose remplace alors `postgres` d'abord. Sans effet tant que l'image de la base ne change pas. Si la nouvelle base ne démarrait pas, le script s'arrêterait en disant « rien n'a ete modifie », avec l'API en 503 et sans retour automatique. Le staging, qui passe avant la production, rejoue ce passage. À corriger dans une PR séparée.
+- **Le worker n'exécute plus aucun job après un redémarrage de PostgreSQL** (vu le 2026-12-25, essai local) : Procrastinate s'arrête quand sa connexion tombe, et `run_worker` (`core/jobs/procrastinate_queue.py`) ne le voit pas. Le battement de cœur continue, donc le conteneur paraît sain, mais il n'y a plus de rappels, de Telegram ni de calendriers. L'alerte `LorakusSignalsDispatchLate` le signale après une dizaine de minutes ; `dc restart worker` répare. `deploy.sh` recrée le worker à chaque mise en service, mais un redémarrage de la base en dehors d'un déploiement reste concerné. À corriger dans le backend, dans une PR séparée.
+- **Corrigé : la « sauvegarde avant migration » arrivait après le changement de PostgreSQL** (vu et corrigé le 2026-12-25). `deploy.sh` sauvegarde maintenant la base encore en service, puis change l'image. Si la nouvelle base ne démarre pas, la version précédente revient toute seule. Un déploiement abandonné avant ce démarrage remet aussi la configuration de la version en service : avant, la sauvegarde de nuit suivante aurait changé l'image de PostgreSQL. Le premier déploiement qui contient ce correctif l'utilise déjà (`deploy.sh` se relance depuis la nouvelle version).
 - Tests frontend en local : avec le réglage normal de Vitest (24 processus sur le Dell), 3 à 7 tests échouent parce que le premier affichage dépasse une seconde (vu le 2026-12-24, sur `main` aussi) ; `pnpm vitest run --maxWorkers=4` passe (191 sur 191), la CI aussi.
 
 ## Dette technique acceptée
@@ -384,7 +386,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), mises à jour groupées validées en une liste (64b).
-3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer), puis 65c.
+3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer). Maquette v2 validée (D-Z) : couleurs « Lagon », puis navigation à trois destinations, puis 65c à 65h.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

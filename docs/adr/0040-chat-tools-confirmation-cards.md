@@ -108,7 +108,7 @@ Tests : `test_forget_is_confirmed_by_the_card_alone` et `test_delete_is_confirme
 
 ## Amendement du 2026-12-25 (PR 64a) : outils de « rappelle-moi de… »
 
-Trois outils `write`, avec carte : `assistant.set_reminder`, `assistant.move_reminder`, `assistant.cancel_reminder`. Voir passe par `assistant.list_reminders`, qui rend aussi les rappels « à venir » (10 au plus, textes passés par `inert()`). Règles de date et de politique : ADR 0044, amendement D-Z.
+Trois outils `write`, avec carte : `assistant.set_reminder`, `assistant.move_reminder`, `assistant.cancel_reminder`. Voir passe par `assistant.list_reminders`, qui rend aussi les rappels « à venir » (10 au plus, textes passés par `inert()`). Règles de date et de politique : ADR 0044, amendement D-AA.
 
 **Arguments figés avant la carte.** Le modèle donne « demain » ; une carte vit plusieurs minutes et peut être confirmée après minuit. Nouveau champ `ToolSpec.freeze` : le `ToolRuntime` remplace les arguments relatifs par leur valeur exacte (date avec l'année, heure) **avant** d'écrire la carte et de garder les arguments. Ce qui est exécuté est donc ce qui était affiché. Refusé au chargement pour un outil sans carte.
 

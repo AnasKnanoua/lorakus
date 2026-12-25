@@ -53,7 +53,7 @@ TEST_SIGNAL: Final = "core.push_test"
 # critique : il compte dans le budget, sauf s'il est aussi dans ON_TIME.
 USER_REMINDER: Final = "core.reminder"  # « rappelle-moi de… » (lorakus.core.reminders)
 NO_CARD_DELAY: Final = frozenset({"revision.daily_session", USER_REMINDER})
-# Second choix NOMME, distinct du premier (D-Z) : ces signaux sont hors du budget de 3 par jour,
+# Second choix NOMME, distinct du premier (D-AA) : ces signaux sont hors du budget de 3 par jour,
 # dans les deux sens. Retirer un nom d'ici suffit a le ramener aux regles communes. Le plafond
 # de 10 s'applique toujours.
 ON_TIME: Final = frozenset({USER_REMINDER})

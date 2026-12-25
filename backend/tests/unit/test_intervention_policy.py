@@ -130,7 +130,7 @@ ASKED = replace(CARD, name=USER_REMINDER)
 
 
 def test_the_list_of_signals_outside_the_budget_is_frozen() -> None:
-    """Second choix, distinct (D-Z) : hors du budget du jour, pour ce seul nom."""
+    """Second choix, distinct (D-AA) : hors du budget du jour, pour ce seul nom."""
     assert frozenset({"core.reminder"}) == ON_TIME
     assert ON_TIME <= NO_CARD_DELAY
 
