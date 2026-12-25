@@ -17,12 +17,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
 
-from lorakus.core.planning.planner import Interval, busy_intervals
+from lorakus.core.planning.planner import ASSUMED_MINUTES, Interval, busy_intervals
 from lorakus.core.planning.service import AgendaView
 
 Level = Literal["normal", "high", "critical"]
 
-ASSUMED_MINUTES: Final = 60
 CRITICAL_RATIO: Final = 1.5
 HIGH_RATIO: Final = 4
 HIGH_WITHIN: Final = timedelta(hours=24)

@@ -12,13 +12,12 @@ import {
   type ReminderTask,
 } from "@/api/notifications";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { TopBar } from "@/features/chat/layout";
 import { WhyDialog } from "@/features/today/WhyDialog";
 import { duration, longDate, relativeDay } from "@/lib/format";
 import { accountSettingsQuery, reminderQuery } from "@/lib/queries";
 
-import { comebackText } from "./comeback";
+import { Later } from "./Later";
 import { DayLink, Failure, Finishing, MAIN, Message, Panel, SIDE, SMALL } from "./parts";
 import { WhatNext } from "./WhatNext";
 
@@ -28,6 +27,7 @@ import { WhatNext } from "./WhatNext";
  * notification, à l'heure que Lorakus choisit ou à une autre), « J'ai fini ». Terminer ne se défait pas : rien n'est enregistré avant une seconde réponse, le
  * temps passé, qui sert de confirmation.
  *
+ * Un rappel sans tâche (« rappelle-moi de… ») a les mêmes réponses, sans « Je commence ».
  * Sans rappel, le même écran répond à « Quoi faire ? » (PR 65b, WhatNext).
  */
 export function NowScreen() {
@@ -104,8 +104,65 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
 
   if (step === "finished") return <Message title="C'est terminé. Bravo." />;
   if (state === "gone") return <Message title="Cette tâche n'existe plus.">Elle a été supprimée depuis ce rappel.</Message>;
-  if (task === null) return <Message title={reminder.title}>{reminder.body}</Message>;
-  if (state === "done") return <Message title="C'est déjà terminé.">{task.title}</Message>;
+  if (task !== null && state === "done") return <Message title="C'est déjà terminé.">{task.title}</Message>;
+  if (later !== null && !answer.isPending) {
+    return (
+      <Panel title="D'accord, plus tard." moved>
+        <Later id={reminder.id} comeback={later} onChange={setLater} timeZone={timeZone} />
+        <DayLink />
+      </Panel>
+    );
+  }
+
+  const laterButton = (
+    <Button
+      variant="secondary"
+      className={SIDE}
+      disabled={answer.isPending}
+      onClick={() => {
+        answer.mutate("later");
+      }}
+    >
+      Plus tard
+    </Button>
+  );
+  const footer = (
+    <div className="flex flex-wrap items-center justify-center gap-1">
+      {timeZone && <WhyDialog reminder={reminder} timeZone={timeZone} className={SMALL} />}
+      <DayLink />
+    </div>
+  );
+
+  // Un rappel sans tâche (« rappelle-moi de… ») : rien à commencer, mais les mêmes réponses.
+  if (task === null) {
+    if (step === "started") return <Message title="C'est noté.">Plus de notification pour ce rappel.</Message>;
+    if (state !== "open") {
+      return (
+        <Message title={reminder.title}>
+          {state === "closed" ? "Tu as déjà répondu à ce rappel." : "Ce rappel est passé."}
+        </Message>
+      );
+    }
+    return (
+      <Panel title={reminder.title}>
+        <p className="text-md text-ink-muted [overflow-wrap:anywhere]">{reminder.body}</p>
+        <div className="flex flex-col gap-2">
+          <Button
+            className={MAIN}
+            disabled={answer.isPending}
+            onClick={() => {
+              answer.mutate("started");
+            }}
+          >
+            C'est fait
+          </Button>
+          <div className="flex">{laterButton}</div>
+        </div>
+        {answer.isError && <Failure />}
+        {footer}
+      </Panel>
+    );
+  }
 
   if (finishing) {
     return (
@@ -137,9 +194,6 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
     </Button>
   );
 
-  if (later !== null && !answer.isPending) {
-    return <Postponed id={reminder.id} comeback={later} onChange={setLater} timeZone={timeZone} />;
-  }
   if (step === "started") {
     return (
       <Panel title="C'est parti." moved>
@@ -168,16 +222,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
             Je commence
           </Button>
           <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              className={SIDE}
-              disabled={answer.isPending}
-              onClick={() => {
-                answer.mutate("later");
-              }}
-            >
-              Plus tard
-            </Button>
+            {laterButton}
             {finishButton(false)}
           </div>
         </div>
@@ -185,83 +230,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
         finishButton(true)
       )}
       {answer.isError && <Failure />}
-      <div className="flex flex-wrap items-center justify-center gap-1">
-        {timeZone && <WhyDialog reminder={reminder} timeZone={timeZone} className={SMALL} />}
-        <DayLink />
-      </div>
-    </Panel>
-  );
-}
-
-/** « Plus tard », une fois répondu : l'heure choisie et sa raison ; une autre heure en un geste. */
-function Postponed({
-  id,
-  comeback,
-  onChange,
-  timeZone,
-}: {
-  id: string;
-  comeback: Comeback;
-  onChange: (next: Comeback) => void;
-  timeZone: string | undefined;
-}) {
-  const [hour, setHour] = useState<string | null>(null);
-  const change = useMutation({
-    mutationFn: (chosen: string) => postponeReminder(id, chosen),
-    onSuccess: (next) => {
-      onChange(next);
-      setHour(null);
-    },
-  });
-  const tooLate = change.error instanceof ApiError && change.error.status === 422;
-  return (
-    <Panel title="D'accord, plus tard." moved>
-      <p role="status" className="text-md text-ink-muted">
-        {comebackText(comeback, timeZone)}
-      </p>
-      {comeback.returns_at !== null &&
-        (hour === null ? (
-          <Button
-            variant="secondary"
-            className={MAIN}
-            onClick={() => {
-              setHour("");
-            }}
-          >
-            Autre heure
-          </Button>
-        ) : (
-          <form
-            className="flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              change.mutate(hour);
-            }}
-          >
-            <Input
-              type="time"
-              aria-label="Autre heure"
-              required
-              autoFocus
-              value={hour}
-              onChange={(event) => {
-                setHour(event.target.value);
-              }}
-              className="h-12 flex-1 rounded-2xl"
-            />
-            <Button type="submit" className={SIDE} disabled={change.isPending || hour === ""}>
-              Choisir
-            </Button>
-          </form>
-        ))}
-      {tooLate ? (
-        <p role="alert" className="text-sm text-danger">
-          Ce rappel s'arrête avant cette heure. Choisis plus tôt.
-        </p>
-      ) : (
-        change.isError && <Failure />
-      )}
-      <DayLink />
+      {footer}
     </Panel>
   );
 }

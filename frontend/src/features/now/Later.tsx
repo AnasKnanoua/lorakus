@@ -1,0 +1,93 @@
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { ApiError } from "@/api/client";
+import { postponeReminder, type Comeback } from "@/api/notifications";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+import { comebackParts } from "./comeback";
+import { Failure, MAIN, SIDE } from "./parts";
+
+/**
+ * La réponse à « Plus tard » : l'heure en grand, la raison dessous, une autre heure en un geste.
+ * La même à l'arrivée d'une notification et à la place de la carte dans Ma journée.
+ */
+export function Later({
+  id,
+  comeback,
+  onChange,
+  timeZone,
+}: {
+  id: string;
+  comeback: Comeback;
+  onChange: (next: Comeback) => void;
+  timeZone: string | undefined;
+}) {
+  const [hour, setHour] = useState<string | null>(null);
+  const change = useMutation({
+    mutationFn: (chosen: string) => postponeReminder(id, chosen),
+    onSuccess: (next) => {
+      onChange(next);
+      setHour(null);
+    },
+  });
+  const tooLate = change.error instanceof ApiError && change.error.status === 422;
+  const { what, when, reason } = comebackParts(comeback, timeZone);
+  return (
+    <>
+      <p role="status" className="text-md text-ink-muted">
+        {what}
+        {when && (
+          <>
+            {" "}
+            <span className="block text-2xl font-semibold text-ink">{when}</span>
+          </>
+        )}
+        {reason && <> {reason}</>}
+      </p>
+      {comeback.returns_at !== null &&
+        (hour === null ? (
+          <Button
+            variant="secondary"
+            className={MAIN}
+            onClick={() => {
+              setHour("");
+            }}
+          >
+            Autre heure
+          </Button>
+        ) : (
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              change.mutate(hour);
+            }}
+          >
+            <Input
+              type="time"
+              aria-label="Autre heure"
+              required
+              autoFocus
+              value={hour}
+              onChange={(event) => {
+                setHour(event.target.value);
+              }}
+              className="h-12 flex-1 rounded-2xl"
+            />
+            <Button type="submit" className={SIDE} disabled={change.isPending || hour === ""}>
+              Choisir
+            </Button>
+          </form>
+        ))}
+      {tooLate ? (
+        <p role="alert" className="text-sm text-danger">
+          Ce rappel s'arrête avant cette heure. Choisis plus tôt.
+        </p>
+      ) : (
+        change.isError && <Failure />
+      )}
+    </>
+  );
+}

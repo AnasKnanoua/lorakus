@@ -6,9 +6,9 @@ Il n'a aucune table : il lit le planning du Core (tâches, agenda, journée donn
 
 ## Ce que fait le module
 
-- **`day_plan`** : la journée en cours. Faits, par ordre d'importance : la journée telle que l'utilisateur l'a dite, les retards (3 au plus), le plan proposé et les créneaux horaires de l'agenda dans l'ordre du temps, puis les tâches sans durée (2 au plus). Le résumé dit combien de travail est proposé, ce qui est en retard, sans durée ou sans place.
+- **`day_plan`** : la journée en cours. Faits, par ordre d'importance : la journée telle que l'utilisateur l'a dite, sinon celle que Lorakus propose ; si rien n'est possible aujourd'hui, par quoi commencer demain ; le plan et les créneaux horaires de l'agenda dans l'ordre du temps (les blocs d'une même tâche séparés par la seule pause sont regroupés) ; les retards (3 au plus) ; les durées supposées (2 au plus). Le résumé dit combien de travail est proposé, ce qui est en retard, supposé ou sans place.
 - **`deadlines`** : les retards, puis les échéances des sept prochains jours, avec leur durée estimée ou « durée inconnue ».
-- **Une seule question, et seulement si elle change le résultat** : sans journée dite et avec du travail ouvert, « Quand comptes-tu travailler aujourd'hui ? » ; avec une journée encore ouverte, la durée de la tâche la plus urgente qui n'en a pas. Le Majordome la pose telle quelle. Pas de réponse par défaut : le planificateur ne suppose ni heure ni durée (PR 49), le Sergent non plus. La roadmap prévoyait une réponse par défaut tirée de l'historique ; elle est écartée tant que l'historique ne dit rien de fiable (les horaires du propriétaire changent tous les jours).
+- **Aucune question** (D-AD, 2026-12-25) : sans horaires donnés, le rapport donne la plage choisie par les règles du Core (ADR 0018) ; une tâche sans durée compte pour 1 h, et c'est dit. Un travail urgent qui ne tient plus passe avant le plan (« Attention », « Quoi faire »). Avant, le Sergent demandait « Quand comptes-tu travailler ? » : devoir choisir empêchait le propriétaire de s'y mettre.
 - **Découper une tâche** (`focus.split_task`) : 2 à 8 étapes ordonnées, avec une durée par étape si elle est connue. Les étapes sont des sous-tâches du Core (`step_number` garde l'ordre) ; le planificateur les place à la place de la tâche, dans leur ordre, avec l'échéance et la priorité de la tâche.
 
 Non couvert pour l'instant : le palier 3 du routage (petit appel au modèle quand c'est ambigu) ; le cache des rapports (inutile : un rapport se calcule en quelques millisecondes).
@@ -23,8 +23,8 @@ Non couvert pour l'instant : le palier 3 du routage (petit appel au modèle quan
 
 ## Briefing du lendemain (P5, PR 53, scénario 3)
 
-- **Quand** (`briefing.py`, job `focus.briefing` toutes les 15 minutes, un seul pour tous les utilisateurs du Sergent, fonction `core_users_with_module`) : dès que la plage de travail du jour est finie, celui du lendemain ; sinon (aucune plage donnée, jour sans travail), celui du jour en cours, dès minuit. Aucune heure supposée. Une nuit de travail compte pour le jour où elle a commencé ; son briefing vaut jusqu'à la fin de la nuit.
-- **Quoi**, par des règles, du point de vue du jour décrit : « Agenda » (journées entières puis créneaux, avec le lieu), « Ta journée » (plage et pauses, plan proposé, 4 créneaux au plus puis le compte, tâches sans durée ; sans plage : la demander), « Échéances » (du jour à J+3), « En retard » (dues avant ce jour-là, seulement s'il y en a). Six lignes au plus par liste, la suite comptée.
+- **Quand** (`briefing.py`, job `focus.briefing` toutes les 15 minutes, un seul pour tous les utilisateurs du Sergent, fonction `core_users_with_module`) : dès que la plage de travail du jour est finie, celui du lendemain ; sinon (aucune plage donnée, jour sans travail), celui du jour en cours, dès minuit. Une plage seulement proposée ne compte pas ici : elle glisse avec l'heure. Une nuit de travail compte pour le jour où elle a commencé ; son briefing vaut jusqu'à la fin de la nuit.
+- **Quoi**, par des règles, du point de vue du jour décrit : « Agenda » (journées entières puis créneaux, avec le lieu), « Ta journée » (plage et pauses, plan proposé, 4 créneaux au plus puis le compte, durées supposées ; sans plage donnée : celle que Lorakus propose, écrite « Proposé »), « Échéances » (du jour à J+3), « En retard » (dues avant ce jour-là, seulement s'il y en a). Six lignes au plus par liste, la suite comptée.
 - **Vie** : une préparation du Core (ADR 0028), refaite à chaque passage tant qu'elle n'est pas lue (elle suit l'agenda et les tâches), figée une fois lue, expirée à la fin de son jour. Un seul briefing par jour. Elle ne sonne pas.
 
 ## Approche (programmation classique, ML ou LLM)
@@ -32,13 +32,13 @@ Non couvert pour l'instant : le palier 3 du routage (petit appel au modèle quan
 | Besoin | Choix | Pourquoi |
 | --- | --- | --- |
 | Contenu du rapport (plan, retards, échéances) | Règles (vue du jour du Core) | Exact, gratuit, en quelques millisecondes, reproductible ; le même plan que la page |
-| Choisir la question à poser | Règle (journée manquante, puis durée de la tâche la plus urgente) | Une seule question, toujours la même pour la même situation |
+| Choisir les heures quand il n'en donne pas | Règles du Core (ADR 0018, D-AD) | Toujours la même proposition pour la même situation ; testable ; discutable |
 | Reconnaître une question pour le Sergent | Mots-clés (palier 1), puis similarité avec des exemples par le modèle d'embeddings local (palier 2) | Aucun appel au modèle ; rien ne sort du serveur ; mesuré sur un jeu distinct |
 | Proposer un découpage | LLM, dans l'appel déjà fait pour la réponse | Langage naturel ; le code vérifie tout et la carte attend le clic |
 | Formuler la réponse | LLM | Le rapport est une donnée ; le modèle l'explique et cite ses sources |
 | Briefing du lendemain | Règles sur la vue du jour du Core (même plan que Ma journée) | Gratuit, immédiat, chaque ligne vient de l'agenda ou d'une tâche ; un modèle ne ferait que reformuler |
 | Rappeler une échéance proche | Règle (3 jours, aucune étape terminée), puis politique d'intervention du Core | Un seul rappel, explicable, sans appel au modèle : il part même si le fournisseur d'IA est coupé |
-| Durée d'un devoir sans estimation | Rien : on la demande | Pas assez de temps réels enregistrés (PR 49) pour estimer ; ML en P16 |
+| Durée d'un devoir sans estimation | 1 h supposée, et dite | Pas assez de temps réels enregistrés (PR 49) pour estimer ; ML en P16 |
 
 ## Rapports
 
@@ -47,6 +47,7 @@ Chaque fait porte une source lisible et dit s'il est mesuré ou estimé :
 | Fait | Source | Mesuré |
 | --- | --- | --- |
 | Ta journée | « Ta journée, telle que tu l'as dite » | oui |
+| Journée proposée | « Plan calculé par Lorakus (règles) » | non : c'est une proposition |
 | Retard, échéance, durée inconnue | « Tâche « … » », ou « Cours « … » » pour une tâche du module `academic` | oui |
 | Créneau de l'agenda | « Agenda (calendrier importé) » | oui |
 | Créneau proposé | « Plan calculé par Lorakus (règles) » | non : c'est une proposition |
@@ -80,4 +81,4 @@ Page des modules : « Sergent ». Désactivé, il n'est jamais consulté et son 
 
 ## Tests
 
-`tests/unit/test_sergent_reports.py` (rapports sans base : faits, sources, question, nuit, jour sans travail, rapport partiel, fuseau), `tests/integration/test_sergent.py` (scénario 1 de bout en bout : routage, rapport dans le prompt, un seul appel au modèle, trace ; question unique ; échéances ; module désactivé ; isolation entre utilisateurs ; spécialiste en panne ; découpage par carte, refus, ordre des étapes dans le plan, étapes closes avec le devoir), `tests/evals/test_sergent_routing.py` (routage mesuré), corpus d'injections (position 8), banc du vrai modèle (4 cas, non encore mesurés).
+`tests/unit/test_sergent_reports.py` (rapports sans base : faits, sources, plage proposée, nuit, jour sans travail, rapport partiel, fuseau), `tests/integration/test_sergent.py` (scénario 1 de bout en bout : routage, rapport dans le prompt, un seul appel au modèle, trace ; plage proposée ; échéances ; module désactivé ; isolation entre utilisateurs ; spécialiste en panne ; découpage par carte, refus, ordre des étapes dans le plan, étapes closes avec le devoir), `tests/evals/test_sergent_routing.py` (routage mesuré), corpus d'injections (position 8), banc du vrai modèle (4 cas, non encore mesurés).

@@ -1113,7 +1113,7 @@
         "type": "object"
       },
       "FrameOut": {
-        "description": "Le cadre du jour donne par l'utilisateur. `off` : pas de travail ce jour-la ; sinon la\nplage de travail (elle peut finir le lendemain) et ses pauses.",
+        "description": "Le cadre du jour, donne par l'utilisateur ou propose par Lorakus (`proposed`). `off` :\npas de travail ce jour-la ; sinon la plage de travail (elle peut finir le lendemain) et\nses pauses.",
         "properties": {
           "breaks": {
             "items": {
@@ -1138,6 +1138,10 @@
             "title": "Off",
             "type": "boolean"
           },
+          "proposed": {
+            "title": "Proposed",
+            "type": "boolean"
+          },
           "starts_at": {
             "anyOf": [
               {
@@ -1153,6 +1157,7 @@
         },
         "required": [
           "off",
+          "proposed",
           "starts_at",
           "ends_at",
           "breaks"
@@ -3168,6 +3173,17 @@
             "title": "Generated At",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "overdue": {
             "items": {
               "$ref": "#/components/schemas/TaskOut"
@@ -3190,6 +3206,16 @@
             "title": "Timezone",
             "type": "string"
           },
+          "tomorrow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TomorrowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unestimated": {
             "items": {
               "$ref": "#/components/schemas/TaskOut"
@@ -3210,6 +3236,17 @@
             },
             "title": "Upcoming",
             "type": "array"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
           }
         },
         "required": [
@@ -3217,15 +3254,45 @@
           "timezone",
           "generated_at",
           "frame",
+          "note",
+          "warning",
           "agenda",
           "plan",
           "planned_minutes",
+          "tomorrow",
           "unplanned",
           "unestimated",
           "overdue",
           "upcoming"
         ],
         "title": "TodayOut",
+        "type": "object"
+      },
+      "TomorrowOut": {
+        "description": "Le lendemain : son cadre (donne ou propose) et ses blocs.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "frame": {
+            "$ref": "#/components/schemas/FrameOut"
+          },
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/PlanBlockOut"
+            },
+            "title": "Plan",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "frame",
+          "plan"
+        ],
+        "title": "TomorrowOut",
         "type": "object"
       },
       "ToolCallRequest": {
@@ -5969,7 +6036,7 @@
     },
     "/api/v1/planning/days/{day}": {
       "delete": {
-        "description": "Efface le cadre d'un jour : plus aucun creneau propose ce jour-la.",
+        "description": "Efface le cadre d'un jour : Lorakus en propose un de nouveau.",
         "operationId": "remove_day_api_v1_planning_days__day__delete",
         "parameters": [
           {

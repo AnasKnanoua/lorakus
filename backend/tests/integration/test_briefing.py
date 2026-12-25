@@ -114,7 +114,15 @@ def test_scenario_3_tomorrow_is_prepared_once_today_is_over(owner: TestClient) -
         "13:40 - 15:30 · Machine Learning",
     ]
     assert content["Ta journée"] == [
-        "Pas encore décrite : dis-moi dans le chat quand tu travailles, et je placerai tes tâches."
+        # Tout tient, sans plafond : les retards d'abord, puis le rapport a rendre demain.
+        "Proposé : travail de 11:00 à 20:45, pauses 12:30 - 13:30, 19:30 - 20:30.",
+        "Proposé : 4 h 30 de travail.",
+        "11:00 - 12:00 · Vieux devoir",
+        "15:30 - 16:00 · Exercice du jour",
+        "16:15 - 17:15 · Rapport CSEC507",
+        "17:30 - 18:30 · Rapport CSEC507",
+        "… et 2 autres créneaux proposés.",
+        "2 tâches sans durée : je compte 1 h chacune.",
     ]
     assert content["Échéances"] == [
         "Rapport CSEC507 · mercredi 25 novembre 2026 (demain)",
@@ -132,12 +140,12 @@ def test_scenario_3_tomorrow_is_prepared_once_today_is_over(owner: TestClient) -
     [briefing] = shown(owner, at(22, 5))
     assert sections(briefing)["Ta journée"] == [
         "Travail de 09:00 à 18:00, pauses 12:00 - 13:00.",
-        "Proposé : 2 h 30 de travail.",
-        "10:30 - 11:00 · Exercice du jour",
-        "11:15 - 12:00 · Rapport CSEC507",
-        "13:00 - 13:40 · Rapport CSEC507",
-        "15:30 - 16:05 · Rapport CSEC507",
-        "2 tâches sans durée : dis-moi combien de temps elles prendront.",
+        "Proposé : 3 h 30 de travail.",
+        "10:30 - 11:30 · Vieux devoir",
+        "13:00 - 13:30 · Exercice du jour",
+        "15:30 - 16:30 · Rapport CSEC507",
+        "16:45 - 17:45 · Rapport CSEC507",
+        "2 tâches sans durée : je compte 1 h chacune.",
     ]
     assert [r[0] for r in rows()] == [MONDAY, TUESDAY]
 
@@ -241,14 +249,15 @@ def test_my_data_lists_the_briefings(owner: TestClient) -> None:
     assert briefing["title"] == "Lundi 23 novembre 2026"
 
 
-def test_one_task_without_duration_and_nothing_to_place(owner: TestClient) -> None:
+def test_one_task_without_duration_counts_one_hour(owner: TestClient) -> None:
     day_frame(MONDAY, "09:00", "11:00")
     task("Sans durée", TUESDAY)
     prepare(at(0, 5))
     assert sections(shown(owner, at(0, 6))[0])["Ta journée"] == [
         "Travail de 09:00 à 11:00.",
-        "Rien à placer dans ta plage de travail.",
-        "1 tâche sans durée : dis-moi combien de temps elle prendra.",
+        "Proposé : 1 h de travail.",
+        "09:00 - 10:00 · Sans durée",
+        "1 tâche sans durée : je compte 1 h.",
     ]
 
 

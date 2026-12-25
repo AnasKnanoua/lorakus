@@ -108,7 +108,7 @@ describe("répondre", () => {
     await user.click(button("Plus tard"));
     expect(await heading("D'accord, plus tard.")).toHaveFocus();
     expect(screen.getByRole("status")).toHaveTextContent(
-      /^Nouvelle notification .*à 17:30, quand ton agenda se libère\.$/,
+      /^Nouvelle notification .*à 17:30 Quand ton agenda se libère\.$/,
     );
     expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/later`]);
     expect((await axe.run(document.body)).violations).toEqual([]);
@@ -138,13 +138,13 @@ describe("répondre", () => {
     await user.type(field, "21:00");
     await user.click(button("Choisir"));
     await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(/^Nouvelle notification .*à 21:00\.$/);
+      expect(screen.getByRole("status")).toHaveTextContent(/^Nouvelle notification .*à 21:00$/);
     });
     expect(asked).toEqual([null, "23:59", "21:00"]);
   });
 
   it.each([
-    [null, /sans notification\.$/],
+    [null, /^De retour dans Ma journée .*Sans notification\.$/],
     ["2026-11-23T21:00:00Z", /Tes notifications du jour sont prises : la suivante arrivera .*à 00:00\.$/],
   ])("ne promet jamais une notification qui ne partira pas (%s)", async (notify_at, said) => {
     const { user } = arrive(
@@ -176,6 +176,51 @@ describe("répondre", () => {
     state.reminderDetails = kept;
     await user.click(button("Je commence"));
     expect(await heading("C'est parti.")).toBeVisible();
+  });
+});
+
+describe("un rappel sans tâche (« rappelle-moi de… »)", () => {
+  const WATER = { module: "core", title: "Boire de l'eau", body: "Tu m'as demandé de te le rappeler à 15:00.", task: null };
+
+  it("a les mêmes réponses : « C'est fait » ferme le rappel", async () => {
+    const { state, user } = arrive(WATER);
+    expect(await heading("Boire de l'eau")).toBeVisible();
+    expect(screen.getByText(WATER.body)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Je commence" })).toBeNull();
+    expect(posts(state)).toEqual([]);
+    expect((await axe.run(document.body)).violations).toEqual([]);
+    await user.click(button("C'est fait"));
+    expect(await heading("C'est noté.")).toHaveFocus();
+    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/close`]);
+  });
+
+  it("« Plus tard » dit l'heure et la raison, et laisse en choisir une autre", async () => {
+    const { state, user } = arrive(WATER, { later: () => comeback(AFTER_CLASS), timezone: "Europe/Istanbul" });
+    await heading("Boire de l'eau");
+    await user.click(button("Plus tard"));
+    expect(await heading("D'accord, plus tard.")).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent(/à 17:30 Quand ton agenda se libère\.$/);
+    expect(button("Autre heure")).toBeVisible();
+    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/later`]);
+  });
+
+  it("une réponse perdue le dit et laisse réessayer", async () => {
+    const { state, user } = arrive(WATER);
+    await heading("Boire de l'eau");
+    state.reminderDetails = new Map();
+    await user.click(button("C'est fait"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("n'a pas confirmé ta réponse");
+    expect(button("Plus tard")).toBeEnabled();
+  });
+
+  it.each([
+    ["closed" as const, "Tu as déjà répondu à ce rappel."],
+    ["over" as const, "Ce rappel est passé."],
+  ])("%s : plus rien à répondre", async (status, said) => {
+    arrive({ ...WATER, state: status });
+    expect(await screen.findByText(said)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "C'est fait" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Plus tard" })).toBeNull();
   });
 });
 

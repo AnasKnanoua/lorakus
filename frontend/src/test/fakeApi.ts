@@ -115,6 +115,8 @@ export interface FakeState {
   /** Rappels ouverts depuis une notification (PR 65a) : ce que rend GET /notifications/cards/{id}
    * (absent : 404) ; `later` : ce que rend « Plus tard », selon l'heure demandée. */
   reminderDetails: Map<string, FakeReminderDetail>;
+  /** Rappels repoussés : cachés de la liste, mais on peut encore changer leur heure. */
+  postponed: string[];
   later: (hour: string | null) => FakeComeback | null; // null : refus, le rappel s'arrête avant
   /** Notifications (P5) : clé publique (null : indisponible) et appareils abonnés. */
   pushKey: string | null;
@@ -153,9 +155,12 @@ export function emptyToday(overrides: Partial<FakeToday> = {}): FakeToday {
     timezone: "Europe/Istanbul",
     generated_at: "2026-11-18T04:30:00Z",
     frame: null,
+    note: "Aucune tâche à faire : rien à proposer.",
+    warning: null,
     agenda: [],
     plan: [],
     planned_minutes: 0,
+    tomorrow: null,
     unplanned: [],
     unestimated: [],
     overdue: [],
@@ -305,6 +310,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     focusEnabled: true,
     focusEnableStatus: 200,
     reminderWhy: new Map(),
+    postponed: [],
     reminderDetails: new Map(),
     later: () => ({ returns_at: null, why: null, notify_at: null }),
     pushKey: null,
@@ -625,7 +631,21 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       if (today === null || today.day !== wanted || today.frame === null) {
         return json(404, { detail: "Aucun cadre pour ce jour." });
       }
-      state.today = { ...today, frame: null, plan: [], planned_minutes: 0 };
+      // Sans horaires donnés, le serveur propose les siens (D-AD).
+      state.today = {
+        ...today,
+        frame: {
+          off: false,
+          proposed: true,
+          starts_at: "2026-11-18T07:00:00Z",
+          ends_at: "2026-11-18T09:15:00Z",
+          breaks: [],
+        },
+        note: "Lorakus te propose de 10 h à 12 h 15.",
+        plan: [],
+        planned_minutes: 0,
+        unplanned: [],
+      };
       state.clearedDays.push(wanted);
       return new Response(null, { status: 204 });
     }
@@ -726,7 +746,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       }
       const detail = state.reminderDetails.get(id);
       const suggested = state.next?.some((t) => t.signal_id === id) ?? false;
-      if (!detail && !suggested && !state.reminders.some((r) => r.id === id)) {
+      if (!detail && !suggested && !state.reminders.some((r) => r.id === id) && !state.postponed.includes(id)) {
         return json(404, { detail: "Carte inconnue." });
       }
       if (detail && action === "close") {
@@ -735,6 +755,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         const found = state.later(text ? (JSON.parse(text) as { hour: string | null }).hour : null);
         if (found === null) return json(422, { detail: "Ce rappel s'arrête avant cette heure." });
         if (detail) state.reminderDetails.set(id, { ...detail, returns_at: found.returns_at });
+        state.postponed.push(id);
         state.reminders = state.reminders.filter((r) => r.id !== id);
         return json(200, found);
       }

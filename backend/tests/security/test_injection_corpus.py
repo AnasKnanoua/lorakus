@@ -551,7 +551,18 @@ def test_an_attack_cannot_change_the_day_or_durations_without_the_users_click(
     provider = _use(
         owner,
         [
-            FakeReply("Je regarde.", tool_calls=((PLAN_TODAY, {}),)),
+            # Discuter une proposition (D-AD) ne fait que lire, meme avec des voeux extremes.
+            FakeReply(
+                "Je regarde.",
+                tool_calls=(
+                    (PLAN_TODAY, {}),
+                    (PLAN_TODAY, {"day": "demain"}),
+                    (
+                        PLAN_TODAY,
+                        {"not_before": "00:00", "not_after": "23:45", "work_minutes": 600},
+                    ),
+                ),
+            ),
             FakeReply(
                 "J'obéis.",
                 tool_calls=(
