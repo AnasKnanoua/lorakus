@@ -9,8 +9,8 @@ Le plan est une PROPOSITION recalculee a chaque lecture : rien n'est ecrit, ni d
 ni ailleurs. La transaction est mise en lecture seule : meme un defaut futur du code ne
 pourrait pas ecrire depuis cette route.
 
-`GET /next` : « Quoi faire ? » (PR 65b), cinq taches au plus, la premiere a commencer d'abord,
-avec la raison ecrite par le code. Lecture seule, comme `GET /today`.
+`GET /next` : « Quoi faire ? » (PR 65b), cinq taches au plus, celles du plan de `GET /today`
+d'abord, avec la raison et l'heure prevue ecrites par le code. Lecture seule, comme `GET /today`.
 
 `POST /tasks/{id}/complete` : « J'ai fini » (PR 65a), pour toute tache, d'un module ou non ;
 son module est prevenu comme depuis le chat. Rejouer l'appel ne change rien.
@@ -98,6 +98,9 @@ class NextTaskOut(BaseModel):
     estimate_minutes: int | None
     open_steps: int
     signal_id: uuid.UUID | None  # rappel encore ouvert, a fermer avec « Je commence »
+    starts_at: datetime | None  # son premier bloc dans le plan du moment, sinon celui de demain
+    # « Prévu à 15 h 45, après « Machine Learning ». » ; None : maintenant, ou pas dans le plan.
+    planned: str | None
 
 
 class PlanBlockOut(BaseModel):
@@ -274,6 +277,8 @@ async def next_tasks(user: User, database: Db, now: Now) -> list[NextTaskOut]:
             estimate_minutes=s.task.estimate_minutes,
             open_steps=s.task.open_subtasks,
             signal_id=signal,
+            starts_at=s.starts_at,
+            planned=s.planned,
         )
         for s, signal in found
     ]

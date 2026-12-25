@@ -20,6 +20,8 @@ const REPORT: FakeNextTask = {
   estimate_minutes: 90,
   open_steps: 0,
   signal_id: SIGNAL,
+  starts_at: null,
+  planned: null,
 };
 const PROJECT: FakeNextTask = {
   id: "t2",
@@ -30,6 +32,8 @@ const PROJECT: FakeNextTask = {
   estimate_minutes: null,
   open_steps: 0,
   signal_id: null,
+  starts_at: null,
+  planned: null,
 };
 
 function ask(next: FakeState["next"] = [REPORT, PROJECT], path = "/maintenant") {
@@ -42,9 +46,10 @@ const button = (name: string) => screen.getByRole("button", { name });
 const posts = (state: FakeState) => state.requests.filter((r) => r.method === "POST").map((r) => r.path);
 
 describe("une seule chose à la fois", () => {
-  it.each(["/", "/today"])("le bouton est sur la page %s", async (path) => {
+  it.each(["/", "/today"])("la barre du bas y mène depuis la page %s", async (path) => {
     const { user, router } = ask(undefined, path);
-    await user.click(await screen.findByRole("link", { name: "Quoi faire ?" }));
+    const bar = within(await screen.findByRole("navigation", { name: "Aller à" }));
+    await user.click(bar.getByRole("link", { name: "Quoi faire" }));
     expect(await heading("Écrire le plan")).toBeVisible();
     expect(router.state.location.pathname).toBe("/maintenant");
   });
@@ -58,6 +63,17 @@ describe("une seule chose à la fois", () => {
     expect(screen.queryByText(PROJECT.title)).toBeNull();
     expect(posts(state)).toEqual([]);
     expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+
+  it("dit l'heure prévue quand la tâche n'est pas pour maintenant", async () => {
+    const planned = "Prévu à 15 h 45, après « Machine Learning ».";
+    const { user } = ask([{ ...REPORT, starts_at: "2026-11-18T12:45:00Z", planned }, PROJECT]);
+    await heading("Écrire le plan");
+    expect(screen.getByText(planned)).toBeVisible();
+    expect(button("Je commence")).toBeEnabled(); // rien ne l'empêche de commencer plus tôt
+    await user.click(button("Autre chose"));
+    await heading("Site : choisir un nom");
+    expect(screen.queryByText(/Prévu/)).toBeNull();
   });
 
   it("« Autre chose » passe à la suivante sans rien enregistrer, puis fait le tour", async () => {
