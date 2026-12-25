@@ -8,7 +8,7 @@ Il n'a aucune table : il lit le planning du Core (tâches, agenda, journée donn
 
 - **`day_plan`** : la journée en cours. Faits, par ordre d'importance : la journée telle que l'utilisateur l'a dite, sinon celle que Lorakus propose ; si rien n'est possible aujourd'hui, par quoi commencer demain ; le plan et les créneaux horaires de l'agenda dans l'ordre du temps (les blocs d'une même tâche séparés par la seule pause sont regroupés) ; les retards (3 au plus) ; les durées supposées (2 au plus). Le résumé dit combien de travail est proposé, ce qui est en retard, supposé ou sans place.
 - **`deadlines`** : les retards, puis les échéances des sept prochains jours, avec leur durée estimée ou « durée inconnue ».
-- **Aucune question** (D-AB, 2026-12-25) : sans horaires donnés, le rapport donne la plage choisie par les règles du Core (ADR 0018) ; une tâche sans durée compte pour 1 h, et c'est dit. Avant, le Sergent demandait « Quand comptes-tu travailler ? » : devoir choisir empêchait le propriétaire de s'y mettre.
+- **Aucune question** (D-AC, 2026-12-25) : sans horaires donnés, le rapport donne la plage choisie par les règles du Core (ADR 0018) ; une tâche sans durée compte pour 1 h, et c'est dit. Avant, le Sergent demandait « Quand comptes-tu travailler ? » : devoir choisir empêchait le propriétaire de s'y mettre.
 - **Découper une tâche** (`focus.split_task`) : 2 à 8 étapes ordonnées, avec une durée par étape si elle est connue. Les étapes sont des sous-tâches du Core (`step_number` garde l'ordre) ; le planificateur les place à la place de la tâche, dans leur ordre, avec l'échéance et la priorité de la tâche.
 
 Non couvert pour l'instant : le palier 3 du routage (petit appel au modèle quand c'est ambigu) ; le cache des rapports (inutile : un rapport se calcule en quelques millisecondes).
@@ -32,7 +32,7 @@ Non couvert pour l'instant : le palier 3 du routage (petit appel au modèle quan
 | Besoin | Choix | Pourquoi |
 | --- | --- | --- |
 | Contenu du rapport (plan, retards, échéances) | Règles (vue du jour du Core) | Exact, gratuit, en quelques millisecondes, reproductible ; le même plan que la page |
-| Choisir les heures quand il n'en donne pas | Règles du Core (ADR 0018, D-AB) | Toujours la même proposition pour la même situation ; testable ; discutable |
+| Choisir les heures quand il n'en donne pas | Règles du Core (ADR 0018, D-AC) | Toujours la même proposition pour la même situation ; testable ; discutable |
 | Reconnaître une question pour le Sergent | Mots-clés (palier 1), puis similarité avec des exemples par le modèle d'embeddings local (palier 2) | Aucun appel au modèle ; rien ne sort du serveur ; mesuré sur un jeu distinct |
 | Proposer un découpage | LLM, dans l'appel déjà fait pour la réponse | Langage naturel ; le code vérifie tout et la carte attend le clic |
 | Formuler la réponse | LLM | Le rapport est une donnée ; le modèle l'explique et cite ses sources |

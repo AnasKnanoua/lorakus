@@ -4,7 +4,7 @@
 par une carte du chat.
 
 `GET /today` rend la journee : agenda, plan propose par le planificateur, retards, echeances.
-Sans cadre donne, Lorakus en propose un (`frame.proposed`, D-AB), jamais enregistre.
+Sans cadre donne, Lorakus en propose un (`frame.proposed`, D-AC), jamais enregistre.
 Le plan est une PROPOSITION recalculee a chaque lecture : rien n'est ecrit, ni dans l'agenda
 ni ailleurs. La transaction est mise en lecture seule : meme un defaut futur du code ne
 pourrait pas ecrire depuis cette route.

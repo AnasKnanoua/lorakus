@@ -626,7 +626,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       if (today === null || today.day !== wanted || today.frame === null) {
         return json(404, { detail: "Aucun cadre pour ce jour." });
       }
-      // Sans horaires donnés, le serveur propose les siens (D-AB).
+      // Sans horaires donnés, le serveur propose les siens (D-AC).
       state.today = {
         ...today,
         frame: {

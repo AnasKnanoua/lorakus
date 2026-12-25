@@ -50,8 +50,8 @@ URGENCY: Final = {"normal": "normale", "high": "haute", "critical": "critique"}
 # Ce que le modele doit dire, verdict par verdict (le code a decide ; lui formule).
 SAY: Final[dict[str, str]] = {
     "postponed": "report accepté : d'accord, sans le contredire.",
-    "cannot_postponed": "report accepté, mais l'échéance ne change pas : pour la déplacer ou "
-    "y renoncer, c'est l'utilisateur qui le fait dans Ma journée ou la page du cours.",
+    "cannot_postponed": "report accepté, mais l'échéance ne change pas : s'il "
+    "demande de la déplacer, utilise assistant.move_task (une carte), sans le décider à sa place.",
     "no_deadline": "report accepté.",
     "cannot_no_deadline": "report accepté.",
     "no_time": "refusé : il n'a plus assez de temps libre avant l'échéance. Insiste, avec "

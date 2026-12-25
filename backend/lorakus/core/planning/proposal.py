@@ -1,4 +1,4 @@
-"""Quand travailler, si l'utilisateur ne l'a pas dit (D-AB, ADR 0018) : Lorakus choisit.
+"""Quand travailler, si l'utilisateur ne l'a pas dit (D-AC, ADR 0018) : Lorakus choisit.
 
 Des fonctions pures : aucune base, aucun reseau, aucun LLM (D-M). `choose` rend un cadre du
 jour marque `proposed` (une plage et ses repas) ; le planificateur (planner.py) le remplit
@@ -19,7 +19,8 @@ Un plan court et faisable vaut mieux qu'une journee pleine. Les regles :
    tenir, elargit les heures (de 8 h a minuit, sans la demi-heure apres un creneau), pour ce
    travail seulement.
 6. **Ce que l'utilisateur dit l'emporte** (`Wishes`) : « pas avant 18 h », « pas apres 20 h »,
-   « moins » remplacent les nombres ci-dessus.
+   « moins » remplacent les nombres ci-dessus. S'il avait deja donne sa plage, le reste de
+   cette plage tient : « moins » ne sort jamais de ses heures ni de ses pauses.
 
 Ces heures sont une proposition a discuter, pas une connaissance de ses habitudes.
 """
@@ -51,6 +52,7 @@ OPENS: Final = time(10)
 CLOSES: Final = time(22)
 LATEST_START: Final = time(21)
 OPENS_PRESSED: Final = time(8)  # une echeance l'impose : de 8 h a minuit
+DAWN: Final = time(6)  # « fini a 1 h » parle de la nuit ; « fini a 8 h », du matin
 EVENING: Final = time(20)  # « pas avant 20 h » : la soiree va jusqu'a minuit
 GET_READY: Final = timedelta(minutes=10)
 AFTER_EVENT: Final = timedelta(minutes=30)
@@ -110,16 +112,15 @@ def daily_minutes(chosen: Sequence[Candidate], day: date) -> int:
 
 
 def _start(
-    window: Interval, agenda: Sequence[AgendaView], meals: Sequence[Pause], need: int, rest: bool
+    window: Interval, taken: Sequence[Interval], meals: Sequence[Pause], need: int, rest: bool
 ) -> datetime | None:
     """Le premier moment libre de `need` minutes ; `rest` : une demi-heure apres un creneau."""
-    for slot in free_slots(window, busy_intervals(agenda, window, _spans(meals))):
+    for slot in free_slots(window, busy_intervals((), window, [*taken, *_spans(meals)])):
         start = slot.start
         if rest:
-            ends = [e.ends_at for e in agenda if e.starts_at is not None and e.ends_at is not None]
-            for end in sorted(ends):
-                if end <= start < end + AFTER_EVENT:
-                    start = round_up(end + AFTER_EVENT)
+            for event in taken:
+                if event.end <= start < event.end + AFTER_EVENT:
+                    start = round_up(event.end + AFTER_EVENT)
         if slot.end - start >= timedelta(minutes=need):
             return start
     return None
@@ -148,6 +149,7 @@ def _try(
     agenda: Sequence[AgendaView],
     chosen: Sequence[Candidate],
     hours: Interval,
+    meals: Sequence[Pause],
     latest: datetime | None,
     effort: int,
     rest: bool,
@@ -157,9 +159,11 @@ def _try(
     window = Interval(max(hours.start, round_up(now.astimezone(UTC) + GET_READY)), hours.end)
     if window.start >= window.end:
         return _Try()
-    meals = _meals(day, tz)
+    # L'agenda est reduit une seule fois a ce qui touche ces heures : un calendrier de milliers
+    # de creneaux ne doit pas etre relu a chaque quart d'heure essaye.
+    taken = busy_intervals(agenda, Interval(window.start - AFTER_EVENT, window.end))
     need = min(MIN_BLOCK_MINUTES, *(c.minutes for c in chosen))
-    start = _start(window, agenda, meals, need, rest)
+    start = _start(window, taken, meals, need, rest)
     if start is None or (latest is not None and start > latest):
         return _Try()
     best: tuple[tuple[int, int, int], datetime] | None = None
@@ -170,7 +174,7 @@ def _try(
         span = Interval(start, end)
         # Comme plan_day avec ce cadre : seuls les repas qui y tiennent en font partie.
         pauses = [m for m in meals if start <= m.start and m.end <= end]
-        slots = free_slots(span, busy_intervals(agenda, span, _spans(pauses)))
+        slots = free_slots(span, busy_intervals((), span, [*taken, *_spans(pauses)]))
         blocks, _ = fill(slots, chosen, day)
         planned = sum(b.minutes for b in blocks)
         if not blocks or planned > effort:
@@ -216,10 +220,10 @@ def _hours(day: date, tz: ZoneInfo, wishes: Wishes, pressed: bool) -> Interval:
     before, after = wishes.not_before, wishes.not_after
     if before is not None:
         opens = before
-    elif pressed or (after is not None and after <= OPENS):
-        opens = OPENS_PRESSED
+    elif after is not None and DAWN < after <= OPENS:
+        opens = OPENS_PRESSED if after > time(8, 30) else DAWN  # tot, puisqu'il le dit
     else:
-        opens = OPENS
+        opens = OPENS_PRESSED if pressed else OPENS
     if after is not None and after > opens:
         closes = _at(day, after, tz)
     elif after is not None or pressed or (before is not None and before >= EVENING):
@@ -227,6 +231,25 @@ def _hours(day: date, tz: ZoneInfo, wishes: Wishes, pressed: bool) -> Interval:
     else:
         closes = _at(day, CLOSES, tz)
     return Interval(_at(day, opens, tz), closes)
+
+
+def _his_hours(day: date, tz: ZoneInfo, wishes: Wishes, given: DayFrame) -> Interval | None:
+    """Sa plage, avec la borne qu'il vient de changer ; None : elle n'a plus de sens, donc une
+    nouvelle proposition. Une nuit finit le lendemain : « pas avant 1 h » y est le lendemain."""
+    if given.start is None or given.end is None:
+        return None
+    start, end = given.start, given.end
+    if wishes.not_before is not None:
+        start = _at(day, wishes.not_before, tz)
+        after_midnight = _at(day + timedelta(days=1), wishes.not_before, tz)
+        if start < given.start and after_midnight < given.end:
+            start = after_midnight
+    if wishes.not_after is not None:
+        end = _at(day, wishes.not_after, tz)
+        after_midnight = _at(day + timedelta(days=1), wishes.not_after, tz)
+        if end <= start and after_midnight <= given.end:
+            end = after_midnight
+    return Interval(start, end) if start < end else None
 
 
 def choose(
@@ -238,13 +261,21 @@ def choose(
     wishes: Wishes = NO_WISHES,
     *,
     following: DayFrame | None = None,
+    given: DayFrame | None = None,
     finished: bool = False,
 ) -> Proposal:
     """Le cadre propose pour le jour `day` (aujourd'hui ou plus tard), vu a l'instant `now`.
 
-    `agenda` couvre ce jour et le lendemain. `finished` : la plage que l'utilisateur avait
-    donnee est finie ; seul ce qui est a rendre ce jour-la peut encore etre propose."""
+    `agenda` couvre ce jour et le lendemain. `given` : la plage que l'utilisateur a donnee et
+    dont il discute (`wishes`). `finished` : sa plage est finie ; seul ce qui est a rendre ce
+    jour-la peut encore etre propose."""
     chosen = candidates(tasks)
+    his = None if given is None else _his_hours(day, tz, wishes, given)
+    if given is not None and his is not None and chosen:
+        effort = wishes.minutes or his.minutes
+        found = _try(now, day, tz, agenda, chosen, his, given.breaks, None, effort, rest=False)
+        return Proposal(found.frame, "usual" if found.frame is not None else "full")
+    meals = _meals(day, tz)
     due_today = _total([c for c in chosen if c.due_on == day])
     if finished and not due_today:
         return Proposal(None, "finished")
@@ -256,13 +287,13 @@ def choose(
         hours = _hours(day, tz, wishes, pressed=False)
         latest = _at(day, LATEST_START, tz) if wishes.not_before is None else None
         effort = wishes.minutes or daily_minutes(chosen, day)
-        usual = _try(now, day, tz, agenda, chosen, hours, latest, effort, rest=True)
+        usual = _try(now, day, tz, agenda, chosen, hours, meals, latest, effort, rest=True)
 
     spill = 0 if finished else _spill(day, tz, agenda, chosen, following)
     if usual.covered[0] < due_today or usual.covered[1] < spill:
         hours = _hours(day, tz, wishes, pressed=True)
         effort = wishes.minutes or min(due_today + spill, MOST_MINUTES)
-        pressed = _try(now, day, tz, agenda, chosen, hours, None, effort, rest=False)
+        pressed = _try(now, day, tz, agenda, chosen, hours, meals, None, effort, rest=False)
         if pressed.covered > usual.covered:
             return Proposal(pressed.frame, "deadline")
     if usual.frame is not None:

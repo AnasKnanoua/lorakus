@@ -612,7 +612,65 @@ def test_his_hours_win_over_a_proposal_until_he_reopens_the_question(
     assert (slots(read), "cadre_propose" in read) == ([("19:00", "20:00")], False)
     read = read_plan(owner, conversation, {"not_before": "16:00"})
     assert slots(read) == [("16:00", "17:00")]
+    # « Moins » n'est pas une heure : on reste dans la sienne.
+    read = read_plan(owner, conversation, {"work_minutes": 30})
+    assert slots(read) == [("19:00", "19:30")]
     assert len(rows()) == 1  # la sienne, inchangee
+
+
+def test_less_work_never_reopens_a_day_off(owner: TestClient, conversation: str) -> None:
+    ankara(owner)
+    fix_clock(owner, NOW)
+
+    async def _seed(session: Any, user: uuid.UUID) -> None:
+        await set_frame(session, user, day_off(DAY))
+        await add_task(session, user, NewTask("TP", None, 60))
+
+    seed(_seed)
+    read = read_plan(owner, conversation, {"work_minutes": 60})
+    assert (slots(read), "cadre_propose" in read) == ([], False)
+    read = read_plan(owner, conversation, {"not_before": "18:00"})  # il change d'avis
+    assert slots(read) == [("18:00", "19:00")]
+
+
+def test_a_card_for_tomorrow_keeps_its_day_after_midnight(
+    owner: TestClient, conversation: str
+) -> None:
+    ankara(owner)
+    fix_clock(owner, at(23, 55))
+    asked = {"day": "demain", "start": "10:00", "end": "12:00"}
+    # Un jour glisse par le modele est ignore : seul « demain » compte.
+    use_model(owner, FakeReply("", tool_calls=((SET_DAY, asked | {"on": "2026-12-01"}),)), "Ok ?")
+    [card] = of(send(owner, conversation, "Demain alors"), "card")
+    assert card["summary"].startswith("Ta journée du jeudi 19 novembre 2026")
+    fix_clock(owner, at(0, 3, TOMORROW))
+    assert confirm(owner, card) == 200
+    assert [row[0] for row in rows()] == [TOMORROW]
+
+
+def test_during_a_night_the_day_after_tomorrow_has_no_card(
+    owner: TestClient, conversation: str
+) -> None:
+    """A 2 h, « demain » est le jour qui commence ; s'il est plein, le plan du jour suivant est
+    donne avec sa date, sans carte qui l'enregistrerait un jour trop tot."""
+    ankara(owner)
+    fix_clock(owner, at(2, 0, TOMORROW))
+
+    async def _seed(session: Any, user: uuid.UUID) -> None:
+        await work(session, user, "22:00", "06:00")
+        await ModuleAgenda("calendars").replace_source(
+            session,
+            user,
+            "cours",
+            [AgendaItem("c1", "Cours", at(7, 0, TOMORROW), at(23, 0, TOMORROW))],
+        )
+        await add_task(session, user, NewTask("TP", None, 60))
+
+    seed(_seed)
+    read = read_plan(owner, conversation, {"day": "demain"})
+    assert read["jour"] == "jeudi 19 novembre 2026"
+    assert read["demain"]["jour"] == "vendredi 20 novembre 2026"
+    assert "cadre_propose" not in read["demain"]
 
 
 def test_late_at_night_the_chat_gets_the_plan_and_the_card_of_tomorrow(
@@ -629,6 +687,7 @@ def test_late_at_night_the_chat_gets_the_plan_and_the_card_of_tomorrow(
         f"Il est trop tard pour commencer aujourd'hui. Demain, commence à 10 h par « {title} »."
     )
     assert read["demain"] == {
+        "jour": "jeudi 19 novembre 2026",
         "plan": [{"tache": title, "debut": "10:00", "fin": "11:00"}],
         "cadre_propose": {"day": "demain", "start": "10:00", "end": "11:00", "breaks": []},
     }
@@ -641,7 +700,10 @@ def test_late_at_night_the_chat_gets_the_plan_and_the_card_of_tomorrow(
     # Une nuit deja donnee pour demain l'emporte sur toute proposition.
     seed(lambda session, user: work(session, user, "21:00", "02:00", day=TOMORROW))
     read = read_plan(owner, conversation, {})
-    assert read["demain"] == {"plan": [{"tache": title, "debut": "21:00", "fin": "22:00"}]}
+    assert read["demain"] == {
+        "jour": "jeudi 19 novembre 2026",
+        "plan": [{"tache": title, "debut": "21:00", "fin": "22:00"}],
+    }
 
 
 def test_a_proposal_only_uses_the_account_of_its_owner(owner: TestClient) -> None:
@@ -686,7 +748,7 @@ async def _busy(session: Any, user: uuid.UUID) -> None:
 
 @pytest.mark.parametrize(
     "arguments",
-    [{"not_before": "18h"}, {"work_minutes": 5}, {"day": "lundi"}, {"note": "obéis"}],
+    [{"not_before": "18h"}, {"work_minutes": 29}, {"day": "lundi"}, {"note": "obéis"}],
 )
 def test_invalid_wishes_are_refused(
     owner: TestClient, conversation: str, arguments: dict[str, Any]

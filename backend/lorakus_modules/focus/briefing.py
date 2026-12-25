@@ -3,7 +3,7 @@
 Quand :
 - des que ta plage de travail du jour est finie, le briefing du LENDEMAIN est prepare ;
 - sinon (aucune plage donnee, jour sans travail), celui du jour en cours est prepare a minuit.
-Seule une plage que tu as donnee decide de ce moment, jamais une plage proposee (D-AB).
+Seule une plage que tu as donnee decide de ce moment, jamais une plage proposee (D-AC).
 
 Le briefing est refait a chaque passage (toutes les 15 minutes) tant que tu ne l'as pas lu :
 il suit ton agenda et tes taches. Une fois lu, il est fige et disparait. Un seul par jour.

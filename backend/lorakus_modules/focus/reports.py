@@ -13,10 +13,11 @@ l'agenda) ou estime (un creneau propose, une duree). Le rapport tient en 1 500 c
 (contrat, ADR 0026) : les faits sont ajoutes par ordre d'importance tant qu'il y a la place,
 et le rapport devient « partiel » s'il en manque.
 
-Aucune question (D-AB) : sans horaires, Lorakus en propose ; sans duree, il compte 1 h et le
+Aucune question (D-AC) : sans horaires, Lorakus en propose ; sans duree, il compte 1 h et le
 dit. L'utilisateur corrige s'il le veut, au lieu de devoir choisir d'abord.
 """
 
+import re
 from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta
 from typing import Final
@@ -81,6 +82,11 @@ def _fit(
         except ValidationError:
             continue
     raise ValueError("rapport impossible a faire tenir")  # le resume seul depasse : bug
+
+
+def _quoted_as_one(note: str) -> str:
+    """Le titre cite ne finit aucune phrase (« Lire chap. 4 ») : le contrat les compte."""
+    return re.sub(r"«.*»", lambda m: re.sub(r"[.!?]+(?=\s)", "", m[0]), note, flags=re.DOTALL)
 
 
 def _more(dropped: int) -> str:
@@ -208,7 +214,7 @@ def day_report(view: TodayView) -> SpecialistReport:
 
     def summary(dropped: int) -> str:
         if view.note is not None:  # Lorakus propose, ou dit pourquoi il ne propose rien
-            opening = _short(view.note, 300)
+            opening = _short(_quoted_as_one(view.note), 300)
         elif frame is None or frame.off:
             opening = "Jour sans travail : rien n'est proposé."
         elif plan.blocks:
@@ -223,8 +229,11 @@ def day_report(view: TodayView) -> SpecialistReport:
         # Un plan propose est court expres : le reste attend son jour.
         if left and plan.window is not None and frame is not None and not frame.proposed:
             counts.append(f"{duration(left)} sans place aujourd'hui")
-        middle = f" Tâches : {', '.join(counts)}." if counts else ""
-        return f"{opening}{middle}{_more(dropped)}"
+        if not counts:
+            return f"{opening}{_more(dropped)}"
+        # Une seule phrase apres la proposition, qui en fait deja deux : trois au plus.
+        rest = f" ;{_more(dropped)}" if dropped else "."
+        return f"{opening} Tâches : {', '.join(counts)}{rest}"
 
     return _fit(summary, facts, view.now)
 

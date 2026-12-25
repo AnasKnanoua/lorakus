@@ -1,4 +1,4 @@
-"""Quand travailler, si l'utilisateur ne l'a pas dit (D-AB) : des regles pures, une a une,
+"""Quand travailler, si l'utilisateur ne l'a pas dit (D-AC) : des regles pures, une a une,
 puis ensemble sur des journees tirees au hasard.
 
 Reperes : mercredi 18 novembre 2026 a Ankara (UTC+3), comme les tests du planificateur dont
@@ -49,10 +49,21 @@ def shown(
     wishes: Wishes = NO_WISHES,
     following: DayFrame | None = None,
     finished: bool = False,
+    given: DayFrame | None = None,
 ) -> tuple[str, str, list[tuple[str, str, str]]]:
     """(raison, plage, blocs)."""
     agenda = agenda or []
-    found = choose(now, DAY, ANKARA, agenda, tasks, wishes, following=following, finished=finished)
+    found = choose(
+        now,
+        DAY,
+        ANKARA,
+        agenda,
+        tasks,
+        wishes,
+        following=following,
+        given=given,
+        finished=finished,
+    )
     if found.frame is None:
         return found.reason, "", []
     assert found.frame.proposed
@@ -216,12 +227,40 @@ def test_early_hours_are_his_to_ask() -> None:
     work = [task("TP", minutes=600)]
     assert shown(at(5, 0), work, wishes=Wishes(not_before=time(6)))[1] == "06:00-08:15"
     assert shown(at(5, 0), work, wishes=Wishes(not_after=time(9)))[1] == "08:00-09:00"
+    # « Fini à 8 h » : le matin, jamais compris comme « jusqu'à minuit ».
+    assert shown(at(5, 0), work, wishes=Wishes(not_after=time(8)))[1] == "06:00-08:00"
+    assert shown(at(5, 0), work, wishes=Wishes(not_after=time(6, 15)))[0] == "full"
 
 
 def test_impossible_hours_give_no_plan() -> None:
     work = [task("TP", minutes=60)]
     assert shown(at(15, 0), work, wishes=Wishes(not_after=time(14)))[0] == "full"
     assert shown(at(15, 0), work, wishes=Wishes(time(18), time(18, 15)))[0] == "full"
+
+
+@pytest.mark.parametrize(
+    ("wishes", "hours"),
+    [
+        (Wishes(minutes=60), "20:00-21:00"),  # « moins » : dans sa plage, pas à 15 h 15
+        (Wishes(minutes=150), "20:00-23:15"),  # sa pause de 21 h à 21 h 30 aussi
+        (Wishes(not_before=time(22)), "22:00-01:00"),  # l'autre borne reste la sienne
+        (Wishes(not_before=time(0, 30)), "00:30-01:00"),  # sa nuit finit le lendemain
+        (Wishes(not_after=time(0)), "20:00-23:45"),
+        (Wishes(not_before=time(16), minutes=60), "16:00-17:00"),  # une heure dite rouvre
+        (Wishes(not_after=time(18)), "15:15-17:30"),  # hors de sa plage : nouvelle proposition
+    ],
+)
+def test_discussing_his_own_hours_keeps_the_rest_of_them(wishes: Wishes, hours: str) -> None:
+    night = build_frame(DAY, ANKARA, time(20), time(1), [("break", time(21), time(21, 30))])
+    work = [task("TP", minutes=600)]
+    assert shown(at(15, 0), work, wishes=wishes, given=night)[:2] == ("usual", hours)
+
+
+def test_nothing_fits_in_his_own_hours() -> None:
+    evening = build_frame(DAY, ANKARA, time(20), time(22))
+    full = [event((19, 0), (23, 0))]
+    work = [task("DM", due=DAY, minutes=60)]
+    assert shown(at(15, 0), work, full, Wishes(minutes=60), given=evening)[0] == "full"
 
 
 def test_a_deadline_never_overrides_what_he_said() -> None:

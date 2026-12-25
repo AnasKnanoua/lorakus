@@ -1,4 +1,4 @@
-"""Vue « Aujourd'hui » (PR 47, 49 et D-AB) : le cadre du jour, l'agenda, le plan propose, les
+"""Vue « Aujourd'hui » (PR 47, 49 et D-AC) : le cadre du jour, l'agenda, le plan propose, les
 retards, les echeances.
 
 Le cadre est celui que l'utilisateur a donne ; sinon Lorakus en propose un (proposal.py), et
@@ -89,10 +89,19 @@ async def read_day(
 
     over = given is not None and not given.off and work_window(now, given) is None
     proposal: Proposal | None = None
-    if given is None or over or wishes != NO_WISHES:
-        finished = over and wishes == NO_WISHES
+    # « Moins » un jour sans travail ne le rouvre pas : seule une heure dite le fait.
+    closed = given is not None and given.off and wishes == Wishes(minutes=wishes.minutes)
+    if given is None or over or (wishes != NO_WISHES and not closed):
         proposal = choose(
-            now, day, tz, agenda, tasks, wishes, following=next_given, finished=finished
+            now,
+            day,
+            tz,
+            agenda,
+            tasks,
+            wishes,
+            following=next_given,
+            given=None if over else given,
+            finished=over and wishes == NO_WISHES,
         )
     frame = given if proposal is None or proposal.frame is None else proposal.frame
     following: DayPlan | None = None

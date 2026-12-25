@@ -1,12 +1,14 @@
-"""Rapports du Sergent (PR 50, D-AB) : des regles, chaque fait avec sa source, aucune question.
+"""Rapports du Sergent (PR 50, D-AC) : des regles, chaque fait avec sa source, aucune question.
 
 Reperes : mercredi 18 novembre 2026 a Ankara (UTC+3), comme les tests du planificateur dont
 on reprend les aides. La vue du jour est construite sans base : plan_day est pur.
 """
 
 import dataclasses
+import re
 from datetime import date, datetime, timedelta
 
+import pytest
 from test_planner import ANKARA, DAY, all_day, at, event, frame, task
 
 from lorakus.core.agents.contract import MAX_REPORT_CHARS, SpecialistReport
@@ -224,6 +226,26 @@ def test_a_crowded_day_is_cut_to_fit_and_says_so() -> None:
     assert report.summary.endswith(f"{dropped} autres éléments non détaillés.")
     # Les premiers faits sont gardes, dans l'ordre : le cadre d'abord.
     assert report.facts[0].label == "Ta journée"
+
+
+def test_a_two_sentence_proposal_still_fits_when_facts_are_dropped() -> None:
+    """« Lorakus te propose… Une échéance… », les comptes et ce qui manque : trois phrases, la
+    limite du contrat. Un rapport refuse ferait taire le Sergent."""
+    tasks = [task(f"T{n}", due=DAY, minutes=None) for n in range(4)]
+    agenda = [event((h, 0), (h, 30), f"Cours {h}") for h in range(8, 20)]
+    report = day_report(view(tasks, agenda, now=at(20, 55)))
+    assert report.status == "partial"
+    assert report.summary.startswith("Lorakus te propose de ")
+    assert "Une échéance est trop proche pour attendre. Tâches : 4 de durée" in report.summary
+    assert re.search(r" ; \d+ autres éléments non détaillés\.$", report.summary)
+
+
+@pytest.mark.parametrize("title", ["Lire chap. 4", "Quoi ? Où ! Etc.", "Lire « A. B. » p. 3"])
+def test_a_title_with_dots_does_not_break_the_report(title: str) -> None:
+    late = task(title, due=date(2026, 11, 16), minutes=None)
+    report = day_report(view([late], now=at(23, 0)))
+    assert report.status == "ok"
+    assert "Demain, commence à 10 h par « " in report.summary
 
 
 def test_one_dropped_fact_is_singular() -> None:

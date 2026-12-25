@@ -676,7 +676,7 @@ function TaskForm({ project, onClose }: { project: Project; onClose: () => void 
           </Button>
         </div>
       </Field>
-      {/* Facultatifs : sans durée, la tâche compte pour 1 h dans le plan du jour (D-AB). */}
+      {/* Facultatifs : sans durée, la tâche compte pour 1 h dans le plan du jour (D-AC). */}
       <div className="grid grid-cols-2 gap-3">
         <Field id={`${id}-due`} label="Pour le (facultatif)">
           <Input

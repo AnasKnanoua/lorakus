@@ -31,7 +31,7 @@ export const ORGANISE_MESSAGE = "Organise ma journée.";
  * proposé sur une seule ligne de temps, puis ce qu'il faut estimer, ce qui ne tient pas, les
  * retards et les échéances de la semaine. Le plan est une proposition du serveur, recalculée
  * à chaque lecture et jamais écrite dans l'agenda. Sans horaires donnés, le serveur choisit une
- * plage (`frame.proposed`, D-AB) et sa phrase (`note`) le dit ; on en discute avec Lorakus.
+ * plage (`frame.proposed`, D-AC) et sa phrase (`note`) le dit ; on en discute avec Lorakus.
  * Jour, heures et retards viennent du serveur (fuseau du compte).
  */
 export function TodayScreen() {
@@ -194,7 +194,7 @@ function Day({ data }: { data: Today }) {
 
 /**
  * Le cadre du jour (PR 49) : ce que tu as dit à Lorakus de ta journée, sinon ce qu'il te
- * propose (D-AB). Il se donne ou se confirme en conversation (une carte demande confirmation) ;
+ * propose (D-AC). Il se donne ou se confirme en conversation (une carte demande confirmation) ;
  * ici on le lit, on peut effacer ses propres horaires, et « Organiser ma journée avec Lorakus »
  * ouvre une conversation qui commence par là.
  */

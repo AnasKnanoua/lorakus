@@ -1,4 +1,4 @@
-"""Outils du chat pour organiser la journee (PR 49 et D-AB, ADR 0018 et 0040).
+"""Outils du chat pour organiser la journee (PR 49 et D-AC, ADR 0018 et 0040).
 
 L'utilisateur dit quand il travaille, ou ne le dit pas : alors Lorakus choisit
 (planning/proposal.py) et il en discute (« plutot ce soir », « pas avant 18 h », « moins »).
@@ -22,6 +22,7 @@ from typing import Any, Final, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
@@ -78,10 +79,10 @@ class PlanIn(BaseModel):
     )
     work_minutes: int | None = Field(
         default=None,
-        ge=15,
+        ge=30,
         le=16 * 60,
         description="Travail voulu, en minutes, seulement s'il le dit. « Moins » : la moitié "
-        "du travail proposé ; « juste une heure » : 60.",
+        "du travail proposé ; « juste une heure » : 60. 30 au moins.",
     )
 
 
@@ -117,6 +118,8 @@ class DayIn(BaseModel):
         max_length=6,
         description="Repas, sport ou pauses que l'utilisateur annonce dans la plage.",
     )
+    # Pose par _freeze_day, jamais montre au modele : le jour exact ecrit sur la carte.
+    on: SkipJsonSchema[date | None] = None
 
 
 class EstimateIn(BaseModel):
@@ -160,9 +163,7 @@ def _card_arguments(frame: DayFrame, tz: ZoneInfo, day: str) -> dict[str, Any]:
 async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
     now = call.ports.clock()
     tz = await user_timezone(call.session)
-    day = await current_day(call.session, now, tz)
-    if args.day == "demain":
-        day += timedelta(days=1)
+    day = await _day_of(call, args.day)
     wishes = Wishes(
         None if args.not_before is None else _time(args.not_before),
         None if args.not_after is None else _time(args.not_after),
@@ -203,6 +204,7 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
     if view.following is not None and view.following.frame is not None:
         tomorrow = view.following.frame
         tomorrow_plan: dict[str, Any] = {
+            "jour": french_date(tomorrow.day),
             "plan": [
                 {
                     "tache": titles[str(b.task_id)],
@@ -212,7 +214,8 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
                 for b in view.following.blocks
             ],
         }
-        if tomorrow.proposed:
+        # La carte dit « demain » par rapport a la journee en cours : pas pour le jour d'apres.
+        if tomorrow.proposed and args.day == "aujourd_hui":
             tomorrow_plan["cadre_propose"] = _card_arguments(tomorrow, tz, "demain")
         result["demain"] = tomorrow_plan
     result["travail_propose"] = duration(plan.planned_minutes)
@@ -242,13 +245,17 @@ def _time(raw: str) -> time:
     return time.fromisoformat(raw)
 
 
+async def _day_of(call: ToolCall, said: Literal["aujourd_hui", "demain"]) -> date:
+    tz = await user_timezone(call.session)
+    day = await current_day(call.session, call.ports.clock(), tz)
+    return day + timedelta(days=1) if said == "demain" else day
+
+
 async def _frame(call: ToolCall, args: DayIn) -> tuple[DayFrame, DayFrame | None, ZoneInfo]:
     """Le cadre propose (valide) et l'actuel ; ToolError avec un message pour le modele."""
     now = call.ports.clock()
     tz = await user_timezone(call.session)
-    day = await current_day(call.session, now, tz)
-    if args.day == "demain":
-        day += timedelta(days=1)
+    day = args.on or await _day_of(call, args.day)
     if args.no_work:
         if args.start or args.end or args.breaks:
             raise ToolError(
@@ -274,6 +281,12 @@ async def _frame(call: ToolCall, args: DayIn) -> tuple[DayFrame, DayFrame | None
         except InvalidFrameError as error:
             raise ToolError(str(error)) from None
     return frame, await get_frame(call.session, day), tz
+
+
+async def _freeze_day(call: ToolCall, args: DayIn) -> DayIn:
+    """« Demain » devient sa date avant la carte : confirmee apres minuit, elle garde le jour
+    affiche (ADR 0040). Ce que le modele aurait mis dans `on` est remplace."""
+    return args.model_copy(update={"on": await _day_of(call, args.day)})
 
 
 async def _day_summary(call: ToolCall, args: DayIn) -> str:
@@ -358,6 +371,7 @@ DAY_TOOLS: Final = [
         DayIn,
         _day,
         summary=_day_summary,
+        freeze=_freeze_day,
     ),
     ToolSpec(
         "assistant.set_estimate",

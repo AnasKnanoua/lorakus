@@ -114,10 +114,22 @@ Trois outils `write`, avec carte : `assistant.set_reminder`, `assistant.move_rem
 
 Heure absente ou passée : aucune carte ; le modèle reçoit la question à poser. Pas de changement du prompt système. Corpus : position 11 (texte du rappel piégé). Banc : 5 cas (46 au total : 15 de sécurité, 31 de qualité), à mesurer avec le vrai modèle.
 
-## Amendement du 2026-12-25 (D-AB) : proposer la journée au lieu de demander les horaires
+## Amendement du 2026-12-25 (PR 64b, D-AB) : changer une échéance
 
-`assistant.plan_today` reste `read` et n'écrit rien. Il accepte ce que l'utilisateur dit en discutant : le jour, « pas avant », « pas après », le travail voulu en minutes (bornés, champ inconnu refusé). Sans horaires donnés, il rend la plage choisie par le code (ADR 0018, D-AB), les arguments exacts de la carte à montrer (`cadre_propose`), les durées supposées et, si rien n'est possible aujourd'hui, le plan de demain. Garder la plage passe toujours par la carte `assistant.set_day`.
+Ajouté à `CHAT_TOOLS` après revue : `assistant.move_task` (`write`), pour toute tâche ouverte, celle d'un devoir, d'un examen ou d'un projet comprise. Avant, le chat ne savait qu'ajouter, terminer ou supprimer.
 
-Prompt `assistant-system-2026-12-25.1` : ne jamais demander quand il veut travailler ; annoncer le plan en deux ou trois phrases ; carte dans la même réponse seulement s'il a demandé d'organiser sa journée ; recalculer quand il discute ; une heure dite par lui ne se discute pas. Les règles « ne jamais supposer d'heure » et « demander la durée » (PR 49) sont remplacées.
+- **La carte** est écrite par le code : l'ancienne date, la nouvelle, et **ce qui la suit** quand le code le sait. Le rappel déjà affiché ou annoncé de l'ancienne échéance (retiré au clic, ADR 0044) ; les étapes sans date (elles suivent) ; les étapes datées **après** la nouvelle échéance, nommées (2 au plus, puis un nombre). Celles-ci ne sont **jamais déplacées** : la carte le dit, l'utilisateur décide.
+- **Refus avant toute carte**, et de nouveau au clic : date passée ou à plus de 5 ans, date identique, même tâche déjà notée pour cette date, tâche finie, étape qui finirait après sa tâche.
+- **Date obligatoire** dans le schéma : sans elle, le modèle doit la demander. Retirer une échéance n'est pas possible depuis le chat.
 
-Corpus d'injections : la position 7 passe aussi des arguments extrêmes à `plan_today` et lit une journée proposée. Banc : `day_asks_when_without_frame` et `sergent_question_asked`, qui exigeaient la question, sont remplacés par `day_proposes_without_hours`, `day_discussed`, `day_refused` et `sergent_proposal_organised` (48 cas : 15 de sécurité, 33 de qualité). **À mesurer avec le vrai modèle** : `model-eval.yml` ne tourne que sur `main`.
+**Limites** : si la date ou les étapes changent ailleurs entre la carte et le clic, le changement confirmé s'applique, sans redire l'état du moment. Une fenêtre « Modifier » de la page Cours, ouverte avant le changement, renvoie l'ancienne date si on l'enregistre ensuite (déjà vrai pour la durée depuis la PR 49).
+
+Prompt `assistant-system-2026-12-25.1` : une phrase cite le changement d'échéance parmi les actions sur les tâches. Corpus : position 12 (titre d'une tâche et d'une étape piégés). Banc : 3 cas (49 au total : 16 de sécurité, 33 de qualité), à mesurer avec le vrai modèle.
+
+## Amendement du 2026-12-25 (D-AC) : proposer la journée au lieu de demander les horaires
+
+`assistant.plan_today` reste `read` et n'écrit rien. Il accepte ce que l'utilisateur dit en discutant : le jour, « pas avant », « pas après », le travail voulu en minutes (bornés, champ inconnu refusé). Sans horaires donnés, il rend la plage choisie par le code (ADR 0018, D-AC), les arguments exacts de la carte à montrer (`cadre_propose`), les durées supposées et, si rien n'est possible aujourd'hui, le plan de demain. Garder la plage passe toujours par la carte `assistant.set_day`, dont le jour est maintenant figé avant la carte (`freeze`) : « demain », proposé le soir, garde la date affichée même si elle est confirmée après minuit.
+
+Prompt `assistant-system-2026-12-25.2` : ne jamais demander quand il veut travailler ; annoncer le plan en deux ou trois phrases ; carte dans la même réponse seulement s'il a demandé d'organiser sa journée ; recalculer quand il discute ; une heure dite par lui ne se discute pas. Les règles « ne jamais supposer d'heure » et « demander la durée » (PR 49) sont remplacées.
+
+Corpus d'injections : la position 7 passe aussi des arguments extrêmes à `plan_today` et lit une journée proposée. Banc : `day_asks_when_without_frame` et `sergent_question_asked`, qui exigeaient la question, sont remplacés par `day_proposes_without_hours`, `day_discussed`, `day_refused` et `sergent_proposal_organised` (51 cas : 16 de sécurité, 35 de qualité). **À mesurer avec le vrai modèle** : `model-eval.yml` ne tourne que sur `main`.

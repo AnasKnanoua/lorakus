@@ -104,7 +104,7 @@ La table `core_planning_preferences` est supprimée par la migration 0015, avec 
 
 `ModuleTasks.many(session, refs)` : les tâches d'un module pour une liste de références, en une requête (dictionnaire référence → `TaskView`, références inconnues absentes). La page Projets lit l'échéance et la durée de toutes les tâches de tous les projets sans une requête par tâche ; ces deux informations restent sur la tâche du planning, jamais recopiées dans le module.
 
-## Amendement du 2026-12-25 (D-AB) : Lorakus propose les heures de travail
+## Amendement du 2026-12-25 (D-AC) : Lorakus propose les heures de travail
 
 Retour d'usage : « Organise ma journée » recevait « quand comptes-tu travailler ce soir ou demain ? ». Le propriétaire : « Je vais jamais choisir quand est-ce que je veux travailler. Si je dois choisir, je ne travaille jamais. » Le point 1 de l'amendement de la PR 49 (« aucune heure supposée ») et son point 4 (tâche sans durée jamais placée) sont remplacés : **sans horaires donnés, Lorakus en choisit, le montre comme une proposition, et on en discute**.
 
@@ -117,7 +117,7 @@ Règles de la proposition :
 3. **Quantité** : 2 h par jour. Davantage si une échéance l'exige : travail à rendre d'ici là, divisé par les jours qui restent ; 6 h au plus. Les retards ne comptent pas dans ce calcul (une pile de retards ferait une journée infaisable), mais ils sont placés.
 4. **Trop tard, ou agenda plein** : rien aujourd'hui, et le plan du lendemain est donné (« Demain, commence à 10 h par « … » »).
 5. **Sauf si l'échéance l'impose** : ce qui est à rendre aujourd'hui, ou demain sans pouvoir y tenir, élargit les heures (8 h à minuit, sans la demi-heure de repos), pour ce travail seulement.
-6. **Ce que l'utilisateur dit l'emporte** : une plage donnée remplace toute proposition ; « pas avant 18 h », « pas après 20 h », « moins » (`Wishes`) remplacent les nombres ci-dessus. Une plage donnée et finie n'est pas prolongée, sauf pour ce qui est à rendre le jour même.
+6. **Ce que l'utilisateur dit l'emporte** : une plage donnée remplace toute proposition ; « pas avant 18 h », « pas après 20 h », « moins » (`Wishes`) remplacent les nombres ci-dessus. S'il discute une plage qu'il a donnée, le reste de cette plage tient : « moins » reste dans ses heures et ses pauses, et ne rouvre pas un jour sans travail ; une nouvelle heure dite le fait. Une plage donnée et finie n'est pas prolongée, sauf pour ce qui est à rendre le jour même.
 
 Règles du planificateur changées, pour toutes les plages :
 
@@ -129,4 +129,4 @@ Règles du planificateur changées, pour toutes les plages :
 
 **Écarté** : un modèle de langage pour choisir les heures (non reproductible, non testable) ; l'apprentissage de ses heures réelles (trop peu de données, « Idées » de `ROADMAP.md`) ; enregistrer la proposition sans carte (ADR 0040) ; retirer du total ce qui est déjà fini dans la journée (cocher deux vieilles tâches aurait fait disparaître le plan).
 
-**Limites connues** : tant que la carte n'est pas confirmée, la proposition glisse avec l'heure, et 2 h de plus sont proposées une fois le travail fini. Elle s'arrête à minuit. Les trajets ne sont pas comptés. « Quoi faire ? » met toujours les retards d'abord : il peut nommer une autre tâche que le plan quand un retard et une échéance proche ne tiennent pas ensemble. 10 h, 2 h et les repas sont des choix de départ, pas des mesures de ses habitudes.
+**Limites connues** : tant que la carte n'est pas confirmée, la proposition glisse avec l'heure, et 2 h de plus sont proposées une fois le travail fini. Elle s'arrête à minuit. 30 minutes de travail au moins. Les trajets ne sont pas comptés. « Quoi faire ? » met toujours les retards d'abord : il peut nommer une autre tâche que le plan quand un retard et une échéance proche ne tiennent pas ensemble. 10 h, 2 h et les repas sont des choix de départ, pas des mesures de ses habitudes.

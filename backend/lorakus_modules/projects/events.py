@@ -6,7 +6,7 @@ plus). Le handler tourne dans le worker, sous la RLS de l'utilisateur de l'evene
 agit meme si le module est desactive (les donnees doivent rester justes au retour).
 
 `planning.task_estimated` n'est pas consomme : une tache de projet ne garde pas de duree
-a elle, celle du planning fait foi.
+a elle, celle du planning fait foi. De meme pour `planning.task_moved` et son echeance.
 """
 
 from sqlalchemy.ext.asyncio import AsyncSession
