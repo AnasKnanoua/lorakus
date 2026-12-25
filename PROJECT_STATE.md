@@ -118,6 +118,10 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- Refonte « Listes », 4 sur 9 : Ma journée (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
+  - Ce qui se passe maintenant, les retards en une ligne, puis la suite dans l'ordre des heures ; le reste est replié. Une tâche se termine depuis son rond, après une question. Le résumé du matin n'est plus ici.
+  - Le serveur ne dit pas dans cette vue combien d'étapes restent à une tâche : la question le rappelle sans nombre.
+  - **Pas testé** : un vrai téléphone, un lecteur d'écran réel.
 - Refonte « Listes », 3 sur 9 : « Noter » (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - Le bouton note une idée, un devoir (date et cours en un appui) ou un projet. Un appui long le déplace, il garde sa place ; Réglages le change de côté sans geste. Absent des conversations.
   - Un devoir sans cours reste impossible (65c).

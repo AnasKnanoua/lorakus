@@ -158,7 +158,7 @@ function Line({ title, detail, time, kind }: { title: string; detail?: string | 
         className={cn("mr-5.5 ml-6 h-8.5 w-[5px] shrink-0 rounded-full", kind === "accent" ? "bg-accent" : "bg-kind-plain")}
       />
       <span className="min-w-0 flex-1 py-2.5">
-        <span className="block font-medium [overflow-wrap:anywhere]">{title}</span>
+        <span className="block font-medium [overflow-wrap:anywhere]">{title}</span>{" "}
         {detail && <span className="block text-sm text-ink-muted [overflow-wrap:anywhere]">{detail}</span>}
       </span>{" "}
       <Time>{time}</Time>

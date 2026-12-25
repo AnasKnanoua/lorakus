@@ -58,7 +58,7 @@ describe("boîte d'idées", () => {
 
     const field = await screen.findByLabelText("Nouvelle idée");
     await user.type(field, "  Apprendre Rust  ");
-    await user.click(screen.getByRole("button", { name: "Noter" }));
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
 
     const box = await screen.findByRole("list", { name: "Boîte d'idées" });
     expect(within(box).getByText("Apprendre Rust")).toBeVisible();
@@ -73,7 +73,7 @@ describe("boîte d'idées", () => {
     const user = userEvent.setup();
 
     await user.type(await screen.findByLabelText("Nouvelle idée"), "apprendre rust");
-    await user.click(screen.getByRole("button", { name: "Noter" }));
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
 
     expect(await screen.findByText("Cette idée est déjà dans ta boîte.")).toBeVisible();
     expect(screen.getByLabelText("Nouvelle idée")).toHaveValue("apprendre rust");
