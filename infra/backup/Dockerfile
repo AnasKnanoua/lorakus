@@ -2,7 +2,7 @@
 # Image de sauvegarde : pg_dump (meme version que la base), age et rclone.
 # Base = l'image PostgreSQL deja epinglee du projet : pg_dump est garanti compatible.
 
-ARG PG_IMAGE=pgvector/pgvector:pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
+ARG PG_IMAGE=pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
 ARG RCLONE_IMAGE=rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5
 
 FROM ${RCLONE_IMAGE} AS rclone
