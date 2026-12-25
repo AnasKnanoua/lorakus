@@ -20,6 +20,12 @@ export function longDate(iso: string, now: Date = new Date()): string {
   return (year === now.getFullYear() ? DAY : DAY_WITH_YEAR).format(date);
 }
 
+/** « jeudi ». `iso` : AAAA-MM-JJ. */
+export function weekday(iso: string): string {
+  const [year = 0, month = 1, day = 1] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat("fr-FR", { weekday: "long" }).format(new Date(year, month - 1, day));
+}
+
 /** « aujourd'hui », « demain », « dans 3 jours », « hier », « il y a 2 jours ». */
 export function relativeDay(daysLeft: number): string {
   if (daysLeft === 0) return "aujourd'hui";

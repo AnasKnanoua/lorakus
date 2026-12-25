@@ -31,7 +31,7 @@ export function ConversationsScreen() {
         </Link>
         {groupByRecency(all.slice(0, shown), (c) => c.updated_at).map((group) => (
           <section key={group.label} aria-label={group.label}>
-            <h2 className="px-4 pb-2 text-sm font-semibold text-ink-muted">{group.label}</h2>
+            <h2 className="-mt-1.5 pb-1 text-sm font-semibold text-ink-muted">{group.label}</h2>
             <List>
               {group.items.map((c) => (
                 <RowLink key={c.id} to="/c/$conversationId" params={{ conversationId: c.id }}>

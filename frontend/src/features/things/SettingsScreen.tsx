@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bell, Brain, LogOut, ShieldCheck } from "lucide-react";
 
-import { List, RowButton, RowLink } from "@/components/ui/list";
+import { Badge, List, RowButton, RowLink } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
 import { useSignOut } from "@/features/auth/useSignOut";
 import { TopBar } from "@/features/chat/layout";
@@ -33,8 +33,8 @@ export function SettingsScreen() {
         </List>
         <List>
           <RowButton onClick={() => void signOut()}>
-            <LogOut aria-hidden="true" />
-            Se déconnecter
+            <Badge kind="plain" icon={LogOut} />
+            <span className="ml-1.5 text-ink">Se déconnecter</span>
           </RowButton>
         </List>
       </Page>

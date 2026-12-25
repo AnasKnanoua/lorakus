@@ -22,6 +22,7 @@ import { NewConversationScreen } from "@/features/chat/NewConversationScreen";
 import { CalendarsScreen } from "@/features/calendars/CalendarsScreen";
 import { DataScreen } from "@/features/data/DataScreen";
 import { MemoryScreen } from "@/features/memory/MemoryScreen";
+import { MorningScreen } from "@/features/things/MorningScreen";
 import { SettingsScreen } from "@/features/things/SettingsScreen";
 import { ThingsScreen } from "@/features/things/ThingsScreen";
 import { meQuery } from "@/lib/queries";
@@ -62,6 +63,13 @@ const homeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
   component: ThingsScreen,
+});
+
+// Resume du matin : ouvert depuis Mes choses, seulement s'il y en a un a lire.
+const morningRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/resume",
+  component: MorningScreen,
 });
 
 const settingsRoute = createRoute({
@@ -176,7 +184,7 @@ const nowRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([homeRoute, settingsRoute, conversationsRoute, newConversationRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute, nowRoute]),
+  appRoute.addChildren([homeRoute, morningRoute, settingsRoute, conversationsRoute, newConversationRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute, nowRoute]),
 ]);
 
 /** history : barre d'adresse du navigateur par defaut ; historique en memoire dans les tests. */

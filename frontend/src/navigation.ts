@@ -33,6 +33,7 @@ export const PLACES: readonly Place[] = [
     icon: LayoutGrid,
     pages: [
       "/",
+      "/resume",
       "/academic",
       "/projets",
       "/revisions",
@@ -59,6 +60,7 @@ export interface Parent {
 const THINGS: Parent = { label: "Mes choses", to: "/" };
 const SETTINGS: Parent = { label: "Réglages", to: "/reglages" };
 const PARENTS: Readonly<Record<string, Parent>> = {
+  "/resume": THINGS,
   "/academic": THINGS,
   "/projets": THINGS,
   "/revisions": THINGS,

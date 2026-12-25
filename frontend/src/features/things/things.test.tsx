@@ -1,6 +1,6 @@
 /**
  * La navigation de Listes (D-AC), contre le faux backend : la barre à quatre mots, Mes choses,
- * Discuter, Réglages, le retour, et la barre qui se cache avec le clavier.
+ * le résumé du matin, Discuter, Réglages, le retour, et la barre qui se cache avec le clavier.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -180,6 +180,48 @@ describe("mes choses", () => {
   });
 });
 
+describe("résumé du matin", () => {
+  const SUMMARY = {
+    id: "b1",
+    module: "focus",
+    kind: "briefing",
+    day: "2026-11-19",
+    title: "Jeudi 19 novembre 2026",
+    prepared_at: "2026-11-18T15:15:00Z",
+    sections: [{ heading: "Agenda", lines: ["08:40 - 10:30 · CSEC 507 · A-101"] }],
+  };
+
+  it("a sa ligne et sa page ; lu, il disparaît des deux", async () => {
+    const api = installFakeApi({ loggedIn: true, preparations: [SUMMARY] });
+    const { router } = renderApp("/");
+    const user = userEvent.setup();
+    await user.click(await link("Résumé du matin jeudi"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Résumé du matin" })).toBeVisible();
+    expect(screen.getByText("Jeudi 19 novembre 2026")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Agenda" })).getByText(/CSEC 507/)).toBeVisible();
+    expect(api.preparations).toHaveLength(1); // ouvrir n'est pas lire
+
+    await user.click(screen.getByRole("button", { name: "J'ai lu" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Mes choses" })).toBeVisible();
+    await waitFor(() => {
+      expect(screen.queryByRole("link", { name: /Résumé du matin/ })).toBeNull();
+    });
+    expect(api.preparations).toEqual([]);
+    expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("sans résumé, pas de ligne, et la page le dit", async () => {
+    installFakeApi({ loggedIn: true });
+    const { router } = renderApp("/");
+    expect(await link("Calendriers")).toBeVisible();
+    await link("Cours rien à rendre");
+    expect(screen.queryByRole("link", { name: /Résumé du matin/ })).toBeNull();
+    await act(() => router.navigate({ to: "/resume" }));
+    expect(await screen.findByText("Rien à lire pour l'instant.")).toBeVisible();
+  });
+});
+
 describe("discuter", () => {
   it("ouvre une nouvelle conversation, ou une ancienne", async () => {
     installFakeApi({
@@ -239,7 +281,7 @@ describe("réglages", () => {
   });
 });
 
-it.each(["/", "/discussions", "/reglages"])("%s n'a pas de défaut d'accessibilité détectable", async (path) => {
+it.each(["/", "/discussions", "/reglages", "/resume"])("%s n'a pas de défaut d'accessibilité détectable", async (path) => {
   installFakeApi({ loggedIn: true, next: [REPORT] });
   renderApp(path);
   await screen.findByRole("heading", { level: 1 });

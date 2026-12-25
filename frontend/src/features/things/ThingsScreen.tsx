@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { BookOpenCheck, CalendarDays, Folder, GraduationCap, Lightbulb, Settings, type LucideIcon } from "lucide-react";
+import { BookOpenCheck, CalendarDays, Folder, GraduationCap, Lightbulb, Settings, Sunrise, type LucideIcon } from "lucide-react";
 import { useId } from "react";
 
 import { ModuleDisabledError } from "@/api/client";
@@ -10,8 +10,8 @@ import { Badge, List, RowLink, type Kind } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
 import { TopBar } from "@/features/chat/layout";
 import { cn } from "@/lib/cn";
-import { duration } from "@/lib/format";
-import { assessmentsQuery, factsQuery, ideasQuery, nextQuery, projectsQuery, revisionQuery } from "@/lib/queries";
+import { duration, weekday } from "@/lib/format";
+import { assessmentsQuery, factsQuery, ideasQuery, morningQuery, nextQuery, projectsQuery, revisionQuery } from "@/lib/queries";
 import { useStartTask } from "@/lib/useStartTask";
 
 /** Ce qu'une tuile dit de ses choses : un état en mots, rouge seulement pour un retard. */
@@ -35,8 +35,10 @@ export function ThingsScreen() {
   const ideas = useQuery(ideasQuery("inbox"));
   const revision = useQuery(revisionQuery);
   const facts = useQuery(factsQuery);
+  const morning = useQuery(morningQuery);
 
   const first = next.data?.[0];
+  const summary = morning.data?.[0];
   const pending = facts.data?.filter((f) => f.status === "proposed").length ?? 0;
   /** L'état, ou « à activer » si le module est éteint ; rien pendant la lecture ou après un échec. */
   function status<T>(query: { data: T | undefined; error: Error | null }, say: (data: T) => Status) {
@@ -97,6 +99,11 @@ export function ThingsScreen() {
           />
         </div>
         <List>
+          {summary && (
+            <RowLink to="/resume" badge={{ kind: "course", icon: Sunrise }} detail={weekday(summary.day)}>
+              Résumé du matin
+            </RowLink>
+          )}
           <RowLink to="/calendriers" badge={{ kind: "accent", icon: CalendarDays }}>
             Calendriers
           </RowLink>
