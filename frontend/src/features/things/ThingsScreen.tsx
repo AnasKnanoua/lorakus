@@ -110,7 +110,7 @@ export function ThingsScreen() {
           <RowLink
             to="/reglages"
             badge={{ kind: "plain", icon: Settings }}
-            detail={pending > 0 ? (pending === 1 ? "1 souvenir à confirmer" : `${String(pending)} souvenirs à confirmer`) : undefined}
+            detail={pending > 0 ? `${String(pending)} à confirmer` : undefined}
           >
             Réglages
           </RowLink>

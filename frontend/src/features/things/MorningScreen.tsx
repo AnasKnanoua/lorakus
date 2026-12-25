@@ -30,10 +30,10 @@ export function MorningScreen() {
   return (
     <>
       <TopBar back={false} />
-      <Page title="Résumé du matin">
-        {summaries.map((summary) => (
+      <Page title="Résumé du matin" {...(summaries[0] ? { lead: summaries[0].title } : {})}>
+        {summaries.map((summary, i) => (
           <Fragment key={summary.id}>
-            <p className="-mt-4 text-ink-muted">{summary.title}</p>
+            {i > 0 && <p className="text-ink-muted">{summary.title}</p>}
             {summary.sections.map((section) => (
               <Group key={section.heading} title={section.heading}>
                 <Card>

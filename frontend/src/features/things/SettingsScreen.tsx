@@ -34,7 +34,7 @@ export function SettingsScreen() {
         <List>
           <RowButton onClick={() => void signOut()}>
             <Badge kind="plain" icon={LogOut} />
-            <span className="ml-1.5 text-ink">Se déconnecter</span>
+            <span className="ml-0.5 text-ink">Se déconnecter</span>
           </RowButton>
         </List>
       </Page>

@@ -152,7 +152,7 @@ describe("mémoire", () => {
     renderApp("/");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("link", { name: "Réglages 1 souvenir à confirmer" }));
+    await user.click(await screen.findByRole("link", { name: "Réglages 1 à confirmer" }));
     await user.click(await screen.findByRole("link", { name: "Mémoire 1 à confirmer" }));
 
     expect(await screen.findByRole("heading", { name: "Mémoire", level: 1 })).toBeVisible();

@@ -66,11 +66,11 @@ const KINDS = {
 } as const;
 export type Kind = keyof typeof KINDS;
 
-/** L'icône blanche dans son rond de couleur. */
+/** L'icône dans son rond de couleur. */
 export function Badge({ kind, icon: Icon }: { kind: Kind; icon: LucideIcon }) {
   return (
     <span aria-hidden="true" className={cn("grid size-8.5 shrink-0 place-items-center rounded-full text-kind-ink", KINDS[kind])}>
-      <Icon className="size-[19px]" />
+      <Icon className="!size-[19px]" />
     </span>
   );
 }
