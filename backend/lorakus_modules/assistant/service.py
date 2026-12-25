@@ -21,7 +21,7 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Final, Literal, cast
+from typing import Any, Final, Literal, cast
 
 import anyio
 import structlog
@@ -56,6 +56,12 @@ from lorakus.core.tools.runtime import ConfirmationStatus, ToolRuntime
 from lorakus.core.tools.spec import DIRECT, ToolError, ToolSpec
 from lorakus.db.database import Database
 from lorakus.observability.telemetry import current_trace_id
+from lorakus_modules.assistant.announced import (
+    NO_CARD_SHOWN,
+    announces_card,
+    asks_to_confirm_plan,
+    plan_card,
+)
 from lorakus_modules.assistant.config import AssistantConfig
 from lorakus_modules.assistant.models import AssistantConversation, AssistantMessage
 from lorakus_modules.assistant.prompts import PROMPT_VERSION, reports_block, system_prompt
@@ -116,6 +122,8 @@ CHAT_TOOLS: Final = (
 MAX_MODEL_CALLS: Final = 4  # par message ; le dernier appel est sans outil
 MAX_TOOL_CALLS: Final = 6  # par message
 MAX_CARDS: Final = 3  # cartes de confirmation par message
+PLAN_TOOL: Final = "assistant__plan_today"
+SET_DAY_TOOL: Final = "assistant__set_day"
 # Ce que le modele recoit pour une action mise en attente : jamais l'identifiant de la carte.
 PENDING_FOR_MODEL: Final = (
     "Carte de confirmation affichée à l'utilisateur. Rien n'est fait tant qu'il ne l'a pas "
@@ -697,7 +705,8 @@ class AssistantService:
         try:
             try:
                 messages = list(turn.request.messages)
-                counters = {"tools": 0, "cards": 0}
+                counters = {"tools": 0, "cards": 0, "waiting": 0}
+                plan: dict[str, Any] | None = None  # la carte du dernier plan lu
                 for call_index in range(MAX_MODEL_CALLS if turn.tools else 1):
                     last = call_index == MAX_MODEL_CALLS - 1
                     request = turn.request.model_copy(
@@ -740,6 +749,8 @@ class AssistantService:
                     results: list[ToolResult] = []
                     for use in uses:
                         content, is_error, shown = await self._run_tool(turn, use, counters)
+                        if use.name == PLAN_TOOL and not is_error:
+                            plan = plan_card(content)
                         if shown is not None:
                             actions.append(_action(shown))
                             yield shown
@@ -747,6 +758,13 @@ class AssistantService:
                             ToolResult(tool_use_id=use.id, content=content, is_error=is_error)
                         )
                     messages.append(ChatMessage(role="user", tool_results=tuple(results)))
+                missing = await self._missing_card(turn, "".join(parts), plan, counters)
+                if isinstance(missing, Card):
+                    actions.append(_action(missing))
+                    yield missing
+                elif missing is not None:
+                    parts.append(missing.text)
+                    yield missing
                 if not "".join(parts).strip() and not actions:
                     # Le modele a fini sans rien ecrire ni proposer. Ce n'est pas un bogue :
                     # gabarit honnete, raison comptee et journalisee (sans contenu).
@@ -834,6 +852,7 @@ class AssistantService:
         if outcome.confirmation_id is None:
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)
         if outcome.already_pending:
+            counters["waiting"] += 1
             return ALREADY_PENDING_FOR_MODEL, False, None
         if outcome.summary is None or outcome.expires_at is None:  # garanti par ToolRuntime
             return _for_model({"erreur": "action impossible a decrire"}), True, None
@@ -846,6 +865,26 @@ class AssistantService:
             expires_at=outcome.expires_at,
         )
         return PENDING_FOR_MODEL, False, card
+
+    async def _missing_card(
+        self, turn: Turn, text: str, plan: dict[str, Any] | None, counters: dict[str, int]
+    ) -> Card | Delta | None:
+        """Une carte annoncee existe toujours (announced.py) : celle du plan lu est affichee par
+        le code, comme si le modele l'avait demandee ; sinon, la reponse dit qu'il n'y en a pas."""
+        if counters["cards"]:
+            return None
+        if plan is not None and asks_to_confirm_plan(text):
+            use = ToolUse(id="announced", name=SET_DAY_TOOL, input=plan)
+            _, _, shown = await self._run_tool(turn, use, counters)
+            if isinstance(shown, Card):
+                log.info("assistant_card_announced", shown=True)
+                return shown
+        if counters["waiting"] or not announces_card(text):
+            return None
+        if card_waiting(turn.request.messages):
+            return None
+        log.info("assistant_card_announced", shown=False)
+        return Delta(f"\n\n{NO_CARD_SHOWN}")
 
     async def _save_reply(
         self,
@@ -917,6 +956,12 @@ def _classes_sent(turn: Turn, calls: int) -> list[str]:
         classes.update(cast(list[str], item["data_classes"]))
     order = {"public": 0, "personal": 1, "sensitive": 2}
     return sorted(classes, key=lambda c: order.get(c, 9))
+
+
+def card_waiting(messages: Sequence[ChatMessage]) -> bool:
+    """Une carte d'un message precedent attend encore : le modele peut en parler."""
+    waiting = CARD_STATUS_FOR_MODEL["pending"]
+    return any(m.role == "assistant" and waiting in m.content for m in messages)
 
 
 def _for_model(data: dict[str, object]) -> str:
