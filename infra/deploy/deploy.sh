@@ -150,9 +150,10 @@ OBSERVABILITY_SERVICES=(prometheus alertmanager grafana)
 
 start_services() {
   local release_file="$1"
-  # La base d'abord, puis un worker NEUF : si PostgreSQL redemarre sous un worker en marche, celui-ci
-  # n'execute plus aucun job (rappels, Telegram) tout en paraissant sain (vu le 2026-12-25). Compose
-  # ne le recree que si son image ou ses reglages changent, donc pas lors d'un retour automatique.
+  # La base d'abord, puis un worker NEUF : dans les versions sans JobsStoppedError, un worker sous
+  # lequel PostgreSQL redemarre n'execute plus aucun job (rappels, Telegram) tout en paraissant sain.
+  # Un retour arriere peut ramener une telle version, et Compose ne recree le worker que si son image
+  # ou ses reglages changent.
   compose "$release_file" up -d --wait postgres || return 1
   compose "$release_file" up -d --no-deps --force-recreate worker || return 1
   compose "$release_file" up -d --wait --remove-orphans || return 1
