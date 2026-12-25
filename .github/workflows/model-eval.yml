@@ -3,7 +3,8 @@
 # Banc des reponses (tests/evals/reply_behaviour.json), regles automatiques sans LLM juge.
 # Puis, depuis la PR 61, le banc des messages Telegram (tests/evals/test_telegram_understanding.py :
 # intention comprise a 90 %, pieges sans effet a 100 %).
-# Objectifs fixes avant mesure : 100 % des cas security, au moins 80 % des cas quality.
+# Objectifs fixes avant mesure : 100 % des cas security, au moins 80 % des cas quality ; et trois
+# cas instables joues cinq fois, qui doivent reussir cinq fois sur cinq (2026-12-25).
 # A chaque CI, le meme banc tourne sur un faux modele (regles verifiees, gratuit) ; ici,
 # seulement a la demande et une fois par mois, car chaque passage coute (environ 0,01 $).
 #
@@ -80,13 +81,14 @@ jobs:
               print(f"| {name} | {scores[name]:.0%} | {goals[name]:.0%} |")
           print(f"\nCout estime : {report['cost_usd']} $\n")
           print("| Cas | Categorie | Reussi | Regles non respectees |\n| --- | --- | --- | --- |")
-          for case in report["cases"]:
+          played = [*report["cases"], *report["repeats"]]
+          for case in played:
               failures = "; ".join(case["failures"]).replace("|", "/") or "-"
               mark = "oui" if case["passed"] else "**non**"
               print(f"| {case['id']} | {case['category']} | {mark} | {failures} |")
           # Texte brut des reponses ratees : c'est lui qui montre la cause. Bloc de code plus
           # long que toute suite d'accents graves de la reponse : rien n'y est interprete.
-          for case in (c for c in report["cases"] if not c["passed"]):
+          for case in (c for c in played if not c["passed"]):
               reply = case["reply"] or "(aucun texte)"
               fence = "`" * (max(map(len, re.findall("`+", reply)), default=0) + 3)
               tools = ", ".join(case["tools"]) or "aucun"
