@@ -112,12 +112,13 @@ export function NotificationsScreen() {
             <p>
               Un rappel apparaît d'abord dans <strong className="font-medium text-ink">Ma journée</strong>. Une
               notification ne part que s'il n'a pas été vu : après 24 heures, 3 heures si l'échéance approche, tout de
-              suite si le temps manque. Une seule fois par rappel. Seul le rappel de révision part à l'heure que tu as
+              suite si le temps manque. Une seule fois par rappel, et une fois de
+              plus à chaque « Plus tard ». Seul le rappel de révision part à l'heure que tu as
               choisie, sans ce délai.
             </p>
             <p>
-              Elle peut arriver à toute heure, même la nuit, mais attend la fin d'un cours ou d'un rendez-vous de ton
-              agenda. Trois par jour au plus. Seul un rappel critique passe outre ces deux limites.
+              Elle peut arriver à toute heure, même la nuit ou pendant un cours. Trois par jour au plus, sauf rappel
+              critique.
             </p>
           </section>
 

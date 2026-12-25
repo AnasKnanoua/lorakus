@@ -274,7 +274,7 @@ function Settings({ settings, timeZone }: { settings: RevisionSettings; timeZone
         {settings.next_at
           ? `Prochain rappel : ${moment(settings.next_at, timeZone)}.`
           : "Aucun rappel prévu."}{" "}
-        Il apparaît dans Ma journée et en notification, après un cours ou un rendez-vous s'il y en a un.
+        Il apparaît dans Ma journée et en notification.
       </p>
     </section>
   );

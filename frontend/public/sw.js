@@ -87,10 +87,14 @@ self.addEventListener("push", (event) => {
   const title = typeof message.title === "string" && message.title ? message.title : "Lorakus";
   const body = typeof message.body === "string" ? message.body : "";
   const url = appPage(message.url);
+  const tag = typeof message.tag === "string" && message.tag ? message.tag : undefined;
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      tag: typeof message.tag === "string" ? message.tag : undefined,
+      tag,
+      // Apres « Plus tard », la nouvelle remplace l'ancienne si elle est encore affichee : sans
+      // cela, elle le ferait sans se signaler. Son et vibration : le reglage du telephone.
+      renotify: tag !== undefined,
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
       data: { url },

@@ -234,22 +234,62 @@ def test_done_before_the_time_prevents_the_reminder(owner: TestClient, vapid: Va
     assert tick(at(13, 0, TUESDAY), pusher) == 1
 
 
+def budget_spent(owner: TestClient) -> FakePusher:
+    """Trois notifications deja parties lundi : la suivante attend minuit."""
+    add_device(owner)
+    pusher = FakePusher()
+    for number in range(3):
+        task(f"En retard {number}", MONDAY - timedelta(days=1))
+    watch(at(10))
+    dispatch(at(10, 1), pusher)
+    assert len(pusher.sent) == 3
+    pusher.sent.clear()
+    for card in cards(owner, at(10, 5)):  # trois cartes au plus : laisser la place
+        assert owner.post(f"/api/v1/notifications/cards/{card['id']}/close").status_code == 204
+    return pusher
+
+
+def revision_signals() -> list[tuple[Any, ...]]:
+    return [s[1:3] for s in signals() if s[0].startswith("revision.")]
+
+
 def test_done_removes_the_card_and_a_waiting_notification(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Budget epuise a 23 h 55 : sans « Session faite », la notification partirait a minuit
+    (budget neuf, et ce rappel vit encore jusqu'a 0 h 05)."""
+    pusher = budget_spent(owner)
+    configure(owner, at(9), remind_at="23:55")
+    tick(at(23, 55), pusher)
+    assert revision_signals() == [("active", "budget")]
+    assert "revision" in [c["module"] for c in cards(owner, at(23, 56))]
+    done(owner, at(23, 57))
+    assert "revision" not in [c["module"] for c in cards(owner, at(23, 58))]
+    tick(at(0, 0, TUESDAY), pusher)
+    assert pusher.sent == []
+    assert revision_signals() == [("withdrawn", "session_done")]
+
+
+def test_later_brings_the_session_back_once_unless_it_is_done(
     owner: TestClient, vapid: VapidKeys
 ) -> None:
     add_device(owner)
     pusher = FakePusher()
-    configure(owner, at(9))
-    lesson(at(17), at(19))
+    configure(owner, at(9), remind_at="18:00")
     tick(at(18), pusher)
-    assert len(cards(owner, at(18, 5))) == 1 and pusher.sent == []  # en cours : attend 19 h
-    done(owner, at(18, 30))
-    assert cards(owner, at(18, 31)) == []
-    for moment in (at(19), at(20)):
-        assert tick(moment, pusher) == 0
-    assert pusher.sent == []
-    assert [s[1:3] for s in signals()] == [("withdrawn", "session_done")]
-    assert done(owner, at(20, 1))["done_today"] is True  # rejouer ne change rien
+    [card] = [c for c in cards(owner, at(18, 1)) if c["module"] == "revision"]
+    url = f"/api/v1/notifications/cards/{card['id']}/later"
+    back = datetime.fromisoformat(owner.post(url).json()["notify_at"])
+    assert back == at(19, 5)
+    tick(back, pusher)
+    tick(at(19, 6), pusher)
+    assert len(pusher.sent) == 2  # celle de 18 h, puis une seule nouvelle
+    cards(owner, at(19, 10))
+    assert owner.post(url).json()["notify_at"] is not None
+    done(owner, at(19, 20))
+    tick(at(20, 10), pusher)
+    tick(at(23, 59), pusher)
+    assert len(pusher.sent) == 2
 
 
 def test_stopping_the_reminder_removes_the_card_of_the_day(owner: TestClient) -> None:
@@ -261,15 +301,14 @@ def test_stopping_the_reminder_removes_the_card_of_the_day(owner: TestClient) ->
 
 
 # ------------------------------------------------------- agenda, budget, sommeil
-def test_it_waits_for_the_end_of_an_agenda_slot(owner: TestClient, vapid: VapidKeys) -> None:
+def test_it_arrives_at_the_chosen_hour_even_during_a_class(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
     add_device(owner)
     pusher = FakePusher()
     configure(owner, at(9))
     lesson(at(17, 30), at(18, 50))
     tick(at(18), pusher)
-    tick(at(18, 49), pusher)
-    assert pusher.sent == []
-    tick(at(18, 50), pusher)
     assert len(pusher.sent) == 1
 
 
@@ -351,22 +390,21 @@ def test_why_explains_the_reminder(owner: TestClient) -> None:
 
 # ------------------------------------------------------------- « c'est fait »
 def test_done_said_in_the_chat_closes_the_card(owner: TestClient, vapid: VapidKeys) -> None:
-    add_device(owner)
-    pusher = FakePusher()
-    configure(owner, at(9))
-    lesson(at(17), at(19))
-    tick(at(18), pusher)
-    [listed] = reminders(owner, at(18, 5))
-    said = reply(owner, listed["id"], "fait", at(18, 6))
+    pusher = budget_spent(owner)
+    configure(owner, at(9), remind_at="23:55")
+    tick(at(23, 55), pusher)
+    now = at(23, 56)
+    [listed] = [r for r in reminders(owner, now) if "révision" in r["titre"]]
+    said = reply(owner, listed["id"], "fait", now)
     assert "aucune tâche" in said["verdict"] and "task_id" not in said
-    assert cards(owner, at(18, 7)) == [] and reminders(owner, at(18, 7)) == []
-    for moment in (at(19), at(20)):
-        assert tick(moment, pusher) == 0
+    assert "revision" not in [c["module"] for c in cards(owner, at(23, 57))]
+    # Sans cette reponse, la notification en attente partirait a minuit.
+    tick(at(0, 0, TUESDAY), pusher)
     assert pusher.sent == []
     [audited] = replies_audited()
     assert (audited["decision"], audited["reason"]) == ("noted", "done_closed")
     # Limite ecrite dans l'ADR 0044 : la page Révisions, elle, n'est pas cochee.
-    assert settings(owner, at(20))["done_today"] is False
+    assert settings(owner, at(23, 58))["done_today"] is False
 
 
 def test_done_said_on_telegram_closes_the_card(owner: TestClient, available: None) -> None:

@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision. **Amendé le 2026-12-25 (D-X)** : « rappelle-moi de… », rappel demandé à une heure précise (dernier amendement)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision. **Complété le 2026-12-25 (PR 65b)** : « Quoi faire ? » utilise la même urgence. **Amendé le 2026-12-25 (D-X) : un cours ou un rendez-vous ne retient plus aucune notification** ; la section 3 et la règle 3 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-25 (D-Y) : « Plus tard » donne une nouvelle notification**, à une heure choisie par des règles. **Amendé le 2026-12-25 (D-Z)** : « rappelle-moi de… », rappel demandé à une heure précise (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -90,7 +90,7 @@ Apprendre les heures d'activité habituelles, présentées comme des estimations
 L'utilisateur répond à un rappel comme il parle, dans le chat ou sur Telegram (« non je sors avec des potes », « je m'y mets à 23 h », « c'est rendu »). Partage des rôles (D-M) :
 
 1. **Le modèle comprend.** Il traduit la phrase en une intention d'une liste fermée : reporter (avec l'heure dite, jamais inventée), fait, commencé, pas possible ; et, en dehors des rappels, « je vais dormir » ou « je suis debout ». Dans le chat, ce sont les arguments d'un outil ; sur Telegram, un objet JSON validé par un schéma.
-2. **Des règles jugent** (`lorakus/core/signals/verdict.py`, sans modèle, sous le même contrat import-linter que la politique). Un report à l'instant T est accepté si, en commençant à T, l'urgence reste sous « critique » (même règle que l'urgence : temps libre ≥ 1,5 × durée avant la fin du jour d'échéance, agenda déduit). Sinon Lorakus insiste et donne l'heure limite pour commencer (la plus tardive qui laisse ce temps, à 5 minutes près). Urgence critique ou retard : toujours insister. Report sans heure (« en rentrant ») : 3 h, comme le bouton « Plus tard ». « Pas possible » : comme un report sans heure ; l'échéance ne change jamais. « Fait » : rien n'est coché, l'utilisateur coche (carte du chat ou Ma journée). « Commencé » : noté.
+2. **Des règles jugent** (`lorakus/core/signals/verdict.py`, sans modèle, sous le même contrat import-linter que la politique). Un report à l'instant T est accepté si, en commençant à T, l'urgence reste sous « critique » (même règle que l'urgence : temps libre ≥ 1,5 × durée avant la fin du jour d'échéance, agenda déduit). Sinon Lorakus insiste et donne l'heure limite pour commencer (la plus tardive qui laisse ce temps, à 5 minutes près). Urgence critique ou retard : toujours insister. Report sans heure (« en rentrant ») : l'heure du bouton « Plus tard » (3 h à l'origine, choisie depuis D-Y). « Pas possible » : comme un report sans heure ; l'échéance ne change jamais. « Fait » : rien n'est coché, l'utilisateur coche (carte du chat ou Ma journée). « Commencé » : noté.
 3. **Le modèle formule** ce verdict, sans pouvoir le changer.
 
 Effet d'une réponse, et seulement celui-là : le rappel est vu (aucune notification ne suit, ADR 0042) et, si le report est accepté, sa carte revient dans Ma journée à l'heure dite. Jamais la tâche. Chaque réponse est inscrite au journal (`signal.reply` : intention, verdict, urgence ; jamais le texte).
@@ -137,9 +137,68 @@ La liste est figée par un test, comme les délais de `LEVEL1_IGNORED_AFTER` : a
 
 **Répondre « c'est fait » à un rappel sans tâche** (aujourd'hui, celui de révision) : le verdict `confirm` demandait de cocher une tâche qui n'existe pas. Il devient `noted` (raison `done_closed`) et ferme la carte, l'effet exact de son bouton « OK ». Un rappel lié à une tâche ne change pas : rien n'est coché par le modèle. Sur Telegram, la réponse vise toujours le dernier rappel notifié, sans dire lequel : le texte rappelle donc qu'une tâche se coche dans Ma journée. **Limite** : la page Révisions n'affiche pas « Session faite » dans ce cas ; aucun autre rappel ne part pour autant, puisqu'il n'y en a qu'un par jour.
 
-## Amendement du 2026-12-25 (D-X, PR 64a) : « rappelle-moi de… »
+## Amendement du 2026-12-25 (PR 65b) : « Quoi faire ? » suit la même urgence
 
-« Rappelle-moi d'appeler le dentiste demain à 15 h », dit dans le chat ou envoyé au bot Telegram (écrit ou vocal), crée un rappel qui sonne à cette heure. Avant, la phrase devenait une idée.
+Le bouton « Quoi faire ? » propose une tâche à commencer. S'il avait sa propre règle, il pourrait dire autre chose qu'une notification reçue une minute plus tôt. `core/signals/suggestions.py` appelle donc `urgency.assess` avec les mêmes entrées que les rappels (échéance et durée de la tâche entière, agenda jusqu'à l'échéance) ; un test compare les deux résultats sur la base.
+
+**Ordre** : urgence (un retard est toujours critique, et son jour est passé : il vient en premier), puis échéance, puis les tâches sans date ; à égalité, l'ordre du planificateur. Cinq propositions au plus, une par tâche : d'une tâche découpée, sa prochaine étape. Aucun modèle de langage.
+
+**« Je commence »** ferme le rappel encore ouvert de la tâche, carte affichée, repoussée ou à venir : sinon une notification partirait pour une tâche déjà commencée. Les règles de rappel ne changent pas. Le retard, lui, sera toujours signalé. **Limite** : sans rappel en cours, rien n'est enregistré. Une tâche commencée plus de 3 jours avant son échéance aura donc son rappel à J-3, et une tâche notée depuis moins de 10 minutes le sien au passage suivant du Sergent, sauf si une de ses étapes est terminée.
+
+**Écarté** : le plan de Ma journée (vide tant qu'aucune plage de travail n'est donnée) ; un modèle de langage (plus lent, non reproductible, et le nom des tâches partirait chez un fournisseur pour un simple tri).
+
+## Amendement du 2026-12-25 (D-X) : un cours ne retient plus rien
+
+Décision du propriétaire : « on peut m'envoyer des notifications même quand je suis en cours, même quand je suis en train de dormir ». Son téléphone est en vibreur : une notification en cours ne le gêne pas, un rappel qui arrive trop tard, si.
+
+**Supprimé** : la règle « créneau de l'agenda en cours : attendre sa fin », pour tous les niveaux et tous les signaux, révision comprise. Avec elle partent la raison `in_event`, `event_until` (`Surroundings` et décision enregistrée) et `current_event_end`, qui n'avaient plus d'usage. Un test fige la liste de ce que la politique sait : le créneau en cours n'y est plus.
+
+**Inchangé** : la carte d'abord, les délais (24 h, 3 h, aucun), 3 notifications par jour (sauf urgence critique), le plafond de 10, une seule notification par cause. L'agenda sert toujours à calculer le temps libre, donc l'urgence d'un rappel et son verdict.
+
+L'ordre du niveau 2 devient : délai selon l'urgence ; plafond, puis budget ; envoyer.
+
+**Conséquences** : une notification peut arriver pendant un cours. Un rappel qui attendait la fin d'un cours au moment du déploiement (`in_event`) est réexaminé à la fin de ce cours, comme prévu avant. Les cartes déjà en base gardent dans « Pourquoi ? » l'ancien texte de leur règle, jusqu'à leur échéance.
+
+**Mots** : les textes de l'application disent « notification », pas « sonner ». Lorakus n'impose ni son ni vibration (`frontend/public/sw.js` n'en règle aucun) : c'est le réglage du téléphone qui décide.
+
+**Écarté** : une option « ne pas me déranger en cours » (personne ne la demande ; le mode « Ne pas déranger » du téléphone fait mieux).
+
+## Amendement du 2026-12-25 (D-Y) : « Plus tard » revient au bon moment
+
+Décision du propriétaire : une nouvelle notification après « Plus tard », « à une heure choisie par lorakus en fonction de moi, de mon emploi du temps ». Avant, la carte revenait après 3 heures fixes, sans notification.
+
+**L'heure** (`core/signals/later.py`, fonction pure, aucun modèle de langage) : le premier moment libre assez long pour avancer.
+
+1. **Au moins 1 h après.** C'est la durée supposée d'une tâche sans estimation. Plus tôt, ce serait « tout de suite » ; plus tard, du temps perdu avant l'échéance.
+2. **Assez long** : la durée de la tâche, plafonnée à 1 h (un long travail se commence dans une heure libre) ; 15 minutes pour un rappel sans tâche.
+3. **Dans la plage de travail du jour**, hors pauses, s'il en a donné une. Sinon, hors des créneaux de l'agenda.
+4. **Jamais trop tard pour finir** : à cette heure, l'urgence doit rester sous « critique », comme pour juger un report.
+5. **À 15 minutes d'une autre notification déjà annoncée.**
+6. **Si l'échéance ou la fin du rappel l'impose**, le délai descend à 15 minutes et un court moment libre suffit ; en dernier recours, l'heure tombe pendant un cours. S'il ne reste pas ce temps, le rappel ne revient pas, et l'écran le dit.
+
+Repli quand on ne sait rien (agenda vide, aucune plage) : dans 1 h. Aucune heure de la journée n'est supposée, la nuit comprise (D-T) : dit à 23 h sans rien dans l'agenda, « plus tard » donne minuit. « Autre heure » corrige en un geste, et une heure dite par l'utilisateur l'emporte toujours sur ce calcul ; dans le chat et sur Telegram, elle reste jugée comme avant (trop tard pour finir : Lorakus insiste).
+
+**La promesse.** L'écran ne doit pas annoncer une notification qui ne partira pas. Le report calcule donc quand elle partira vraiment, et l'enregistre (`next_check_at`) :
+
+- il y a de la place ce jour-là (parties + déjà annoncées < 3, ou urgence critique à cette heure) : à l'heure choisie ;
+- sinon : au début du premier jour qui a de la place, et l'écran dit que la notification attendra ;
+- aucun appareil, ou aucun jour avant la fin du rappel : « sans notification ».
+
+La place annoncée est prise à ce moment-là : les autres rappels non critiques la comptent (`Surroundings.reserved_today`), et le budget n'est pas vérifié une seconde fois à l'heure dite, sinon une urgence partie entre-temps ferait mentir l'écran. Le plafond de 10, lui, est vérifié à l'envoi. Un seul calcul du budget à la fois par compte (verrou `lock_budget`, pris avant la ligne du rappel) : deux « Plus tard » touchés ensemble ne se partagent pas la dernière place.
+
+**Répondre après un « Plus tard »** (chat, Telegram) : « je m'y suis mis » ou « c'est fait » annule la notification annoncée ; un nouveau report refusé ne change rien, et la réponse redit l'heure déjà annoncée. Sur Telegram, l'heure et la raison sont ajoutées par le code après la phrase du modèle, qui ne les connaît pas.
+
+**Dans la politique** : avant l'heure, attendre (`postponed`) ; à l'heure, envoyer (`postponed_due`) sans délai après la carte, même si elle a été revue ; une carte fermée, un contenu `sensitive` et l'expiration arrêtent toujours tout.
+
+**Ce qui part chez Telegram** : l'heure de la notification et sa raison (« quand ton agenda se libère »), donc parfois l'heure de fin d'un cours ; jamais son nom, ni rien du rappel. Le modèle ne les reçoit pas.
+
+**Limites** : sans place aujourd'hui, la notification part au début du premier jour qui en a, minuit, sans regarder l'agenda de ce jour. Au-delà de 10 notifications dans la journée, une heure annoncée peut être repoussée à minuit. L'heure du rappel de révision n'est pas connue du Core avant qu'il soit dû : deux notifications peuvent se suivre de près. Un « jour sans travail » n'écarte pas ce jour. Un rappel repoussé avant le déploiement reste sans notification, comme l'écran l'avait dit.
+
+**Écarté** : une heure fixe (3 h, 1 h) ; un modèle de langage (D-M) ; l'apprentissage de ses heures (trop peu de notifications réelles : `ROADMAP.md`, « Idées ») ; un second signal pour la relance (ADR 0042).
+
+## Amendement du 2026-12-25 (D-Z, PR 64a) : « rappelle-moi de… »
+
+« Rappelle-moi d'appeler le dentiste demain à 15 h », dit dans le chat ou envoyé au bot Telegram (écrit ou vocal), crée un rappel, avec une notification à cette heure. Avant, la phrase devenait une idée.
 
 **Un signal, rien de plus.** Le rappel est un signal du Core, `core.reminder` (`lorakus/core/reminders/`), dont la fenêtre commence à l'heure dite et dure 24 h. Pas de table, de migration, de job ni de route : la RLS, l'export « Mes données », la carte de Ma journée et l'envoi unique existent déjà pour les signaux. Au plus 50 rappels à venir par compte.
 
@@ -160,15 +219,17 @@ Le jour choisi est toujours redit avec sa date complète, dans le fuseau du comp
 **Deux exceptions nommées**, chacune figée par un test :
 
 - `NO_CARD_DELAY` gagne `core.reminder` : la notification suit la carte dans le même passage (raison `chosen_time`), comme pour la révision ;
-- `ON_TIME = {"core.reminder"}` (nouvelle liste) : ce rappel sonne aussi **pendant un créneau de l'agenda** et **au-delà des 3 notifications par jour**. C'est un choix par défaut, soumis au propriétaire : il a demandé cette heure-là, et un rappel retenu jusqu'à la fin d'un cours arrive trop tard. Retirer le nom de la liste suffit à le ramener aux règles communes (testé).
+- `ON_TIME = {"core.reminder"}` (nouvelle liste) : ce rappel est **hors du budget de 3 par jour**, confirmé par le propriétaire : il part à l'heure dite, même après les 3 du jour. Retirer le nom de la liste suffit à le ramener aux règles communes (testé).
 
-Le plafond de 10 par jour tient toujours, le rappel n'est jamais critique, et il compte parmi les notifications du jour : trois rappels demandés laissent donc attendre les échéances non critiques. « Plus tard » repousse la carte, sans seconde sonnerie.
+**Hors budget dans les deux sens** : ces rappels ne comptent pas non plus dans les 3 du jour. Le budget limite les interruptions décidées par Lorakus ; celles-ci, l'utilisateur les a demandées. Sinon trois rappels personnels feraient taire une échéance, ou une notification annoncée après un « Plus tard » (D-Y).
+
+Le plafond de 10 par jour tient toujours, tous rappels comptés, et le rappel n'est jamais critique. « Plus tard » suit D-Y : une nouvelle notification au premier moment libre, elle aussi hors budget ; et l'heure choisie pour un autre rappel s'écarte de 15 minutes d'un rappel demandé.
 
 **Chat** : une carte de confirmation, comme pour tout outil qui écrit (amendement de l'ADR 0040).
 
-**Telegram : pas de carte.** Une idée s'y range déjà sans carte (ADR 0042) : c'est l'utilisateur lié qui écrit, l'effet est petit, borné et réversible. La réponse redit le texte, le jour, la date et l'heure compris ; « annule » (ou `/annuler`), reconnu sans modèle, retire le dernier rappel demandé sur Telegram qui n'a pas encore sonné, et dit lequel ; pendant une question, il abandonne seulement la demande en cours. S'il manque l'heure ou le texte, **une seule** question est posée ; la réponse est relue avec la phrase d'origine, gardée dix minutes dans la mémoire du worker. Une demande « rappelle-moi… » qui finit quand même en idée (modèle coupé, budget atteint) dit clairement que rien ne sonnera. Le message Telegram du rappel lui-même reste sans détail (ADR 0035).
+**Telegram : pas de carte.** Une idée s'y range déjà sans carte (ADR 0042) : c'est l'utilisateur lié qui écrit, l'effet est petit, borné et réversible. La réponse redit le texte, le jour, la date et l'heure compris ; « annule » (ou `/annuler`), reconnu sans modèle, retire le dernier rappel demandé sur Telegram encore à venir, et dit lequel ; pendant une question, il abandonne seulement la demande en cours. S'il manque l'heure ou le texte, **une seule** question est posée ; la réponse est relue avec la phrase d'origine, gardée dix minutes dans la mémoire du worker. Une demande « rappelle-moi… » qui finit quand même en idée (modèle coupé, budget atteint) dit clairement qu'il n'y aura pas de notification. Le message Telegram du rappel lui-même reste sans détail (ADR 0035).
 
-**Dans Ma journée**, le dernier rappel qui a sonné passe devant les autres cartes (trois au plus sont affichées) : le message Telegram dit seulement « ouvre Ma journée », la page doit donc le montrer.
+**Dans Ma journée**, le dernier rappel notifié passe devant les autres cartes (trois au plus sont affichées) : le message Telegram dit seulement « ouvre Ma journée », la page doit donc le montrer.
 
 Si aucun canal n'est actif, la carte du chat et la réponse Telegram préviennent que le rappel s'affichera seulement dans Ma journée.
 

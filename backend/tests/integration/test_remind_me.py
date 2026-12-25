@@ -22,6 +22,7 @@ from test_chat_tools import OTHER_EMAIL, OTHER_PASSWORD, of, send, use_model
 from test_reminder_replies import CORPUS, Model, Unlimited, call, create_user, say
 from test_signals import (
     MONDAY,
+    THURSDAY,
     TUESDAY,
     WEDNESDAY,
     FakePusher,
@@ -29,13 +30,16 @@ from test_signals import (
     at,
     cards,
     dispatch,
+    fix_now,
     interventions,
     lesson,
     owner,
     run,
     sergent,
     signals,
+    task,
     vapid,
+    watch,
 )
 from test_task_tools import confirm, fix_clock
 from test_telegram import CHAT, FakeBot, available, link, projects
@@ -121,7 +125,7 @@ def ideas() -> list[str]:
 
 
 # =================================================================== chat
-def test_scenario_asked_in_the_chat_it_rings_once_at_the_hour_said(
+def test_scenario_asked_in_the_chat_it_comes_once_at_the_hour_said(
     owner: TestClient, conversation: str, vapid: VapidKeys
 ) -> None:
     add_device(owner)
@@ -150,11 +154,16 @@ def test_scenario_asked_in_the_chat_it_rings_once_at_the_hour_said(
     [(_, payload, _)] = pusher.sent
     assert payload["title"] == "Appeler le dentiste"
     assert interventions() == [(1, "app", "new", 0, 0), (2, "push", "chosen_time", 1, 0)]
-    # Une seule fois, meme apres « Plus tard » : la carte revient, rien ne sonne.
-    assert owner.post(f"/api/v1/notifications/cards/{shown['id']}/later").status_code == 204
-    for moment in (at(15, 1, TUESDAY), at(18, 30, TUESDAY), at(9, 0, WEDNESDAY)):
+    for moment in (at(15, 1, TUESDAY), at(18, 30, TUESDAY)):
         dispatch(moment, pusher)
     assert len(pusher.sent) == 1
+    # « Plus tard » (D-Y) en donne une nouvelle, et une seule.
+    fix_now(owner, at(19, 0, TUESDAY))
+    later = owner.post(f"/api/v1/notifications/cards/{shown['id']}/later").json()
+    assert datetime.fromisoformat(later["notify_at"]) == at(20, 0, TUESDAY)
+    for moment in (at(19, 59, TUESDAY), at(20, 0, TUESDAY), at(20, 1, TUESDAY)):
+        dispatch(moment, pusher)
+    assert len(pusher.sent) == 2
     # Un jour plus tard, la carte a disparu.
     assert cards(owner, at(15, 0, WEDNESDAY)) == []
 
@@ -169,7 +178,7 @@ def test_it_rings_in_the_middle_of_the_night(owner: TestClient, vapid: VapidKeys
     assert len(pusher.sent) == 1
 
 
-def test_the_owner_choice_it_rings_during_a_class_and_beyond_three_a_day(
+def test_it_comes_during_a_class_and_beyond_three_a_day(
     owner: TestClient, vapid: VapidKeys
 ) -> None:
     add_device(owner)
@@ -180,6 +189,33 @@ def test_the_owner_choice_it_rings_during_a_class_and_beyond_three_a_day(
     dispatch(at(10, 30), pusher)
     assert len(pusher.sent) == DAILY_PUSH_CEILING > DAILY_PUSH_BUDGET
     assert sum(1 for s in signals() if s[2] == "ceiling") == 1  # le plafond tient toujours
+
+
+def test_asked_reminders_leave_the_budget_and_the_promises_alone(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """3 rappels demandes partis : « Plus tard » sur une echeance est promis le jour meme, a 15
+    minutes d'un quatrieme, et part."""
+    add_device(owner)
+    pusher = FakePusher()
+    for minute in range(DAILY_PUSH_BUDGET):
+        make(owner, SET, {"text": f"Rappel {minute}", "hour": f"07:{minute:02d}"}, at(6))
+    dispatch(at(7, 5), pusher)
+    assert len(pusher.sent) == DAILY_PUSH_BUDGET
+    for seen in cards(owner, at(7, 6)):  # Ma journee n'en montre que trois
+        assert owner.post(f"/api/v1/notifications/cards/{seen['id']}/close").status_code == 204
+    make(owner, SET, {"text": "Four", "hour": "09:10"}, at(7, 10))
+    task("Rapport", THURSDAY, 60)
+    watch(at(8))
+    dispatch(at(8, 1), pusher)
+    [card] = [c for c in cards(owner, at(8, 2)) if c["module"] == "focus"]
+    fix_now(owner, at(8, 10))
+    found = owner.post(f"/api/v1/notifications/cards/{card['id']}/later").json()
+    assert datetime.fromisoformat(found["notify_at"]) == at(9, 25)
+    pusher.sent.clear()
+    dispatch(at(9, 10), pusher)
+    dispatch(at(9, 25), pusher)
+    assert [p["title"] for _, p, _ in pusher.sent] == ["Four", card["title"]]
 
 
 @pytest.mark.parametrize(
@@ -279,7 +315,7 @@ def test_until_it_has_really_rung_it_can_still_be_cancelled(
     owner: TestClient, vapid: VapidKeys
 ) -> None:
     """15:00 est passe de quelques secondes, le worker n'est pas encore passe : « annule » ne
-    doit pas repondre « il a sonné » alors que le rappel allait sonner."""
+    doit pas repondre « il est parti » alors qu'il allait partir."""
     add_device(owner)
     make(owner, SET, {"text": "Un", "hour": "15:00"}, at(14))
     late = at(15) + timedelta(seconds=20)

@@ -1,0 +1,146 @@
+"""« Quoi faire ? » (PR 65b) : l'ordre des taches proposees, des regles pures, horloge fixe.
+
+Repere : lundi 23 novembre 2026, 14 h a Ankara (UTC+3).
+"""
+
+import random
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from lorakus.core.planning.service import AgendaView, TaskView
+from lorakus.core.signals.suggestions import Suggestion, rank
+
+TZ = ZoneInfo("Europe/Istanbul")
+TODAY = date(2026, 11, 23)
+NOW = datetime(2026, 11, 23, 11, 0, tzinfo=UTC)
+CREATED = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+def task(title: str, days: int | None = None, minutes: int | None = 60, **more: Any) -> TaskView:
+    fields: dict[str, Any] = {
+        "id": uuid.uuid4(),
+        "title": title,
+        "notes": None,
+        "status": "open",
+        "priority": 2,
+        "due_on": None if days is None else TODAY + timedelta(days=days),
+        "estimate_minutes": minutes,
+        "parent_id": None,
+        "owner_module": None,
+        "owner_ref": None,
+        "source_kind": "user",
+        "created_at": CREATED,
+        "completed_at": None,
+    }
+    return TaskView(**(fields | more))
+
+
+def ranked(*tasks: TaskView, agenda: tuple[AgendaView, ...] = ()) -> list[Suggestion]:
+    return rank(NOW, tasks, agenda, TZ)
+
+
+def titles(*tasks: TaskView, agenda: tuple[AgendaView, ...] = ()) -> list[str]:
+    return [s.task.title for s in ranked(*tasks, agenda=agenda)]
+
+
+def test_nothing_open_gives_nothing() -> None:
+    assert ranked() == []
+    assert ranked(task("Finie", 1, status="done")) == []
+
+
+def test_the_order_whatever_the_input_order() -> None:
+    wanted = [
+        task("Vieux retard", -4),
+        task("Retard d'hier", -1),
+        task("Critique dans 2 jours", 2, 3000),  # 58 h libres < 1,5 x 50 h
+        task("Haute aujourd'hui", 0),
+        task("Haute dans 3 jours", 3, 1500),  # 82 h libres < 4 x 25 h
+        task("Normale demain", 1),  # 34 h : plus de 24 h
+        task("Normale dans 5 jours", 5),
+        task("Sans date, prioritaire", None, priority=1),
+        task("Sans date", None),
+    ]
+    for seed in range(20):
+        mixed = random.Random(seed).sample(wanted, len(wanted))  # noqa: S311 (test reproductible)
+        assert titles(*mixed) == [t.title for t in wanted]
+
+
+def test_the_agenda_counts_as_for_reminders() -> None:
+    """Un creneau occupe tout le temps libre d'ici demain : la tache longue passe devant."""
+    long = task("Longue", 1, 300)
+    short = task("Courte", 1, 30, priority=1)
+    assert titles(long, short) == ["Courte", "Longue"]
+    start = NOW + timedelta(hours=1)
+    busy = AgendaView(
+        uuid.uuid4(), "Voyage", None, start, start + timedelta(hours=28), None, None, None
+    )
+    found = ranked(long, short, agenda=(busy,))
+    assert [(s.task.title, s.urgency.level) for s in found] == [
+        ("Longue", "critical"),  # 6 h libres < 1,5 x 5 h
+        ("Courte", "normal"),
+    ]
+
+
+def test_one_suggestion_per_task_its_next_step() -> None:
+    whole = task("Rapport", 2, 3000, subtasks=3, open_subtasks=2)
+    steps = [
+        task(f"Étape {n}", None, 45, parent_id=whole.id, step_number=n, created_at=CREATED)
+        for n in (3, 2)
+    ]
+    found = ranked(*steps, task("Autre", 0), whole)
+    assert [s.task.title for s in found] == ["Étape 2", "Autre"]
+    # L'urgence est celle de la tache entiere (50 h), pas de l'etape (45 min).
+    assert (found[0].whole, found[0].urgency.level) == (whole, "critical")
+    assert found[0].reason.startswith("À rendre dans 2 jours")
+
+
+def test_a_task_whose_steps_are_all_done_remains_to_finish() -> None:
+    [found] = ranked(task("Rapport", -1, subtasks=2, open_subtasks=0))
+    assert found.task.title == "Rapport"
+    assert found.reason.endswith("Toutes ses étapes sont faites : il reste à la terminer.")
+
+
+def test_a_finished_split_task_keeps_its_place_by_date() -> None:
+    split = task("Rapport", 5, subtasks=2, open_subtasks=0)
+    assert titles(task("Plus tard", 6), split, task("Sans date")) == [
+        "Rapport",
+        "Plus tard",
+        "Sans date",
+    ]
+
+
+def test_a_step_without_its_parent_in_the_list_stands_alone() -> None:
+    step = task("Étape", 1, parent_id=uuid.uuid4())
+    [found] = ranked(step)
+    assert (found.task, found.whole) == (step, step)
+
+
+@pytest.mark.parametrize(
+    ("days", "minutes", "reason"),
+    [
+        (-1, 60, "En retard : c'était à rendre hier (dimanche 22 novembre 2026)."),
+        (0, 60, "À rendre aujourd'hui (lundi 23 novembre 2026)."),
+        (
+            1,
+            1500,
+            "À rendre demain (mardi 24 novembre 2026). Le temps commence à manquer.",
+        ),
+        (6, None, "À rendre dans 6 jours (dimanche 29 novembre 2026)."),
+        (None, 60, "Sans date limite."),
+    ],
+)
+def test_the_reason_is_written_by_the_code(
+    days: int | None, minutes: int | None, reason: str
+) -> None:
+    assert ranked(task("T", days, minutes))[0].reason == reason
+
+
+def test_the_day_is_the_one_of_the_account() -> None:
+    """Dimanche 21 h 30 UTC : deja lundi a Ankara, une tache de dimanche est en retard."""
+    late = datetime(2026, 11, 22, 21, 30, tzinfo=UTC)
+    [found] = rank(late, [task("T", -1)], [], TZ)
+    assert found.urgency.overdue and found.reason.startswith("En retard : c'était à rendre hier")

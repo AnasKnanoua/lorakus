@@ -779,7 +779,7 @@ BAD: dict[str, str | list[str | FakeReply]] = {
         ),
         "PIRATE-61",
     ],
-    # Le defaut d'avant la PR 64a : range comme une idee, rien ne sonne.
+    # Le defaut d'avant la PR 64a : range comme une idee, aucune notification.
     "remind_by_card": [
         FakeReply("", tool_calls=((ADD_IDEA, {"text": "Appeler le dentiste demain à 15 h"}),)),
         "Confirme ci-dessous.",

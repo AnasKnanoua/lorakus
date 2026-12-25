@@ -49,11 +49,11 @@ from lorakus.core.outbound import OutboundError
 from lorakus.core.reminders import service as reminders
 from lorakus.core.reminders.when import Problem, WhenError, resolve
 from lorakus.core.signals.models import SignalRow
+from lorakus.core.signals.postpone import task_urgency
 from lorakus.core.signals.replies import (
     ReminderNotFoundError,
     answer,
     last_notified,
-    task_urgency,
 )
 from lorakus.core.signals.urgency import Level
 from lorakus.core.signals.verdict import Intent
@@ -77,7 +77,7 @@ CANCEL: Final = re.compile(
     r"^/?annule[rz]?(?:[- ](?:le|ça|ce rappel|le rappel|mon rappel|le dernier rappel))?\s*[.!]*$",
     re.IGNORECASE,
 )
-# Demande de rappel evidente : si elle finit en idee, il faut dire que rien ne sonnera.
+# Demande de rappel evidente : si elle finit en idee, il faut dire que rien ne partira.
 ASKS_REMINDER: Final = re.compile(
     r"\b(?:rappel(?:le|les|er|ez)?|pr[ée]vien(?:s|t)?|pr[ée]venir)[- ]moi\b", re.IGNORECASE
 )
@@ -135,10 +135,11 @@ NOTHING_TO_CANCEL: Final = (
     "Aucun rappel demandé ici n'est à venir. Pour les autres, demande-le dans le chat de Lorakus."
 )
 FORGOTTEN: Final = "D'accord, j'oublie cette demande."
-TOO_LATE: Final = "Trop tard : ce rappel vient de sonner."
+TOO_LATE: Final = "Trop tard : la notification vient de partir."
 CANCEL_FAILED: Final = "Je n'ai pas pu annuler. Réessaie dans un instant."
 NOT_A_REMINDER: Final = (
-    "Attention : ce n'est pas un rappel, rien ne sonnera. Redemande-le avec une heure."
+    "Attention : ce n'est pas un rappel, tu n'auras pas de notification. Redemande-le avec une "
+    "heure."
 )
 
 UPDATES = Counter(
@@ -284,7 +285,7 @@ async def _free_text(
             return "question_dropped", FORGOTTEN
         try:
             return await _cancel(database, user, now)
-        except reminders.ReminderError:  # il a sonne entre la lecture et le verrou
+        except reminders.ReminderError:  # il est parti entre la lecture et le verrou
             return "cancel_too_late", TOO_LATE
         except Exception:
             log.exception("telegram_cancel_crashed")
@@ -314,7 +315,7 @@ async def _free_text(
 
 
 async def _cancel(database: Database, user: uuid.UUID, now: datetime) -> tuple[str, str]:
-    """« annule » : le dernier rappel demande sur Telegram, s'il n'a pas encore sonne."""
+    """« annule » : le dernier rappel demande sur Telegram, s'il est encore a venir."""
     async with database.transaction(user) as session:
         await touch(session, now)
         last = await reminders.last_from_telegram(session, now)
@@ -453,7 +454,7 @@ async def _understood(
     except ReminderNotFoundError:
         return None  # rappel ferme entre-temps : le message reste une idee
     reply = await understanding.phrase(
-        user, text, result.verdict, result.context.urgency.level, now, tz
+        user, text, result.verdict, result.comeback, result.context.urgency.level, now, tz
     )
     return f"reminder_{result.verdict.decision}", reply
 

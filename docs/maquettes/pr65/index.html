@@ -506,7 +506,7 @@ class App{
   begin(id){this.one('run',id)}
   finish(id){const x=this.find(id);if(x.k==='projet'){next(x)[1]=1;this.home();this.say('Étape terminée.')}else this.one('time',id)}
   closed(id){this.d.devoir=this.d.devoir.filter(x=>x.id!==id);this.home();this.say('Terminé. Rangé dans les archives.')}
-  later(){this.home();this.say('D\'accord, je te le redis dans 3 heures.')}
+  later(){this.home();this.say('D\'accord, je te le redis quand ton agenda se libère.')}
   lockScreen(){this.closePages();this.lock.hidden=false;this.lock.innerHTML=`<p>${cap(DF.format(NOW))}</p><time>17:10</time><button class="notif" data-do="openNotif"><span class="orb"></span><span><b>Commence tes exercices de probabilités</b><small>Pour vendredi, environ 1 h 30.</small></span></button><p class="hint">Touche la notification</p>`}
   openNotif(){this.lock.hidden=true;this.start()}
 
@@ -553,7 +553,7 @@ class App{
       tg:['Telegram','Reçois aussi tes rappels sur Telegram.',[],['Lier Telegram']],
       mem:['Mémoire','Ce que Lorakus a retenu de toi. Rien n\'entre sans ton accord.',['Préfère réviser le soir|À confirmer','Cherche un stage pour l\'été|À confirmer','Étudie l\'informatique|Études','Fait de la photo|Loisirs'],['Rechercher','Ajouter','Tout oublier']],
       cours:['Cours','Pour reconnaître tes matières quand tu écris.',COURSES,['Ajouter un cours']],
-      cal:['Calendriers','Lus pour ne pas te déranger pendant un cours. Jamais modifiés.',['Université|42 créneaux, mis à jour il y a 10 min'],['Mettre à jour','Ajouter un calendrier']],
+      cal:['Calendriers','Lus pour calculer ton temps libre. Jamais modifiés.',['Université|42 créneaux, mis à jour il y a 10 min'],['Mettre à jour','Ajouter un calendrier']],
       conv:['Conversations','Tes anciens échanges.',["Préparer l'oral d'anglais|Hier",'Idées pour le club photo|Lundi','Comprendre les pointeurs|28 décembre'],['Nouvelle conversation','Tout supprimer']],
       archives:['Terminé et archivé','',['Exposé sur la Révolution|Terminé le 18 décembre','Refaire mon CV|Projet terminé','Apprendre le morse|Idée archivée'],[]],
       data:['Mes données','Tout ce que Lorakus garde sur toi.',[],['Exporter mes données','Supprimer les conversations']],

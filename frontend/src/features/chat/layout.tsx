@@ -12,12 +12,15 @@ export interface LayoutState {
   openDrawer: () => void;
   sidebarCollapsed: boolean;
   expandSidebar: () => void;
+  /** Ouvre « Noter une idée », le bouton toujours visible (features/capture). */
+  openCapture: () => void;
 }
 
 export const LayoutContext = createContext<LayoutState>({
   openDrawer: () => undefined,
   sidebarCollapsed: false,
   expandSidebar: () => undefined,
+  openCapture: () => undefined,
 });
 
 /**

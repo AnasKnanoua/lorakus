@@ -34,6 +34,7 @@ from lorakus.ai.router import AIInterruptedError, AIRefusedError, AIUnavailableE
 from lorakus.ai.structured import StructuredOutputError, complete_structured
 from lorakus.core.account.dates import day_and_time, french_date
 from lorakus.core.reminders.when import Said
+from lorakus.core.signals.postpone import Comeback, describe
 from lorakus.core.signals.urgency import Level
 from lorakus.core.signals.verdict import Verdict
 from lorakus.core.telegram.prompts import REPLY_SYSTEM, UNDERSTAND_SYSTEM
@@ -96,26 +97,31 @@ def _clock(moment: datetime, now: datetime, tz: ZoneInfo) -> str:
     return found.removeprefix("aujourd'hui ")
 
 
-def fixed_reply(verdict: Verdict, now: datetime, tz: ZoneInfo, app_url: str) -> str:
+def fixed_reply(
+    verdict: Verdict, comeback: Comeback | None, now: datetime, tz: ZoneInfo, app_url: str
+) -> str:
     """Le texte fixe d'un verdict : sans le modele, et sans aucun detail du rappel."""
     reason = verdict.reason
-    snooze = _clock(verdict.snooze_until, now, tz) if verdict.snooze_until else None
+    again = describe(comeback, now, tz) if comeback is not None else ""
     latest = _clock(verdict.latest_start, now, tz) if verdict.latest_start else None
     if reason in ("postponed", "no_deadline", "cannot_no_deadline"):
-        return f"D'accord, plus tard. Je te le remets dans Ma journée {snooze}."
+        return f"D'accord, plus tard. {again}".rstrip()
     if reason == "cannot_postponed":
         return (
-            f"D'accord pour plus tard ({snooze}), mais l'échéance ne bouge pas. Pour la "
-            "déplacer ou y renoncer, c'est dans Ma journée."
+            f"D'accord, plus tard. {again} L'échéance ne bouge pas : pour la déplacer ou y "
+            "renoncer, c'est dans Ma journée."
         )
     if reason == "no_time":
-        return "Non : il ne te reste plus assez de temps avant l'échéance. Mets-t'y maintenant."
+        return (
+            "Non : il ne te reste plus assez de temps avant l'échéance. Mets-t'y maintenant. "
+            f"{again}"
+        ).rstrip()
     if reason == "overdue":
-        return "Non : c'est déjà en retard. Mets-t'y dès que tu peux."
+        return f"Non : c'est déjà en retard. Mets-t'y dès que tu peux. {again}".rstrip()
     if reason in ("too_late", "after_deadline"):
         if latest is None:
-            return "Non : ce serait trop tard. Mets-t'y maintenant."
-        return f"Trop tard : commence au plus tard {latest} pour finir à temps."
+            return f"Non : ce serait trop tard. Mets-t'y maintenant. {again}".rstrip()
+        return f"Trop tard : commence au plus tard {latest} pour finir à temps. {again}".rstrip()
     if reason == "done_unverified":
         return (
             f"Bravo. Coche-la dans Ma journée pour que je ne te la rappelle plus : {app_url}/today"
@@ -198,18 +204,15 @@ class Understanding:
         user_id: uuid.UUID,
         text: str,
         verdict: Verdict,
+        comeback: Comeback | None,
         urgency: Level,
         now: datetime,
         tz: ZoneInfo,
     ) -> str:
         """Le verdict formule par le modele ; le texte fixe s'il ne peut pas, ou s'il ecrit
         trop, ou un lien."""
-        fixed = fixed_reply(verdict, now, tz, self.app_url)
+        fixed = fixed_reply(verdict, comeback, now, tz, self.app_url)
         facts = [f"Verdict : {MEANING.get(verdict.reason, 'noté.')}", f"Urgence : {urgency}."]
-        if verdict.snooze_until is not None:
-            facts.append(
-                f"Le rappel revient dans Ma journée {_clock(verdict.snooze_until, now, tz)}."
-            )
         if verdict.latest_start is not None and verdict.decision == "insist":
             facts.append(f"Heure limite pour commencer : {_clock(verdict.latest_start, now, tz)}.")
         request = ChatRequest(
@@ -247,5 +250,7 @@ class Understanding:
             return fixed
         if verdict.reason == "done_unverified":
             reply += f" {self.app_url}/today"  # le lien est ajoute par le code, jamais ecrit
+        if comeback is not None:  # l'heure annoncee aussi : le modele pourrait se tromper
+            reply += f" {describe(comeback, now, tz)}"
         REPLIES.labels(source="model").inc()
         return reply

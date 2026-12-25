@@ -42,7 +42,7 @@ SIGNAL_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{1,30}\.[a-z][a-z0-9_]{1,60}$")
 URL: Final = re.compile(r"^/[a-z]+(/[a-z0-9_-]+)*$")
 Kind = Literal["scheduled", "contextual", "proactive"]
 DataClass = Literal["public", "personal", "sensitive"]
-CardAction = Literal["seen", "close", "later"]
+CardAction = Literal["seen", "close"]
 # Ou en est un rappel ouvert depuis une notification, du plus definitif au moins definitif :
 # sa tache n'existe plus, elle est terminee, il a ete arrete (« Je commence », « OK »), il
 # n'est plus d'actualite (expire, retire), ou il attend une reponse.
@@ -51,7 +51,6 @@ CardState = Literal["gone", "done", "closed", "over", "open"]
 MAX_LIFETIME: Final = timedelta(days=14)
 MAX_FACTS: Final = 12
 MAX_CARDS: Final = 3  # cartes affichees a la fois (ADR 0028)
-SNOOZE: Final = timedelta(hours=3)  # « Plus tard »
 MAX_DEVICES: Final = 10
 TEST_LIFETIME: Final = timedelta(minutes=10)
 
@@ -229,7 +228,7 @@ async def open_tasks_among(session: AsyncSession, ids: set[uuid.UUID]) -> set[uu
 
 async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
     """Cartes du niveau 1 a montrer maintenant : les plus fortes d'abord, 3 au plus. Le dernier
-    rappel demande (« rappelle-moi de… ») passe devant : il vient de sonner, et un message
+    rappel demande (« rappelle-moi de… ») passe devant : il vient de partir, et un message
     Telegram ne dit rien d'autre que « ouvre Ma journée ».
 
     Une carte dont la tache a ete terminee ou supprimee entre-temps n'est plus montree,
@@ -325,13 +324,11 @@ async def get_card(session: AsyncSession, signal_id: uuid.UUID, now: datetime) -
 async def act_on_card(
     session: AsyncSession, signal_id: uuid.UUID, action: CardAction, now: datetime
 ) -> bool:
-    """Vue (affichee), fermee (« OK ») ou repoussee (« Plus tard », 3 h) ; False si inconnue.
-    Toute reaction compte comme vue : la politique n'escalade plus jamais cette cause."""
+    """Vue (affichee) ou fermee (« OK ») ; False si inconnue. « Plus tard » : postpone.py.
+    La politique n'escalade plus une carte vue, sauf si elle a ete repoussee."""
     values: dict[str, Any] = {"seen_at": func.coalesce(SignalRow.seen_at, now)}
     if action == "close":
         values["closed_at"] = func.coalesce(SignalRow.closed_at, now)
-    elif action == "later":
-        values["snoozed_until"] = now + SNOOZE
     result = await session.execute(
         update(SignalRow)
         .where(SignalRow.id == signal_id, SignalRow.name != TEST_SIGNAL)
@@ -372,7 +369,7 @@ async def explain(session: AsyncSession, signal_id: uuid.UUID) -> Explanation | 
     decisions = await session.scalars(
         select(InterventionRow)
         .where(InterventionRow.signal_id == signal_id)
-        .order_by(InterventionRow.level)
+        .order_by(InterventionRow.created_at, InterventionRow.level)
     )
     return Explanation(
         module=row.module,

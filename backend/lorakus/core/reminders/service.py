@@ -83,7 +83,7 @@ def spoken(moment: datetime, now: datetime, tz: ZoneInfo) -> str:
 
 
 def _pending(now: datetime):
-    """Pas encore sonnes : le dispatch n'a pas conclu. A l'heure dite passee de quelques
+    """Pas encore partis : le dispatch n'a pas conclu. A l'heure dite passee de quelques
     secondes, un rappel que le worker n'a pas encore pris s'annule donc toujours."""
     return (
         SignalRow.module == MODULE,
@@ -102,7 +102,7 @@ async def upcoming(session: AsyncSession, now: datetime) -> list[Reminder]:
 
 
 async def get(session: AsyncSession, reminder_id: uuid.UUID, now: datetime) -> Reminder:
-    """Un rappel a venir ; ReminderError s'il a sonne, est annule ou inconnu."""
+    """Un rappel a venir ; ReminderError s'il est parti, annule ou inconnu."""
     return _view(await _row(session, reminder_id, now))
 
 
@@ -177,7 +177,7 @@ async def can_ring(session: AsyncSession) -> bool:
 
 
 async def last_from_telegram(session: AsyncSession, now: datetime) -> Reminder | None:
-    """Le dernier rappel demande sur Telegram et pas encore sonne (« annule »)."""
+    """Le dernier rappel demande sur Telegram et encore a venir (« annule »)."""
     row = await session.scalar(
         select(SignalRow)
         .where(*_pending(now), SignalRow.dedup_key.startswith("reminder:telegram:"))
@@ -197,7 +197,7 @@ async def _row(
     query = select(SignalRow).where(SignalRow.id == reminder_id, *_pending(now))
     row = await session.scalar(query.with_for_update() if lock else query)
     if row is None:
-        raise ReminderError("Ce rappel n'est plus à venir : il a sonné ou a été annulé.")
+        raise ReminderError("Ce rappel n'est plus à venir : il est déjà parti ou a été annulé.")
     return row
 
 

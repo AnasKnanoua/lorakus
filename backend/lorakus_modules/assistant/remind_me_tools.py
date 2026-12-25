@@ -72,7 +72,7 @@ async def _spoken(call: ToolCall, moment: datetime) -> str:
 
 async def _frozen(call: ToolCall, said: Said) -> Said:
     """L'instant dit, en date et heure exactes. La seule nuit ou une heure existe deux fois, la
-    carte ne saurait pas dire laquelle : demander, plutot que sonner une heure trop tot."""
+    carte ne saurait pas dire laquelle : demander, plutot que notifier une heure trop tot."""
     tz, now = await user_timezone(call.session), call.ports.clock()
     moment = await _when(call, said)
     fixed = exact(moment, tz)
@@ -178,11 +178,11 @@ async def _cancel(call: ToolCall, args: ReminderIn) -> dict[str, Any]:
 REMIND_ME_TOOLS: Final = [
     ToolSpec(
         "assistant.set_reminder",
-        "Propose un rappel qui sonnera à l'heure dite. À utiliser chaque fois que l'utilisateur "
-        "demande qu'on lui rappelle quelque chose (« rappelle-moi de… », « préviens-moi à… ») : "
-        "jamais une tâche ni une idée à la place. Donne les mots du moment tels quels, sans "
-        "calculer de date : Lorakus la calcule et l'écrit sur la carte. Rien n'est créé tant "
-        "que l'utilisateur ne l'a pas confirmée.",
+        "Propose un rappel : une notification à l'heure dite. À utiliser chaque fois que "
+        "l'utilisateur demande qu'on lui rappelle quelque chose (« rappelle-moi de… », "
+        "« préviens-moi à… ») : jamais une tâche ni une idée à la place. Donne les mots "
+        "du moment tels quels, sans calculer de date : Lorakus la calcule et l'écrit "
+        "sur la carte. Rien n'est créé tant que l'utilisateur ne l'a pas confirmée.",
         "write",
         SetIn,
         _set,

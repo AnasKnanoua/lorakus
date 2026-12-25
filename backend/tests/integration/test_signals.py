@@ -258,7 +258,9 @@ def test_scenario_4_one_reminder_then_one_notification_only_if_ignored(
     assert homework is not None
 
 
-def test_a_card_seen_or_postponed_never_rings(owner: TestClient, vapid: VapidKeys) -> None:
+def test_a_card_seen_never_notifies_and_a_postponed_one_comes_back(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
     task("Seen", WEDNESDAY)
     task("Later", WEDNESDAY)
     watch(at(8))
@@ -267,14 +269,15 @@ def test_a_card_seen_or_postponed_never_rings(owner: TestClient, vapid: VapidKey
     seen, later = sorted(cards(owner, at(8, 2)), key=lambda c: c["body"], reverse=True)
     assert owner.post(f"{BASE}/cards/{seen['id']}/seen").status_code == 204
     fix_now(owner, at(8, 3))
-    assert owner.post(f"{BASE}/cards/{later['id']}/later").status_code == 204
-    # « Plus tard » : cachee 3 heures, puis de retour.
+    assert owner.post(f"{BASE}/cards/{later['id']}/later").status_code == 200
+    # « Plus tard » : cachee jusqu'a l'heure choisie (agenda vide : dans une heure).
     assert [c["id"] for c in cards(owner, at(9))] == [seen["id"]]
-    assert {c["id"] for c in cards(owner, at(11, 4))} == {seen["id"], later["id"]}
+    assert {c["id"] for c in cards(owner, at(9, 5))} == {seen["id"], later["id"]}
     pusher = FakePusher()
+    dispatch(at(9, 5), pusher)
     dispatch(at(10, 0, TUESDAY), pusher)
-    assert pusher.sent == []
-    assert sorted(s[2] for s in signals()) == ["postponed", "seen"]
+    assert [sent[1]["tag"] for sent in pusher.sent] == [later["id"]]
+    assert sorted(s[2] for s in signals()) == ["postponed_due", "seen"]
     # « OK » : fermee pour de bon.
     fix_now(owner, at(10, 1, TUESDAY))
     assert owner.post(f"{BASE}/cards/{seen['id']}/close").status_code == 204
@@ -327,18 +330,23 @@ def test_an_overdue_task_rings_at_once_even_at_night(owner: TestClient, vapid: V
     assert watch(at(9, 10))["withdrawn"] == 1
 
 
-def test_an_agenda_slot_holds_the_notification_until_it_ends(
-    owner: TestClient, vapid: VapidKeys
-) -> None:
+def test_the_agenda_still_counts_in_the_urgency(owner: TestClient) -> None:
+    """8 h de travail pour demain soir : large sans cours, urgent avec 10 h de cours lundi."""
+    task("Rapport", TUESDAY, 480)
+    lesson(at(9), at(19))
+    watch(at(8))
+    assert dispatch(at(8, 1), None) == {"level1_pending_high": 1}
+
+
+def test_a_class_does_not_hold_the_notification(owner: TestClient, vapid: VapidKeys) -> None:
+    """D-X, choix du proprietaire : une notification peut arriver pendant un cours."""
     task("Rapport", THURSDAY)
     watch(at(8))
     dispatch(at(8, 1), None)
     add_device(owner)
     lesson(at(9, 0, TUESDAY), at(12, 0, TUESDAY))
     pusher = FakePusher()
-    dispatch(at(10, 0, TUESDAY), pusher)
-    assert pusher.sent == [] and signals()[0][2] == "in_event"
-    dispatch(at(12, 0, TUESDAY), pusher)
+    assert dispatch(at(10, 0, TUESDAY), pusher) == {"ignored_24h": 1}
     assert len(pusher.sent) == 1
 
 

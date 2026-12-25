@@ -2,7 +2,7 @@
 
 Alertes (avertissements, composant `worker` : `LorakusWorkerDown` les masque) : `LorakusSignalsDispatchLate`, `LorakusSignalsDispatchErrors`, `LorakusInterventionDuplicate`, `LorakusNotificationsFailing`, `LorakusTelegramPollStopped`.
 
-Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements, puis ADR 0044 (quand prévenir : urgence, agenda, budget ; plus de plage de travail, et le sommeil ne retient plus rien depuis D-T : une notification en pleine nuit est normale).
+Préparer la session : [README](README.md#session). Fonctionnement : ADR 0042 et ses amendements, puis ADR 0044 (quand prévenir : urgence, qui tient compte de l'agenda, et budget ; plus de plage de travail ; ni le sommeil (D-T) ni un cours (D-X) ne retiennent plus rien : une notification en pleine nuit ou pendant un cours est normale, et la raison `in_event` n'existe plus que sur des signaux anciens).
 
 ## Symptôme
 
@@ -23,8 +23,8 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 | `outcome` | Ce qui se passe |
 | --- | --- |
 | `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure. Jamais pour `revision.daily_session` ni `core.reminder` (« rappelle-moi de… »), qui partent à l'heure choisie (raison `chosen_time`) |
-| `in_event` | Un créneau de l'agenda est en cours ; la notification attend sa fin, sauf urgence critique et rappel demandé (`core.reminder`) |
-| `budget` | Déjà 3 notifications aujourd'hui (jour local) ; seuls une urgence critique et un rappel demandé (`core.reminder`) passent |
+| `postponed` | « Plus tard » touché : la notification part à `next_check_at`, l'heure annoncée à l'écran (raison `postponed_due`). Statut `done` : aucune n'était promise (pas d'appareil, ou plus de place avant la fin du rappel) |
+| `budget` | Déjà 3 notifications aujourd'hui (jour local), en comptant celles annoncées après un « Plus tard » ; seuls une urgence critique et un rappel demandé (`core.reminder`, qui n'y compte pas) passent |
 | `ceiling` | Déjà 10 notifications aujourd'hui : plafond de sûreté, aucune exception ; voir `lorakus_interventions_total` (une boucle ?) |
 
 ## Vérifications
@@ -44,7 +44,7 @@ dc logs --since 2h worker 2>&1 | grep -E 'signal_dispatch_crashed|intervention_d
 Signaux en cours et dernières interventions (aucun texte de rappel, seulement les états) :
 
 ```bash
-dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select name, status, outcome, next_check_at, locked_until from lorakus.core_signals where status = 'active' order by next_check_at limit 20" -c "select level, channel, reason, delivered, failed, created_at from lorakus.core_interventions order by created_at desc limit 20" </dev/null
+dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select name, status, outcome, postponements, next_check_at, locked_until from lorakus.core_signals where status = 'active' order by next_check_at limit 20" -c "select level, round, channel, reason, delivered, failed, created_at from lorakus.core_interventions order by created_at desc limit 20" </dev/null
 ```
 
 Appareils en échec (jamais l'adresse d'abonnement) :
@@ -71,6 +71,7 @@ dc exec -T worker python -c 'import json, os, urllib.request; t = os.environ["LO
 | --- | --- |
 | `signals.dispatch` absent ou en `failed` dans Procrastinate | Le job plante avant la fin (base injoignable : [api-down](api-down.md)) ou n'est plus enregistré (régression : [deploy-failed](deploy-failed.md)) |
 | `signal_dispatch_crashed` répété pour le même signal | Bogue sur un cas précis (module retiré, sujet supprimé entre deux passages, donnée inattendue) |
+| Une notification annoncée après « Plus tard » n'est pas partie, après un retour à la version d'avant | L'ancienne version ferme les rappels repoussés ; la carte revient dans Ma journée, sans notification |
 | Doublon refusé juste après un déploiement | Deux workers en même temps pendant la bascule ; un seul cas isolé est sans conséquence |
 | Doublon refusé hors déploiement | Bail trop court pour un envoi lent (`LEASE`, 2 minutes) ou bogue de réservation : à corriger |
 | `push_refused` ou `push_transport_failed` sur un appareil, les autres passent | Service de notification de cet appareil indisponible, ou abonnement abîmé : le retirer et le réactiver depuis la page Notifications |
@@ -80,7 +81,7 @@ dc exec -T worker python -c 'import json, os, urllib.request; t = os.environ["LO
 | `telegram_poll_failed reason=unauthorized` (401) | Jeton révoqué dans BotFather |
 | `telegram_poll_failed reason=unreadable` ou `rejected` | Réponse inattendue de Telegram (changement d'API) |
 | Une réponse au bot (« je sors, je ferai en rentrant ») est rangée comme idée | Voulu si aucun rappel n'a été notifié dans les 12 dernières heures. Sinon, le modèle n'a pas pu répondre : `telegram_understand_skipped reason=kill_switch`, `budget`, `rate_limited` ou `no_provider`, ou `telegram_understand_invalid` (réponse illisible) ; au démarrage du worker, `telegram_understanding enabled=false` = aucune clé d'IA dans le worker. Rien n'est perdu : le message est dans la boîte à idées |
-| « Rappelle-moi de… » reçoit « ce n'est pas un rappel, rien ne sonnera » | Le modèle n'a pas pu répondre, ou n'a pas reconnu une demande de rappel : mêmes causes et mêmes lignes de journal que ci-dessus. Le message est dans la boîte à idées ; le chat de Lorakus reste possible |
+| « Rappelle-moi de… » reçoit « ce n'est pas un rappel, aucune notification ne partira » | Le modèle n'a pas pu répondre, ou n'a pas reconnu une demande de rappel : mêmes causes et mêmes lignes de journal que ci-dessus. Le message est dans la boîte à idées ; le chat de Lorakus reste possible |
 | `telegram_cancel_crashed` | Erreur inattendue en annulant un rappel ; l'utilisateur a reçu « Je n'ai pas pu annuler », le rappel est toujours là |
 | `telegram_understand_crashed` | Erreur inattendue en comprenant un message ; le message a été rangé comme idée. Ouvrir une PR avec un test qui reproduit le cas |
 

@@ -10,13 +10,13 @@ import { Button } from "@/components/ui/button";
 const OUTCOMES: Record<string, string> = {
   level1_pending: "La carte attend d'être vue : une notification ne partira qu'après 24 heures sans réponse.",
   level1_pending_high: "L'échéance approche : une notification partira après 3 heures sans réponse.",
-  in_event: "Tu es pris par un événement de ton agenda : la notification attend sa fin.",
   ceiling: "Dix notifications aujourd'hui : plus rien avant demain, quelle que soit l'urgence.",
   critical: "Rappel critique : une notification est partie tout de suite ; il n'y en aura pas d'autre.",
   ignored_3h: "Une notification est partie ; il n'y en aura pas d'autre.",
   seen: "Tu as vu la carte : aucune notification ne suivra.",
   closed: "Tu as fermé la carte : aucune notification ne suivra.",
-  postponed: "Tu l'as repoussée : aucune notification ne suivra.",
+  postponed: "Tu l'as repoussée : si une notification a été annoncée, elle partira à cette heure.",
+  postponed_due: "La nouvelle notification est partie ; il n'y en aura pas d'autre, sauf si tu touches encore « Plus tard ».",
   escalated: "Une notification est partie ; il n'y en aura pas d'autre.",
   ignored_24h: "Une notification est partie ; il n'y en aura pas d'autre.",
   budget: "Trois notifications aujourd'hui : plus aucune avant demain, sauf urgence critique.",
@@ -35,6 +35,7 @@ const DECISIONS: Record<string, string> = {
   new: "carte ajoutée à Ma journée",
   ignored_24h: "carte non vue pendant 24 heures",
   ignored_3h: "carte non vue pendant 3 heures, échéance proche",
+  postponed_due: "après « Plus tard », à l'heure annoncée",
   chosen_time: "à l'heure que tu as choisie, sans attendre 24 heures",
   critical: "rappel critique : échéance dépassée ou plus assez de temps libre avant elle",
   test: "notification de test demandée",
@@ -86,7 +87,7 @@ function WhyBody({ why, timeZone }: { why: ReminderWhy; timeZone: string }) {
       <Block title="Décisions">
         <ul className="flex flex-col gap-1">
           {why.interventions.map((step) => (
-            <li key={step.level}>
+            <li key={step.at + String(step.level)}>
               <span className="first-letter:uppercase">{at(step.at, timeZone)}</span>
               {" : "}
               {step.channel === "app"

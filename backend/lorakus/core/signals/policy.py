@@ -1,31 +1,34 @@
 """InterventionPolicy (ADR 0014, 0019, 0029, 0042 et 0044) : le seul composant qui decide
 d'interrompre l'utilisateur.
 
-Des fonctions pures : elles recoivent l'etat d'un signal, ce qui l'entoure (urgence, agenda,
-budget) et l'instant, et rendent une decision. Aucune base, aucun reseau,
-aucun LLM : la decision est reproductible et se teste scenario par scenario, horloge fixe.
+Des fonctions pures : elles recoivent l'etat d'un signal, ce qui l'entoure (urgence, budget)
+et l'instant, et rendent une decision. Aucune base, aucun reseau, aucun LLM : la decision est
+reproductible et se teste scenario par scenario, horloge fixe.
 
 Deux niveaux (le niveau 3, les pactes, arrive en P12) :
 
 - **Niveau 1, discret** : une carte dans l'application (« Ma journee »). Aucune notification,
   donc aucune autre condition : elle attend que l'utilisateur ouvre l'application.
 - **Niveau 2, ferme** : une notification sur les appareils abonnes, une fois par cause,
-  seulement si la carte n'a ete ni vue, ni fermee, ni repoussee.
+  seulement si la carte n'a ete ni vue, ni fermee. « Plus tard » en demande une nouvelle, une
+  seule, a l'heure annoncee (D-Y, postpone.py).
 
 Quand une notification peut partir (ADR 0044, remplace D1 : aucune plage de travail a
 donner, aucune heure supposee) :
 
 1. delai apres la carte selon l'urgence : 24 h (normale), 3 h (haute), aucun (critique) ;
    deux exceptions, nommees (NO_CARD_DELAY) : le rappel quotidien de revision et le rappel
-   demande (« rappelle-moi de… »), dont l'utilisateur a choisi l'heure ;
-2. pendant un creneau de l'agenda : attendre sa fin, sauf urgence critique, et sauf le rappel
-   demande (ON_TIME) ;
-3. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire),
-   le rappel demande aussi (ON_TIME) ;
-4. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
+   demande (« rappelle-moi de… »), dont l'utilisateur a choisi l'heure ; aucun delai non plus
+   pour un rappel repousse, dont l'heure a ete annoncee ;
+2. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
+   une place promise a un rappel repousse n'est pas prise par un autre ; le rappel demande
+   (ON_TIME) est hors budget : il part a l'heure dite et ne prend la place d'aucun autre ;
+3. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
 
 Le sommeil et l'inactivite ne retiennent rien (D-T, 2026-12-24) : une notification peut partir
-la nuit. Aucune regle ne lit l'heure de la journee ni l'activite de l'utilisateur.
+la nuit. Un cours ou un rendez-vous non plus (D-X, 2026-12-25) : l'agenda ne sert plus qu'a
+calculer le temps libre, donc l'urgence. Aucune regle ne lit l'heure de la journee, le creneau
+en cours ni l'activite de l'utilisateur.
 """
 
 from dataclasses import dataclass
@@ -47,12 +50,12 @@ TEST_SIGNAL: Final = "core.push_test"
 # Exception NOMMEE au delai apres la carte (ADR 0044, D-V) : l'utilisateur a choisi l'heure de
 # ce rappel, attendre 24 h le ferait partir le lendemain. Par nom de signal, jamais pour une
 # urgence ou un module entier ; liste figee par un test. Un signal de cette liste n'est jamais
-# critique : il attend la fin d'un creneau et compte dans le budget, toujours.
+# critique : il compte dans le budget, sauf s'il est aussi dans ON_TIME.
 USER_REMINDER: Final = "core.reminder"  # « rappelle-moi de… » (lorakus.core.reminders)
 NO_CARD_DELAY: Final = frozenset({"revision.daily_session", USER_REMINDER})
-# Second choix NOMME, distinct du premier (PR 64a) : ces signaux sonnent a l'heure dite meme
-# pendant un creneau de l'agenda et au-dela des 3 notifications par jour. Retirer un nom d'ici
-# suffit a le ramener aux regles communes. Le plafond de 10 s'applique toujours.
+# Second choix NOMME, distinct du premier (D-Z) : ces signaux sont hors du budget de 3 par jour,
+# dans les deux sens. Retirer un nom d'ici suffit a le ramener aux regles communes. Le plafond
+# de 10 s'applique toujours.
 ON_TIME: Final = frozenset({USER_REMINDER})
 
 Action = Literal["app", "push", "wait", "done", "expire"]
@@ -70,7 +73,7 @@ class SignalState:
     closed_at: datetime | None = None
     snoozed_until: datetime | None = None
     level1_at: datetime | None = None  # carte creee (niveau 1)
-    level2_done: bool = False  # notification deja decidee (niveau 2)
+    level2_done: bool = False  # notification deja decidee, depuis le dernier report
 
 
 @dataclass(frozen=True)
@@ -78,10 +81,11 @@ class Surroundings:
     """Ce qui entoure la decision."""
 
     next_day_start: datetime  # debut du jour local suivant (instant UTC)
-    pushes_today: int
+    pushes_today: int  # toutes, pour le plafond
+    budget_used: int  # celles qui comptent dans les 3 du jour (pas les rappels demandes)
     devices: int
+    reserved_today: int = 0  # promises aux rappels repousses, pas encore parties
     urgency: Urgency = NORMAL
-    event_until: datetime | None = None  # fin du creneau d'agenda en cours, s'il y en a un
 
 
 @dataclass(frozen=True)
@@ -113,23 +117,24 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     # 4. Niveau 1 : la carte, des que la cause existe.
     if signal.level1_at is None:
         return Decision("app", "new")
-    # 5. L'utilisateur a reagi a la carte : jamais d'escalade.
+    # 5. L'utilisateur a reagi a la carte : jamais d'escalade, sauf « Plus tard », qui demande
+    #    une nouvelle notification a l'heure annoncee, carte revue entre-temps ou non.
     if signal.closed_at is not None:
         return Decision("done", "closed")
-    if signal.snoozed_until is not None:
-        return Decision("done", "postponed")
-    if signal.seen_at is not None:
+    postponed = signal.snoozed_until is not None
+    if signal.snoozed_until is not None and now < signal.snoozed_until:
+        return _wait("postponed", signal.snoozed_until, signal)
+    if signal.seen_at is not None and not postponed:
         return Decision("done", "seen")
-    # 6. Une notification par cause, jamais deux.
+    # 6. Une notification par cause et par report, jamais deux.
     if signal.level2_done:
         return Decision("done", "escalated")
     # 7. La carte a un delai pour etre vue, selon l'urgence (recalculee chaque heure), sauf
-    #    pour les signaux nommes dans NO_CARD_DELAY.
+    #    pour les signaux nommes dans NO_CARD_DELAY et pour un rappel repousse.
     level = around.urgency.level
     chosen_time = signal.name in NO_CARD_DELAY
-    on_time = signal.name in ON_TIME
     deadline = signal.level1_at + LEVEL1_IGNORED_AFTER[level]
-    if not chosen_time and now < deadline:
+    if not chosen_time and not postponed and now < deadline:
         reason = "level1_pending_high" if level == "high" else "level1_pending"
         return _wait(reason, min(deadline, now + PENDING_RECHECK), signal)
     # 8. Rien de sensible hors de l'application, et rien sans appareil abonne.
@@ -138,13 +143,16 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     if around.devices == 0:
         return Decision("done", "no_device")
     critical = level == "critical" and not chosen_time
-    # 9. Creneau de l'agenda en cours : attendre sa fin, sauf urgence critique ou ON_TIME.
-    if not critical and not on_time and around.event_until is not None and now < around.event_until:
-        return _wait("in_event", around.event_until, signal)
-    # 10. Plafond de surete, puis budget du jour (une urgence critique ou ON_TIME le depasse).
+    # 9. Plafond de surete, puis budget du jour (une urgence critique ou ON_TIME le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:
         return _wait("ceiling", around.next_day_start, signal)
-    if around.pushes_today >= DAILY_PUSH_BUDGET and not critical and not on_time:
+    #    Un rappel repousse a deja pris sa place dans le budget quand son heure a ete annoncee
+    #    (postpone.py) : la verifier de nouveau ferait mentir l'ecran. Les autres comptent
+    #    cette place comme prise.
+    if postponed:
+        return Decision("push", "postponed_due")
+    taken = around.budget_used + around.reserved_today
+    if taken >= DAILY_PUSH_BUDGET and not critical and signal.name not in ON_TIME:
         return _wait("budget", around.next_day_start, signal)
     if chosen_time:
         return Decision("push", "chosen_time")

@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (PR 64a, « rappelle-moi de… », D-X ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-25 (PR 64a, « rappelle-moi de… », D-Z ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -118,15 +118,29 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
-- PR 64a, « rappelle-moi de… » (`feat`, **déploiement** de l'API et du worker, aucune migration, aucune clé), faite le 2026-12-25, D-X, amendements des ADR 0044 et 0040 :
-  - **Un signal du Core** `core.reminder` (`lorakus/core/reminders/`) : ni table, ni route, ni écran de plus. Carte dans Ma journée et notification à l'heure dite, une seule fois, nuit comprise.
+- PR 64a, « rappelle-moi de… » (`feat`, **déploiement** de l'API et du worker, aucune migration, aucune clé), faite le 2026-12-25, D-Z, amendements des ADR 0044 et 0040 :
+  - **Un signal du Core** `core.reminder` (`lorakus/core/reminders/`) : ni table, ni route, ni écran de plus. Carte dans Ma journée et notification à l'heure dite, une seule fois, nuit comprise ; « Plus tard » en donne une nouvelle (D-Y).
   - **Le modèle rend des mots, le code calcule** (`when.py`) ; heure absente, floue ou passée : une question. Chat : carte de confirmation, date figée avant la carte (`ToolSpec.freeze`). Telegram : pas de carte, la réponse redit la date, « annule » retire le dernier.
-  - **Exceptions nommées** : `NO_CARD_DELAY`, et `ON_TIME` (sonne pendant un cours et au-delà de 3 par jour), choix par défaut **soumis au propriétaire**.
+  - **Exceptions nommées** : `NO_CARD_DELAY`, et `ON_TIME` : hors du budget de 3 par jour, dans les deux sens. Plafond de 10 inchangé.
   - **À mesurer avec le vrai modèle** (`model-eval.yml`, sur `main` seulement) : la consigne Telegram a changé, donc tout le banc Telegram (7 cas de plus), et les 5 nouveaux cas du chat.
+- « Plus tard » à une heure choisie (`feat`, **déploiement** de l'API, du worker et de l'interface, migration 0021, aucune clé), faite le 2026-12-25, D-Y, amendements des ADR 0042 et 0044. **Remplace D-W et ce que les entrées plus anciennes disent de « Plus tard »** :
+  - « Plus tard » donne une nouvelle notification, au premier moment libre assez long (au moins 1 h après, hors agenda, dans la plage de travail du jour s'il y en a une, jamais trop tard pour finir). L'écran dit l'heure et la raison ; « Autre heure » en choisit une autre. Même calcul dans le chat et sur Telegram quand aucune heure n'est dite.
+  - Calcul : `core/signals/later.py` (fonction pure) ; report et promesse : `core/signals/postpone.py` ; route `POST /api/v1/notifications/cards/{id}/later`, qui rend maintenant l'heure.
+  - **Limites** : agenda vide et sans plage de travail, « dans 1 h » est tout ce que Lorakus sait dire, même tard le soir ; les 3 du jour déjà prises, la notification part à minuit, et l'écran le dit.
+  - **Non vérifié** : sur le vrai téléphone ; les réponses du vrai modèle avec les nouvelles consignes (banc `model-eval.yml`, sur `main`).
+- Notifications pendant un cours (`feat`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, D-X, amendement de l'ADR 0044. **Remplace ce que les entrées plus anciennes disent des créneaux de l'agenda** :
+  - **Un cours ou un rendez-vous ne retient plus aucune notification.** L'agenda sert toujours à calculer l'urgence. Le reste ne change pas : carte d'abord, délais, 3 par jour, plafond de 10, une par cause.
+  - **Textes corrigés** : pages Notifications et Révisions, « Pourquoi ? », règles du Sergent et de la révision.
+- PR 65b, « Quoi faire ? » (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0044 :
+  - Un bouton sur l'accueil et dans Ma journée ouvre une seule tâche à commencer, avec sa raison ; « Autre chose » passe à la suivante ; « Je commence » fait taire le rappel de la tâche ; « J'ai fini » demande la même seconde réponse que 65a. Rien d'ouvert : l'écran propose de noter quelque chose.
+  - Une route en lecture seule, `GET /api/v1/planning/next` (`core/signals/suggestions.py`) : même urgence que les rappels, sans IA ; ajoutée au plan ZAP.
+  - **Limite** : sans rappel en cours, « Je commence » n'enregistre rien ; le rappel viendra quand même (à J-3, ou au passage suivant du Sergent pour une tâche tout juste notée).
+  - **Non vérifié** : sur le vrai téléphone ; le scan ZAP avec la nouvelle route.
+
 - PR 65a, arriver d'une notification (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0042 :
   - Toucher une notification ouvre « Commence maintenant » (`/maintenant`) : une tâche, « Je commence », « Plus tard », « J'ai fini » (seconde réponse exigée, le temps passé, car terminer ne se défait pas). Les notifications déjà reçues marchent ; Révisions garde sa page ; Telegram ne change pas.
   - Deux routes : `GET /api/v1/notifications/cards/{id}` et `POST /api/v1/planning/tasks/{id}/complete` (rejouable sans effet, isolation testée).
-  - **Limite** : « Plus tard » ramène la carte dans Ma journée 3 heures après, **sans** nouvelle notification (règle « une notification par cause », ADR 0042).
+  - « Plus tard » : sans nouvelle notification dans cette PR (D-W) ; remplacé par D-Y, plus haut.
   - **Limite** (déjà là avant) : session expirée, la connexion mène à l'accueil et le rappel touché est oublié ; il reste dans Ma journée.
   - **Non vérifié** : sur le vrai téléphone, avec une vraie notification.
 
@@ -137,6 +151,7 @@
   - **« C'est fait »** à un rappel sans tâche (la révision) ferme la carte au lieu de demander de cocher une tâche. Limite : la page Révisions n'affiche pas « Session faite » dans ce cas.
   - **Cartes de Ma journée** : bouton « Ouvrir » quand le rappel vise une autre page.
   - **À faire par le propriétaire après le déploiement** : ouvrir Révisions, « Activer », saisir le lien, l'heure et les jours, cocher « Me rappeler ma session », « Enregistrer ».
+  - **Vérifié par le propriétaire en production le 2026-12-25** : notification reçue dans l'application et sur Telegram. Constat pour la décision sur Telegram en fin de recette : il voit un doublon, et le lien de Telegram ouvre le navigateur au lieu de l'application installée. Il ne veut rien changer pour l'instant.
   - **Non mesuré** : la formulation par le vrai modèle du nouveau verdict `done_closed` (aucun cas de banc ajouté ; sur Telegram, une réponse invalide est remplacée par un texte fixe).
 
 - Rappels la nuit (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-24, D-T, amendements des ADR 0044 et 0040. **Remplace ce que la PR 60 dit de l'éveil** :
@@ -268,7 +283,9 @@
 
 ## Décisions prises récemment
 
-- 2026-12-25 — D-X : « rappelle-moi de… » crée un vrai rappel, à l'heure dite (ADR 0044 et 0040 amendés).
+- 2026-12-25 — D-Z : « rappelle-moi de… » crée un vrai rappel, à l'heure dite, hors du budget de 3 par jour (ADR 0044 et 0040 amendés).
+- 2026-12-25 — D-Y : « Plus tard » donne une nouvelle notification, à une heure choisie (ADR 0042 et 0044 amendés).
+- 2026-12-25 — D-X : un cours ou un rendez-vous ne retient plus aucune notification (ADR 0044 amendé).
 - 2026-12-24 — D-V : rappel quotidien de révision, exception nommée au délai de 24 h (ADR 0044 amendé).
 - 2026-12-24 — D-U : interface simplifiée, maquette « La feuille » (PR 65) ; tri des phrases par des règles, sans IA.
 - 2026-12-24 — D-T : ni le sommeil ni l'inactivité ne retiennent une notification (ADR 0044 amendé).
@@ -349,9 +366,11 @@
 
 - **Alertes Dependabot : aucune ouverte au 2026-12-24.** Corrigées ce jour-là : `vite` 8.3.7 (PR #123), `cross-spawn` 7.1.2 (#116), `filelock` 4.3.0 (#107) et `minimatch` 11.0.12, amené par une mise à jour normale d'ESLint et de typescript-eslint, sans `overrides` (#133). Seul `filelock` est dans une image de production (API), et le code de Lorakus ne l'importe pas directement : il part au prochain déploiement. Trois alertes sur des outils de développement (`semver` deux fois, `parse5`) ont été fermées automatiquement par GitHub, sans correctif.
 - **Images de production en retard sur des correctifs de sécurité** (vu le 2026-12-24 ; Dependabot ne crée pas d'alerte pour les images Docker, seulement des PR) :
-  - PostgreSQL 18.6 → 18.7 (PR #102) : une cinquantaine de CVE dans les notes de version. À faire en premier. Pas de restauration nécessaire. Les index que les notes demandent de reconstruire (`bpchar`, `gist_trgm_ops`) n'existent pas dans les migrations de Lorakus, qui n'a que des index ordinaires (btree).
+  - PostgreSQL 18.6 → 18.7 : corrigé dans le code le 2026-12-25 (PR #140, qui remplace la #102), **à déployer**. Une cinquantaine de CVE dans les notes de version. La #102 ne changeait que `compose.yml` : l'image de sauvegarde (`infra/backup/Dockerfile`) serait restée en 18.6 ; un test impose maintenant la même empreinte aux deux. Essayé sur le Dell, base jetable : mise à jour sur le même volume, migrations, sauvegarde, restauration et retour en 18.6, données identiques. Même pgvector (0.8.7) et même Debian : aucun index à reconstruire.
+  - Prochaine image `pg18` : depuis le 2026-12-08, l'étiquette `pg18` désigne Debian 13 (`trixie`) et non plus Debian 12. Changer de Debian change la glibc, donc l'ordre de tri des textes : les index sur du texte seraient à reconstruire. Ne pas accepter cette mise à jour comme une simple version corrective.
   - Caddy 2.11.7 → 2.11.9 (PR #100), seul service public : les failles corrigées touchent surtout PHP/FastCGI et des options que le `Caddyfile` n'utilise pas ; aucune ne paraît exploitable ici (lecture des notes, pas d'essai).
   - Grafana 13.3.1 (PR #103), Loki 3.7.10 (#99) et Alertmanager 0.35.0 (#88) : correctifs de sécurité aussi, sur des services qui ne sont pas publics.
+- **La « sauvegarde avant migration » arrive après le changement de PostgreSQL** (vu le 2026-12-25, essai local) : `deploy.sh` la lance avec la nouvelle configuration, et Compose remplace alors `postgres` d'abord. Sans effet tant que l'image de la base ne change pas. Si la nouvelle base ne démarrait pas, le script s'arrêterait en disant « rien n'a ete modifie », avec l'API en 503 et sans retour automatique. Le staging, qui passe avant la production, rejoue ce passage. À corriger dans une PR séparée.
 - Tests frontend en local : avec le réglage normal de Vitest (24 processus sur le Dell), 3 à 7 tests échouent parce que le premier affichage dépasse une seconde (vu le 2026-12-24, sur `main` aussi) ; `pnpm vitest run --maxWorkers=4` passe (191 sur 191), la CI aussi.
 
 ## Dette technique acceptée
@@ -365,7 +384,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), mises à jour groupées validées en une liste (64b).
-3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a faite (à déployer), puis 65b.
+3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer), puis 65c.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

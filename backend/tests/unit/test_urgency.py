@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from lorakus.core.planning.service import AgendaView
-from lorakus.core.signals.urgency import ASSUMED_MINUTES, assess, current_event_end
+from lorakus.core.signals.urgency import ASSUMED_MINUTES, assess
 
 NOW = datetime(2026, 12, 13, 14, 0, tzinfo=UTC)
 
@@ -56,14 +56,3 @@ def test_agenda_slots_eat_free_time_but_whole_days_do_not() -> None:
     assert found.level == "high"
     tight = assess(NOW, due, 90, busy)  # 2 h libres < 1,5 x 1 h 30
     assert tight.level == "critical"
-
-
-def test_current_event_end() -> None:
-    assert current_event_end([slot(NOW - timedelta(minutes=30), 60)], NOW) == NOW + timedelta(
-        minutes=30
-    )
-    assert current_event_end([slot(NOW, 60), slot(NOW - timedelta(hours=1), 180)], NOW) == (
-        NOW + timedelta(hours=2)
-    )
-    assert current_event_end([slot(NOW + timedelta(minutes=1), 60), all_day()], NOW) is None
-    assert current_event_end([slot(NOW - timedelta(hours=1), 60)], NOW) is None  # fini
