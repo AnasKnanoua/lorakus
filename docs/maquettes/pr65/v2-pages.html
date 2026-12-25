@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="fr" data-mood="lagon">
+<head>
+<meta charset="utf-8">
+<title>La feuille : les autres pages</title>
+<meta name="claude:search" content="Maquette cliquable des pages d'un assistant personnel qui n'étaient pas encore dessinées : conversation, mémoire, cours et agenda, rappels, compte, journée, et la version ordinateur, en couleurs Lagon.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&display=swap">
+<style>
+[data-mood]{--i:#b9f5c9;--d:#ff9480;--p:#6fb9ff;--r:#ffd3e8;--q:#d9ccff;--on:#2b1d00;--glow:#1f8a99;--orb:radial-gradient(circle at 34% 28%,#fff6d8,#ffcb47 34%,#ff9480 64%,#6fb9ff)}
+[data-mood=lagon]{color-scheme:dark;--bg:#0a3a4a;--surface:#125166;--ink:#f4fbfa;--soft:#b5d3d8;--btn:#23667a;--line:#2c6173;--act:#ffcb47;--act-ink:#2b1d00;--bad:#ffb8ac;--bad-ink:#3a0d06;--glow-n:62%}
+[data-mood=clair]{color-scheme:light;--bg:#eef6f7;--surface:#fff;--ink:#0a2a35;--soft:#456570;--btn:#d5e7ea;--line:#bfd7db;--act:#0b5a6d;--act-ink:#fff;--bad:#a8231b;--bad-ink:#fff;--glow-n:22%}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.5 Lexend,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,textarea,input{font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;border-radius:0}
+button{cursor:pointer;touch-action:manipulation;text-align:inherit}
+h1,h2,p,ul{margin:0;padding:0}
+h1{font-size:34px;line-height:1.14;font-weight:500;letter-spacing:-.02em;text-wrap:balance}
+.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+::selection{background:var(--act);color:var(--act-ink)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* ---- l'application ---- */
+.app{--ease:cubic-bezier(.23,1,.32,1);position:relative;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto auto;background:radial-gradient(130% 56% at 50% 92%,color-mix(in oklab,var(--glow) var(--glow-n),transparent),transparent),var(--bg);color:var(--ink);overflow:hidden}
+.view{overflow:auto;overscroll-behavior:contain;padding:32px 20px 12px;scrollbar-width:none}
+.view.mid{display:grid;align-content:center;gap:12px}
+.view.in>*{animation:in 220ms var(--ease)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+.slab{background:var(--c);color:var(--on);border-radius:32px;padding:22px 24px 26px;min-height:min(320px,100%);display:flex;flex-direction:column;justify-content:space-between;gap:20px}
+.slab .kind{font-weight:600;font-size:19px}.slab h1{overflow-wrap:break-word}.slab .why{color:inherit;margin-top:10px}
+.why{color:var(--soft);font-size:19px}
+.cap{display:block;width:100%;height:100%;min-height:120px;resize:none;outline:0;font-size:32px;line-height:1.24;font-weight:500;letter-spacing:-.02em;caret-color:var(--act)}
+.cap::placeholder{color:var(--soft);opacity:1}
+.cap.long{font-size:22px;letter-spacing:0}
+
+.act{padding:4px 20px 12px;display:grid;gap:10px;justify-items:center}
+.go{display:grid;justify-items:center;width:100%;pointer-events:none}
+.go .body{pointer-events:auto;position:relative;display:grid;place-items:center;width:100%;height:88px;background:var(--act);color:var(--act-ink);font-weight:600;font-size:20px;clip-path:inset(12px 0 12px 0 round 32px);transition:clip-path 340ms var(--ease),transform 160ms var(--ease)}
+.go .body::before{content:"";position:absolute;left:50%;top:0;width:88px;height:88px;margin-left:-44px;border-radius:50%;background:var(--orb);opacity:0;transition:opacity 220ms ease}
+.go .word{position:relative;transition:opacity 160ms ease}
+.go .out{pointer-events:auto;font-weight:500;padding:4px 20px 0;height:0;opacity:0;overflow:hidden}
+.go.round .body{clip-path:inset(0 calc(50% - 44px) 0 calc(50% - 44px) round 44px)}
+.go.round .body::before{opacity:1;animation:turn 14s linear infinite}
+.go.round .word{opacity:0}
+.go.round .out{height:32px;opacity:1}
+.go:active .body{transform:scale(.97)}
+.go.hear .body{animation:hear 900ms ease-in-out infinite alternate}
+@keyframes turn{to{transform:rotate(1turn)}}
+@keyframes hear{to{transform:scale(1.14)}}
+.side{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;width:100%}
+.b{text-align:center;min-height:52px;padding:0 20px;border-radius:26px;font-weight:500;background:var(--btn);transition:transform 160ms var(--ease)}
+.b:active,.tile:active,.row:active{transform:scale(.97)}
+.b.bare{background:none}
+.b.type{background:var(--c);color:var(--on);font-weight:600}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+.ask{width:100%;text-align:center;font-weight:500;font-size:19px}
+.done{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:500}
+.done span{display:flex;align-items:center;gap:10px}
+input[type=date]{min-height:52px;border-radius:26px;background:var(--btn);padding:0 16px;width:100%}
+
+.nav{background:var(--bg);display:grid;grid-template-columns:repeat(3,1fr);padding:4px 8px 10px;gap:4px}
+.nav button{display:grid;justify-items:center;align-content:center;gap:4px;min-height:64px;font-size:15px;font-weight:500;color:var(--soft);border-radius:20px}
+.nav button[aria-current]{color:var(--ink);background:color-mix(in oklab,var(--ink) 11%,transparent)}
+.app.kb{grid-template-rows:minmax(120px,auto) auto 1fr}
+.app.kb .view{padding-top:20px}.app.kb .cap{height:120px}.app.kb .nav{display:none}
+
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:28px 0 12px}
+.tile{background:var(--c);color:var(--on);border-radius:28px;min-height:148px;padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;transition:transform 160ms var(--ease)}
+.tile b{font-size:40px;line-height:1;font-weight:500;letter-spacing:-.03em}.tile span{font-size:19px;font-weight:600}
+.row{display:block;width:100%;min-height:68px;padding:14px 0;border-bottom:1px solid var(--line);font-size:20px;font-weight:500;line-height:1.3;transition:transform 160ms var(--ease)}
+.row small{display:block;font-size:16px;font-weight:400;color:var(--soft);margin-top:2px}
+.row small.near{color:var(--ink);font-weight:600}
+.set{display:flex;align-items:center;gap:12px}
+.back{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 16px 0 0;font-weight:500;margin:-16px 0 12px}
+.time{display:block;font-size:76px;line-height:1.1;font-weight:500;letter-spacing:-.04em;text-align:center;width:100%;font-variant-numeric:tabular-nums}
+.time::-webkit-calendar-picker-indicator{display:none}
+.time::-webkit-datetime-edit{display:flex;justify-content:center}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:20px}
+.days button{height:48px;border-radius:24px;text-align:center;font-weight:500;color:var(--soft)}
+.days button[aria-pressed=true]{background:color-mix(in oklab,var(--r) 100%,var(--bg));color:var(--on)}
+@media(max-width:390px){.days{grid-template-columns:repeat(4,1fr)}}
+.edit{width:100%;font-size:32px;line-height:1.2;font-weight:500;background:color-mix(in oklab,var(--on) 10%,transparent);border-radius:20px;padding:12px 16px;resize:none}
+.toast{position:absolute;left:20px;right:20px;top:16px;background:var(--ink);color:var(--bg);border-radius:20px;padding:14px 18px;font-weight:500;opacity:0;transform:translateY(-12px);transition:opacity 180ms,transform 220ms var(--ease);pointer-events:none;z-index:3}
+.toast.on{opacity:1;transform:none}
+.lock{position:absolute;inset:0;z-index:2;background:radial-gradient(120% 60% at 50% 0,color-mix(in oklab,var(--glow) var(--glow-n),transparent),transparent),var(--bg);display:grid;align-content:start;justify-items:center;padding:56px 16px;gap:4px}
+.lock time{font-size:84px;line-height:1;font-weight:400;letter-spacing:-.04em}
+.notif{margin-top:40px;width:100%;display:flex;gap:14px;align-items:center;background:var(--surface);border-radius:26px;padding:16px;font-weight:500}
+.notif i{width:44px;height:44px;border-radius:50%;background:var(--orb);flex:none}.notif small{display:block;font-size:15px;font-weight:400;color:var(--soft)}
+.fly{position:absolute;left:20px;right:20px;top:32px;font-size:32px;line-height:1.24;font-weight:500;letter-spacing:-.02em;pointer-events:none;overflow:hidden;max-height:200px}
+
+
+.kind,.row,.slab .why{overflow-wrap:anywhere}
+.slab.plain{background:var(--surface);color:var(--ink)}
+.slab.ask2{min-height:0;border-radius:28px;padding:18px 20px 20px;gap:12px}.slab.ask2 h1{font-size:26px}.slab.ask2 .why{margin-top:4px}
+.yn{display:grid;grid-template-columns:1fr 1fr;gap:8px}.yn .b:only-child{grid-column:1/-1}.b.dark{background:var(--on);color:#fff;min-height:60px;border-radius:30px}.b.line{background:none;box-shadow:inset 0 0 0 2px var(--on);min-height:60px;border-radius:30px}
+.b.wide1{width:100%;min-height:60px;border-radius:30px;margin:20px 0 0}
+.field{width:100%;min-height:56px;border-radius:28px;padding:14px 22px;background:var(--surface);box-shadow:inset 0 0 0 2px var(--soft);outline:0;resize:none;display:block}
+.field:focus{box-shadow:inset 0 0 0 3px var(--ink)}.field::placeholder,.cap2::placeholder{color:var(--soft);opacity:1}
+.find{margin-top:16px}.lab{display:grid;gap:6px;margin-top:20px;font-weight:500}.lab .field{font-weight:400}
+.cap2{width:100%;font-size:32px;line-height:1.24;font-weight:500;letter-spacing:-.02em;resize:none;outline:0}
+summary{min-height:48px;display:flex;align-items:center;font-weight:500;text-decoration:underline;text-underline-offset:4px;margin-top:12px;cursor:pointer;width:fit-content}
+.talk{display:grid;gap:20px}.me{justify-self:end;max-width:86%;background:var(--surface);border-radius:26px 26px 8px 26px;padding:14px 20px;overflow-wrap:anywhere}
+.her{font-size:19px;line-height:1.5}.her .b{padding:0 16px 0 0;font-size:17px;text-decoration:underline;text-underline-offset:4px}.ok{color:var(--soft);font-weight:500}
+.row.still{margin:0;display:flex;align-items:center;gap:16px}.hour b{width:56px;font-weight:500;color:var(--soft)}
+.row.pair,.row.sw{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.row.sw b{flex:none;min-width:72px;height:44px;display:grid;place-items:center;border-radius:22px;font-weight:600;font-size:17px;box-shadow:inset 0 0 0 2px var(--soft)}.row.sw[aria-checked=true] b{background:var(--act);color:var(--act-ink);box-shadow:none}
+.go.bad .body{background:var(--bad);color:var(--bad-ink)}
+.go.hear .body{animation:hear 900ms ease-in-out infinite alternate}
+/* ordinateur */
+.app.wide{grid-template:"nav pane view" minmax(0,1fr) "nav pane act" auto/220px auto minmax(0,1fr)}
+.wide .nav{grid-area:nav;grid-template-columns:1fr;align-content:start;padding:24px 12px;gap:4px;border-right:1px solid var(--line)}
+.wide .nav button{display:flex;align-items:center;justify-content:start;gap:14px;min-height:56px;padding:0 18px;font-size:18px;border-radius:28px}
+.wide .pane{grid-area:pane;width:330px;overflow:auto;padding:32px 16px;border-right:1px solid var(--line)}.wide .pane h2{font-size:26px;font-weight:500;letter-spacing:-.02em;margin:0 12px 12px}
+.wide .pane .back{margin-left:12px}.wide .pane .row{border:0;border-radius:20px;padding:14px 12px;min-height:56px;font-size:18px}.wide .pane .row[aria-current]{background:var(--surface)}
+.wide .view{grid-area:view;padding:40px max(32px,calc(50% - 310px)) 16px}.wide .act{grid-area:act;padding:4px max(32px,calc(50% - 240px)) 20px}
+.wide .act:has(.say){padding-inline:max(32px,calc(50% - 310px))}.wide .view:has(.cap){padding-top:88px}.wide .toast{left:auto;width:320px}.wide .fly{left:45%;top:88px}
+/* la page autour */
+.jump{height:112px;padding:4px 8px;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.jump button{min-height:48px;text-align:center;font-size:15px;font-weight:500;border-radius:24px;color:var(--soft)}.jump button[aria-current]{background:color-mix(in oklab,var(--ink) 13%,transparent);color:var(--ink)}
+.phone{height:calc(100svh - 128px);min-height:560px;max-height:860px;position:relative}
+.sec{padding:56px 20px 0;max-width:1000px;margin:auto}.sec h2{font-size:30px;line-height:1.12;font-weight:500;letter-spacing:-.02em;margin-bottom:20px;text-wrap:balance}
+.quiet{min-height:56px;padding:0 24px;border-radius:28px;background:var(--btn);font-weight:500}
+.pcs{display:grid;gap:28px}.pc b{display:block;font-weight:500;margin-bottom:10px}
+.pc>div{position:relative;aspect-ratio:1180/720;border-radius:16px;overflow:hidden;box-shadow:0 0 0 1px color-mix(in oklab,var(--ink) 25%,transparent)}
+.pc>div>div{position:absolute;left:0;top:0;width:1180px;height:720px;transform-origin:0 0;transform:scale(var(--k,.3))}
+.end{padding-bottom:96px}
+@media(min-width:760px){.stage{display:grid;grid-template-columns:400px;justify-content:center;padding:24px 0}.phone{height:800px;border-radius:44px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}}
+@media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition-duration:1ms!important}}
+</style>
+</head>
+<body>
+<main>
+<section class="stage" aria-label="La maquette">
+  <div class="jump" id="jump"></div>
+  <div class="phone" id="phone"></div>
+</section>
+<section class="sec"><button class="quiet" id="mood">Voir en clair</button></section>
+<section class="sec">
+  <h2>Sur l'ordinateur</h2>
+  <div class="pcs" id="pcs"></div>
+</section>
+<section class="sec end">
+  <h2>Qu'est-ce qui te gêne ?</h2>
+  <p>Réponds dans la conversation. « Rien » est une bonne réponse aussi.</p>
+</section>
+</main>
+<script>
+{
+const IC={pen:'<path d="M12 20h9"/><path d="M16.4 3.6a2 2 0 0 1 3 3L7 19l-4 1 1-4Z"/>',bolt:'<path d="M13 2 4 14h7l-1 8 9-12h-7Z"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',back:'<path d="m15 18-6-6 6-6"/>',gear:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
+const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NOW=new Date(),day=n=>new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate()+n);
+const KIND={devoir:['Devoir','Devoirs','d'],projet:['Projet','Projets','p'],idee:['Idée','Idées','i'],question:['Question','','q']};
+const seed=()=>({devoir:[{id:1,k:'devoir',t:'Compte rendu de réseaux',due:day(1),m:90},{id:2,k:'devoir',t:'Exercices de probabilités',due:day(3),m:60}],projet:[{id:3,k:'projet',t:'Appli de recettes',step:"Dessiner l'accueil"},{id:4,k:'projet',t:'Site du club photo',step:'Choisir un nom'}],idee:[{id:5,k:'idee',t:'Carnet de recettes de la famille'},{id:6,k:'idee',t:'Courte vidéo sur les trous noirs'},{id:7,k:'idee',t:'Un minuteur qui parle'}],rev:{h:'19:00',days:[1,2,3,4,5]}});
+const DF=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'}),WF=new Intl.DateTimeFormat('fr-FR',{weekday:'long'});
+const gap=d=>Math.round((d-day(0))/864e5),when=d=>{const n=gap(d);return n<0?'en retard':n===0?"aujourd'hui":n===1?'demain':n<7?WF.format(d):n===7?WF.format(d)+' prochain':DF.format(d)};
+const dur=m=>m>=60?`${m/60|0} h${m%60?' '+m%60:''}`:`${m} min`,cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
+/* tri par des règles, sans IA : les mêmes que la version 1, plus la question */
+const norm=s=>s.toLowerCase().replace(/’/g,"'").normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const WD=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'],MO=['janvier','fevrier','mars','avril','mai','juin','juillet','aout','septembre','octobre','novembre','decembre'];
+const COURS=/\b(maths?|mathematiques|probabilites|reseaux|anglais|physique|histoire|francais)\b/;
+function findDate(n){const pre="(?:(?:pour|avant|d'ici) )?";let m;
+  if(m=n.match(new RegExp(pre+'apres-demain')))return[day(2),m];
+  if(m=n.match(new RegExp(pre+'\\bdemain\\b')))return[day(1),m];
+  if(m=n.match(new RegExp(`${pre}(?:le |${WD.join(' |')} )(?:le )?(\\d{1,2})(?:er)?(?: (${MO.join('|')}))?\\b`)))if(+m[1]>0&&+m[1]<32){let x=new Date(NOW.getFullYear(),m[2]?MO.indexOf(m[2]):NOW.getMonth(),+m[1]);if(x<day(0))x=m[2]?new Date(NOW.getFullYear()+1,MO.indexOf(m[2]),+m[1]):new Date(NOW.getFullYear(),NOW.getMonth()+1,+m[1]);return[x,m]}
+  if(m=n.match(new RegExp(`${pre}(?:le |ce )?\\b(${WD.join('|')})\\b(?: prochain)?`)))return[day((WD.indexOf(m[1])-NOW.getDay()+6)%7+1),m];
+  return null}
+function parse(text){const n=norm(text),hit=n.length===text.length?findDate(n):null;
+  const k=/\?\s*$/.test(n)||/^\s*rappelle/.test(n)?'question':/^\s*(nouveau )?projet\b/.test(n)?'projet':/\b(examen|partiel|controle|devoirs?|dm|exercices?|exo|rendre|rendu|expose|tp|dissertation|redaction|fiche)\b/.test(n)||(hit&&COURS.test(n))?'devoir':'idee';
+  return{k,due:hit?hit[0]:undefined,hit:hit&&hit[1],text}}
+const clean=(p,k)=>{let t=p.text;if(k==='devoir'&&p.hit)t=t.slice(0,p.hit.index)+' '+t.slice(p.hit.index+p.hit[0].length);if(k==='projet')t=t.replace(/^\s*(nouveau\s+)?projet\s*:?\s*/i,'');return cap(t.replace(/\s+/g,' ').replace(/[\s,.;:]+$/,'').trim())||cap(p.text.trim())};
+
+const more=()=>({
+  talk:[{me:1,t:"Qu'est-ce que je dois rendre cette semaine ?"},{t:"Deux devoirs. Le compte rendu de réseaux, pour demain, puis les exercices de probabilités. Commence par le compte rendu : il prend environ 1 h 30.",seen:'Agenda et devoirs'},{me:1,t:"Ajoute aussi un exposé d'anglais dans une semaine"},{card:{k:'devoir',t:"Exposé d'anglais",due:day(7)}}],
+  talks:['Rendus de la semaine','Réviser les probabilités','Idées pour le club photo'],
+  prop:[{t:'Tu travailles mieux le soir',c:'Habitudes'}],
+  mem:[{t:'Tu préfères les réponses courtes',c:'Préférences'},{t:'Tu suis un cours de réseaux',c:'Études'},{t:'Le mardi, tu fais du sport',c:'Habitudes'},{t:'Tu construis une appli de recettes',c:'Projets'}],auto:true,
+  cal:[{t:'Emploi du temps',s:'À jour'},{t:'Club photo',s:'Adresse refusée',bad:1}],cours:['Réseaux','Probabilités','Anglais'],
+  push:false,tel:null,telOn:true,dev:['Ordinateur, Chrome'],later:0});
+
+class App{
+  constructor(root,o={}){this.o=o;this.d={...seed(),...more()};this.uid=100;
+    root.innerHTML='<div class="app"><div class="pane" hidden></div><div class="view"></div><div class="act"></div><nav class="nav" aria-label="Aller à"></nav><div class="toast" role="status"></div></div>';
+    this.el=root.firstChild;this.pane=this.el.firstChild;if(o.wide)this.el.classList.add('wide');this.view=this.el.querySelector('.view');this.act=this.el.querySelector('.act');this.nav=this.el.querySelector('.nav');
+    this.act.innerHTML='<div class="extra" style="display:contents"></div><button class="go" data-do="main"><span class="body"><span class="word"></span></span><span class="out"></span></button>';
+    this.extra=this.act.firstChild;this.go=this.act.lastChild;
+    this.el.addEventListener('pointerdown',e=>{if(e.target.closest('button')&&!o.still)e.preventDefault()});
+    this.el.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(!b)return;const[f,x]=b.dataset.do.split(':');o.tap?.(f==='main'?this.word:(b.getAttribute('aria-label')||(b.matches('.row')?b.firstChild.textContent:b.innerText.trim().split('\n').pop()).trim()),b.dataset.do,this.at);this[f](x);o.after?.(this)});
+    this.el.addEventListener('focusin',e=>{if(e.target.matches('.cap')){o.tap?.('la page blanche','write',this.at);if(matchMedia('(pointer:coarse)').matches){this.el.classList.add('kb');root.scrollIntoView({block:'start'})}}});
+    this.el.addEventListener('focusout',e=>{if(e.target.matches('.cap'))this.el.classList.remove('kb')});
+    this.el.addEventListener('input',e=>{if(e.target.matches('.cap'))this.typing();if(e.target.matches('.say'))this.saying();if(e.target.matches('.find'))this.find(e.target.value);if(e.target.matches('.time')&&e.target.value){this.d.rev.h=e.target.value;this.say('Enregistré')}});
+    this.el.addEventListener('change',e=>{if(e.target.type==='date'&&e.target.value){this.due=new Date(e.target.value+'T00:00');this.typing()}o.after?.(this)});
+    (o.start||'write').split(',').forEach(c=>{const[f,x]=c.split(':');this[f](x)})}
+  say(t){const p=this.el.querySelector('.toast');p.textContent=t;p.classList.add('on');clearTimeout(this.tt);this.tt=setTimeout(()=>p.classList.remove('on'),2600)}
+  /* un écran : contenu, action principale, actions à côté, couleur */
+  show(at,html,{main,round,bad,extra='',mid}={}){this.at=at;this.view.className='view'+(mid?' mid':'')+(this.o.still?'':' in');this.view.innerHTML=html;this.view.scrollTop=0;this.side();this.bar({main,round,bad,extra});
+    const top={write:0,conv:0,why:0,day:1,other:1,what:1,started:1,time:1,fini:1}[at]??2;
+    this.nav.innerHTML=[['pen','Noter','write'],['bolt','Quoi faire','what'],['grid','Mes choses','things']].map(([i,w,f],n)=>`<button data-do="${f}"${n===top?' aria-current="page"':''}>${ic(i)}${w}</button>`).join('')}
+  bar({main,round,bad,extra=''}){this.extra.innerHTML=extra;this.go.hidden=!main;this.go.classList.toggle('bad',!!bad);this.word=main;if(!main)return;this.go.classList.toggle('round',!!round);this.go.setAttribute('aria-label',main);this.go.querySelector('.word').textContent=round?'':main;this.go.querySelector('.out').textContent=round?main:''}
+  main(){this.onMain?.()}
+
+  /* noter */
+  write(){this.kind=this.due=undefined;this.pick=false;this.show('write','<textarea class="cap" aria-label="Écris ici" placeholder="Écris ce que tu as en tête" maxlength="4096"></textarea>',{main:'Parler',round:true});this.onMain=()=>this.send()}
+  get ta(){return this.view.querySelector('.cap')}
+  read(){const p=parse(this.ta.value);return{...p,k:this.kind||p.k,due:this.due||p.due}}
+  typing(){const v=this.ta.value.trim();this.ta.classList.toggle('long',v.length>110);
+    if(!v){this.kind=this.due=undefined;this.pick=false;return this.bar({main:'Parler',round:true})}
+    const p=this.read(),[w,,c]=KIND[p.k];
+    if(this.pick)return this.bar({extra:`<p class="ask">C'est quoi ?</p><div class="grid2">${Object.entries(KIND).map(([k,[w,,c]])=>`<button class="b type" style="--c:var(--${c})" data-do="kindIs:${k}">${w}</button>`).join('')}</div>`});
+    if(p.k==='devoir'&&!p.due)return this.bar({extra:`<p class="ask">Pour quand ?</p><div class="grid2"><button class="b" data-do="dueIn:1">Demain</button><button class="b" data-do="dueIn:7">Dans 7 jours</button></div><input type="date" aria-label="Autre date"><button class="b bare" data-do="change">Ce n'est pas un devoir</button>`});
+    this.bar({main:p.k==='question'?'Demander':'Noter',extra:`<div class="side"><button class="b type" style="--c:var(--${c})" data-do="change" aria-label="${w}, changer">${w}${p.due&&p.k==='devoir'?', '+when(p.due):''}</button><button class="b bare" data-do="change">Changer</button></div>`})}
+  change(){this.pick=true;this.typing()}
+  kindIs(k){this.kind=k;this.pick=false;this.typing()}
+  dueIn(n){this.due=day(+n);this.typing()}
+  send(){if(!this.ta.value.trim())return this.hear();const p=this.read(),t=clean(p,p.k);
+    if(p.k==='question')return this.ask(p.text);
+    const x={id:this.uid++,k:p.k,t,due:p.due,m:60,step:'Première étape'};this.d[p.k].unshift(x);this.last=x;this.fly(this.ta.value);this.ta.blur();this.write();const[w,,c]=KIND[p.k];
+    this.extra.innerHTML=`<p class="done" style="--c:var(--${c})"><span><i class="dot"></i>${p.k==='idee'?'Idée notée':w+' noté'}</span><button class="b" data-do="undo">Annuler</button></p>`}
+  undo(){const x=this.last;this.d[x.k]=this.d[x.k].filter(y=>y!==x);this.write();this.say('Annulé')}
+  fly(t){const g=document.createElement('div');g.className='fly';g.textContent=t;this.el.append(g);if(matchMedia('(prefers-reduced-motion:reduce)').matches)return g.remove();const h=this.el.clientHeight;g.animate([{transform:'none',opacity:1},{transform:`translateY(${h*.62}px) scale(.12)`,opacity:.2}],{duration:280,easing:'cubic-bezier(.77,0,.175,1)'}).onfinish=()=>g.remove()}
+  hear(){if(this.hearing)return;this.hearing=true;this.go.classList.add('hear');this.go.querySelector('.out').textContent="J'écoute";setTimeout(()=>{this.hearing=false;this.go.classList.remove('hear');if(this.at!=='write')return;this.bar({main:'Parler',round:true});this.say('Le micro est simulé ici : écris.')},1500)}
+
+  /* quoi faire */
+  todo(){return[...this.d.devoir.slice().sort((a,b)=>a.due-b.due),...this.d.projet]}
+  what(){this.n=0;this.one()}
+  slab(x,k,t,w){return`<div class="slab" style="--c:var(--${KIND[x.k][2]})"><p class="kind">${k}</p><div><h1>${esc(t)}</h1><p class="why">${esc(w)}</p></div></div>`}
+  one(){const l=this.todo(),x=this.cur=l[this.n];if(!x){this.show('what','<h1>Rien ne presse.</h1>',{mid:true,main:'Noter'});this.onMain=()=>this.write();return}
+    const c=KIND[x.k][2];this.show('what',this.slab(x,KIND[x.k][0],x.step||x.t,x.due?`Pour ${when(x.due)}, ${dur(x.m)}`:x.t),{mid:true,main:'Je commence',extra:'<div class="side"><button class="b bare" data-do="other">Autre chose</button><button class="b bare" data-do="day">Ma journée</button></div>'});this.onMain=()=>this.begin()}
+  other(){this.n++;this.one()}
+  begin(){this.started=this.cur;this.show('started',this.slab(this.cur,"C'est parti",this.cur.step||this.cur.t,''),{mid:true,main:"J'ai fini"});this.onMain=()=>this.took()}
+  took(){this.show('time','<h1>Combien de temps ?</h1>',{mid:true,extra:`<div class="grid2">${['30 min','1 h','2 h','Aucune idée'].map(t=>`<button class="b" data-do="finish">${t}</button>`).join('')}</div>`})}
+  finish(){const x=this.cur;if(x.k==='projet')x.step='Étape suivante';else this.d[x.k]=this.d[x.k].filter(y=>y!==x);this.fin=x;this.show('fini','<h1>Bravo.</h1>',{mid:true,main:'Et ensuite ?',extra:x.k==='devoir'?'<button class="b bare" data-do="unfin">Annuler</button>':''});this.onMain=()=>this.what()}
+
+  unfin(){this.d.devoir.push(this.fin);this.item(this.fin.id)}
+
+  /* mes choses */
+  things(){const d=this.d;this.show('things',`<h1>Mes choses</h1><div class="tiles">${['devoir','projet','idee'].map(k=>`<button class="tile" style="--c:var(--${KIND[k][2]})" data-do="list:${k}"><b>${d[k].length}</b><span>${KIND[k][1]}</span></button>`).join('')}<button class="tile" style="--c:var(--r)" data-do="rev"><b>${d.rev.h.replace(':',' h ').replace(' h 00',' h')}</b><span>Révision</span></button></div><button class="row set" style="border:0" data-do="settings">${ic('gear')}Réglages</button>`)}
+  head(f,w){if(this.o.wide&&/^(settings|list)/.test(f))return'';return`<button class="back" data-do="${f}">${ic('back')}${w}</button>`}
+  list(k){this.k=k;if(this.o.wide&&this.d[k].length)return this.item(this.d[k][0].id);const c=KIND[k][2];this.show('list',`${this.head('things','Mes choses')}<h1>${KIND[k][1]}</h1><div style="margin-top:12px">${this.d[k].map(x=>`<button class="row" data-do="item:${x.id}">${esc(x.t)}${x.due?`<small${gap(x.due)<2?' class="near"':''}>${cap(when(x.due))}</small>`:x.step?`<small>${esc(x.step)}</small>`:''}</button>`).join('')||'<p class="why">Rien ici.</p>'}</div>`)}
+  item(id){const x=this.cur=['devoir','projet','idee'].flatMap(k=>this.d[k]).find(x=>x.id==id),k=x.k;this.k=k;this.opened=x;
+    this.show('item',`${this.head('list:'+k,KIND[k][1])}${this.slab(x,KIND[k][0],x.t,x.due?`Pour ${when(x.due)}, ${dur(x.m)}`:x.step?'Ensuite : '+x.step:'')}`,{main:k==='idee'?'En faire un projet':k==='projet'?'Étape faite':"J'ai fini",extra:'<div class="side"><button class="b" data-do="edit">Modifier</button><button class="b" data-do="del">Supprimer</button></div>'});
+    this.onMain=()=>{if(k==='idee'){this.d.idee=this.d.idee.filter(y=>y!==x);this.d.projet.unshift({...x,k:'projet',step:'Première étape'});this.list('projet');this.say("C'est un projet")}else this.took()}}
+  edit(){const x=this.cur;this.view.querySelector('h1').outerHTML=`<textarea class="edit" aria-label="Titre" rows="3">${esc(x.t)}</textarea>`;this.bar({main:'Enregistrer'});this.view.querySelector('.edit').focus();this.onMain=()=>{x.t=this.view.querySelector('.edit').value.trim()||x.t;this.item(x.id);this.say('Enregistré')}}
+  del(){const x=this.cur,l=this.d[x.k],i=l.indexOf(x);l.splice(i,1);this.list(x.k);this.extra.innerHTML='<p class="done"><span>Supprimé</span><button class="b" data-do="undel">Annuler</button></p>';this.gone=[x,i]}
+  undel(){const[x,i]=this.gone;this.d[x.k].splice(i,0,x);this.list(x.k)}
+  rev(){const r=this.d.rev;this.show('rev',`${this.head('things','Mes choses')}<h1>Révision</h1><input class="time" style="margin-top:24px" type="time" aria-label="Heure du rappel" value="${r.h}"><div class="days">${[1,2,3,4,5,6,0].map(n=>`<button aria-label="${WD[n]}" aria-pressed="${r.days.includes(n)}" data-do="dayIs:${n}">${WD[n][0].toUpperCase()}</button>`).join('')}</div>`,{main:'Réviser',extra:'<div class="grid2"><button class="b" data-do="shift:-30">Plus tôt</button><button class="b" data-do="shift:30">Plus tard</button></div>'});this.onMain=()=>this.say('Ta page de révision s\'ouvre ici')}
+  shift(n){let[h,m]=this.d.rev.h.split(':').map(Number);m=(h*60+m+ +n+1440)%1440;this.d.rev.h=`${String(m/60|0).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;this.view.querySelector('.time').value=this.d.rev.h}
+  dayIs(n){const l=this.d.rev.days,i=l.indexOf(+n);i<0?l.push(+n):l.splice(i,1);this.view.querySelector(`[data-do="dayIs:${n}"]`).setAttribute('aria-pressed',i<0)}
+  /* réglages : une liste, puis une page par sujet */
+  get sets(){return[['Rappels','rap'],['Mémoire','mem'],['Cours et agenda','agenda'],['Conversations','talks'],['Compte','compte']]}
+  rows(l){return`<div>${l.map(([t,f,small,bad])=>`<button class="row" data-do="${f}">${esc(t)}${small?`<small${bad?' class="near"':''}>${esc(small)}</small>`:''}</button>`).join('')}</div>`}
+  settings(){if(this.o.wide)return this.rap();this.show('settings',`${this.head('things','Mes choses')}<h1>Réglages</h1><div style="margin-top:12px">${this.rows(this.sets)}</div>`)}
+  /* ordinateur : la liste reste à gauche */
+  side(){if(!this.o.wide)return;const g={rap:'rap',tel:'rap',devs:'rap',when:'rap',mem:'mem',prop:'mem',fact:'mem',memset:'mem',addmem:'mem',agenda:'agenda',cal:'agenda',addcal:'agenda',cours:'agenda',talks:'talks',compte:'compte',export:'compte',sure:this.from}[this.at];
+    const cur=g||(this.at==='item'&&'item:'+this.cur.id),l=g?this.sets:this.at==='item'?this.d[this.k].map(x=>[x.t,'item:'+x.id]):null;this.pane.hidden=!l;this.pane.innerHTML='';if(!l)return;
+    this.pane.innerHTML=`<button class="back" data-do="things">${ic('back')}Mes choses</button><h2>${g?'Réglages':KIND[this.k][1]}</h2>${l.map(([t,f])=>`<button class="row" data-do="${f}"${f===cur?' aria-current="true"':''}>${esc(t)}</button>`).join('')}`}
+  plain(k,t,w=''){return`<div class="slab plain"><p class="kind">${k}</p><div><h1>${esc(t)}</h1>${w?`<p class="why">${esc(w)}</p>`:''}</div></div>`}
+  sure(t,w,word,fn,back){this.from=this.at in{fact:1,memset:1}?'mem':this.at==='cal'?'agenda':this.at==='cours'?'agenda':'compte';this.no=back;this.show('sure',`<h1>${esc(t)}</h1><p class="why">${esc(w)}</p>`,{mid:true,main:word,bad:true,extra:'<button class="b" data-do="keep">Garder</button>'});this.onMain=fn}
+  keep(){this.no()}
+
+  /* conversation */
+  ask(t){this.d.talk=[{me:1,t}];this.conv();this.reply()}
+  conv(){const l=this.d.talk;this.show('conv',`<div class="talk">${l.map((m,i)=>m.me?`<p class="me">${esc(m.t)}</p>`:m.card?this.card(m.card):m.done?`<p class="ok">${esc(m.done)}</p>`:`<div class="her"><p>${esc(m.t)}</p>${m.seen?`<button class="b bare" data-do="why:${i}">Pourquoi ?</button>`:''}</div>`).join('')}</div>`);this.talkBar();this.view.scrollTop=1e5}
+  talkBar(){const wait=this.d.talk.some(m=>m.card);this.bar({main:wait?'':'Parler',round:!wait,extra:'<textarea class="say field" rows="1" aria-label="Ta réponse" placeholder="Écris ta réponse"></textarea>'});this.onMain=()=>this.hear2()}
+  card(c){return`<div class="slab ask2" style="--c:var(--${KIND[c.k][2]})"><p class="kind">${KIND[c.k][0]} à noter ?</p><div><h1>${esc(c.t)}</h1><p class="why">Pour ${when(c.due)}</p></div><div class="yn"><button class="b dark" data-do="yes">Confirmer</button><button class="b line" data-do="nope">Refuser</button></div></div>`}
+  settle(done){const i=this.d.talk.findIndex(m=>m.card),c=this.d.talk[i].card;this.d.talk[i]={done};this.conv();return c}
+  yes(){const c=this.settle('Devoir noté');this.d.devoir.push({id:this.uid++,k:c.k,t:c.t,due:c.due,m:60})}
+  nope(){this.settle('Refusé')}
+  saying(){const v=this.el.querySelector('.say').value.trim(),wait=this.d.talk.some(m=>m.card);if(v)this.goIs('Envoyer');else this.goIs(wait?'':'Parler',!wait);this.onMain=()=>v?this.sendSay(v):this.hear2()}
+  goIs(main,round){this.go.hidden=!main;this.word=main;this.go.classList.toggle('round',!!round);this.go.setAttribute('aria-label',main);this.go.querySelector('.word').textContent=round?'':main;this.go.querySelector('.out').textContent=round?main:''}
+  sendSay(t){this.d.talk.push({me:1,t});this.conv();this.reply()}
+  reply(){this.go.classList.add('hear');this.goIs('Je cherche',true);this.onMain=()=>{};setTimeout(()=>{this.go.classList.remove('hear');if(this.at!=='conv')return;this.d.talk.push({t:"Ici, la réponse est inventée : c'est une maquette.",seen:'Agenda et devoirs'});this.conv()},1100)}
+  hear2(){if(this.hearing)return;this.hearing=true;this.go.classList.add('hear');this.goIs("J'écoute",true);setTimeout(()=>{this.hearing=false;this.go.classList.remove('hear');if(this.at==='conv'){this.talkBar();this.say('Le micro est simulé ici : écris.')}},1500)}
+  why(){this.show('why',`${this.head('conv','Conversation')}<h1>Pourquoi cette réponse ?</h1><p class="why" style="margin:12px 0">Lorakus a regardé :</p>${['Tes devoirs','Ton agenda','2 souvenirs'].map(t=>`<p class="row still">${t}</p>`).join('')}`)}
+  talks(){this.show('talks',`${this.head('settings','Réglages')}<h1>Conversations</h1><div style="margin-top:12px">${this.rows(this.d.talks.map(t=>[t,'conv']))||''}</div>`,{main:'Nouvelle conversation'});this.onMain=()=>this.write()}
+
+  /* ma journée */
+  day(){const d=this.d,x=d.devoir[0],c=d.later;this.show('day',`${this.head('what','Quoi faire')}<h1>Ma journée</h1>${x&&c<2?`<div class="slab ask2" style="--c:var(--d);margin-top:20px"><p class="kind">${c?'Rappel à 17 h 30, après tes cours':cap('Pour '+when(x.due))}</p><h1>${esc(x.t)}</h1><div class="yn">${c?'<button class="b line" data-do="hour">Autre heure</button><button class="b line" data-do="lateIs:0">Annuler</button>':'<button class="b dark" data-do="lateIs:2">Vu</button><button class="b line" data-do="lateIs:1">Plus tard</button>'}</div></div>`:''}<div style="margin-top:12px">${[['10 h','Cours de réseaux'],['14 h','Cours de probabilités'],['16 h','Libre'],['19 h','Révision']].map(([h,t])=>`<p class="row still hour"><b>${h}</b>${t}</p>`).join('')}</div>`)}
+  hour(){this.say("Tu choisis l'heure ici")}
+  lateIs(n){this.d.later=+n;this.day()}
+
+  /* rappels */
+  rap(){const d=this.d;this.show('rap',`${this.head('settings','Réglages')}<h1>Rappels</h1><p class="why" style="margin-top:12px">${this.o.wide?'Cet ordinateur':'Ce téléphone'} ${d.push?'reçoit tes rappels.':'ne reçoit rien.'}</p><div style="margin-top:12px">${this.rows([['Telegram','tel',d.tel==='ok'?'Lié':'Pas lié'],['Appareils','devs',String(d.dev.length+(d.push?1:0))],['Révision','rev',d.rev.h.replace(':',' h ').replace(' h 00',' h')],['Quand ça sonne','when']])}</div>`,{main:d.push?'Envoyer un essai':'Activer les rappels'});
+    this.onMain=()=>{if(d.push)return this.say('Essai envoyé');d.push=true;this.rap();this.say('Rappels activés')}}
+  when(){this.show('when',`${this.head('rap','Rappels')}<h1>Quand ça sonne</h1><div style="margin-top:12px">${['Si tu ne l\'as pas vu dans Ma journée','Jour et nuit, même en cours','3 fois par jour au plus, sauf urgence'].map(t=>`<p class="row still">${t}</p>`).join('')}</div>`)}
+  tel(){const t=this.d.tel;if(t==='ok')this.show('tel',`${this.head('rap','Rappels')}<h1>Telegram est lié</h1><p class="why" style="margin:12px 0">Envoie une idée au bot : elle est notée.</p>${this.sw('Rappels aussi sur Telegram',this.d.telOn,'telSw','Sans détail : « un rappel t\'attend »')}`,{extra:'<button class="b" data-do="untel">Délier</button>'});
+    else if(t)this.show('tel',`${this.head('rap','Rappels')}<h1>Envoie ce code à ton bot</h1><p class="time" style="margin:28px 0 12px;font-size:56px">482 913</p><p class="why" style="text-align:center">Valable 10 minutes, une fois.</p>`,{extra:'<button class="b" data-do="telIs:ok">Simuler l\'envoi</button>'});
+    else{this.show('tel',`${this.head('rap','Rappels')}<h1>Note tes idées depuis Telegram</h1>`,{main:'Lier Telegram'});this.onMain=()=>this.telIs('code')}}
+  telIs(x){this.d.tel=x;this.tel()} telSw(){this.d.telOn=!this.d.telOn;this.tel()} untel(){this.d.tel=null;this.tel();this.say('Délié')}
+  sw(t,on,f,small=''){return`<button class="row sw" role="switch" aria-checked="${on}" data-do="${f}"><span>${t}${small?`<small>${small}</small>`:''}</span><b>${on?'Oui':'Non'}</b></button>`}
+  devs(){const l=[...(this.d.push?[this.o.wide?'Cet ordinateur':'Ce téléphone']:[]),...this.d.dev];this.show('devs',`${this.head('rap','Rappels')}<h1>Appareils</h1><div style="margin-top:12px">${l.map((t,i)=>`<div class="row pair"><span>${t}</span><button class="b" data-do="rmdev:${i}" aria-label="Retirer ${t}">Retirer</button></div>`).join('')||'<p class="why">Aucun appareil.</p>'}</div>`)}
+  rmdev(i){if(this.d.push&&i==0)this.d.push=false;else this.d.dev.splice(i-(this.d.push?1:0),1);this.devs();this.say('Retiré')}
+
+  /* mémoire */
+  mem(){const d=this.d;this.show('mem',`${this.head('settings','Réglages')}<h1>Mémoire</h1>${d.prop.length?`<button class="b type wide1" style="--c:var(--act);--on:var(--act-ink)" data-do="prop">1 souvenir à confirmer</button>`:''}<input class="field find" type="search" aria-label="Chercher" placeholder="Chercher"><div id="facts">${this.facts('')}</div><button class="row set" style="border:0" data-do="memset">${ic('gear')}Réglages de la mémoire</button>`,{extra:'<button class="b" data-do="addmem">Ajouter un souvenir</button>'})}
+  facts(q){const n=norm(q);return this.rows(this.d.mem.map((f,i)=>[f.t,'fact:'+i,f.c]).filter(f=>norm(f[0]).includes(n)))}
+  find(q){this.view.querySelector('#facts').innerHTML=this.facts(q)}
+  prop(){const p=this.d.prop[0];this.show('prop',`${this.head('mem','Mémoire')}${this.plain('Je retiens ça ?',p.t,p.c)}`,{main:'Confirmer',extra:'<div class="side"><button class="b" data-do="propEdit">Modifier</button><button class="b" data-do="propNo">Refuser</button></div>'});this.onMain=()=>{this.d.mem.unshift(p);this.d.prop=[];this.mem();this.say('Retenu')}}
+  propNo(){this.d.prop=[];this.mem();this.say('Refusé')}
+  propEdit(){const p=this.d.prop[0];this.view.querySelector('h1').outerHTML=`<textarea class="edit" aria-label="Souvenir" rows="3">${esc(p.t)}</textarea>`;this.bar({main:'Confirmer'});this.onMain=()=>{p.t=this.view.querySelector('.edit').value.trim()||p.t;this.d.mem.unshift(p);this.d.prop=[];this.mem();this.say('Retenu')}}
+  fact(i){const f=this.d.mem[i];this.show('fact',`${this.head('mem','Mémoire')}${this.plain(f.c,f.t)}`,{extra:`<div class="side"><button class="b" data-do="factEdit:${i}">Modifier</button><button class="b" data-do="factDel:${i}">Supprimer</button></div>`})}
+  factEdit(i){const f=this.d.mem[i];this.view.querySelector('h1').outerHTML=`<textarea class="edit" aria-label="Souvenir" rows="3">${esc(f.t)}</textarea>`;this.bar({main:'Enregistrer'});this.onMain=()=>{f.t=this.view.querySelector('.edit').value.trim()||f.t;this.fact(i);this.say('Enregistré')}}
+  factDel(i){this.sure('Supprimer ce souvenir ?',this.d.mem[i].t,'Supprimer',()=>{this.d.mem.splice(i,1);this.mem();this.say('Supprimé')},()=>this.fact(i))}
+  addmem(){this.cat='Préférences';this.show('addmem',`${this.head('mem','Mémoire')}<textarea class="cap2" aria-label="Souvenir" placeholder="Que dois-je retenir ?" rows="4"></textarea>`,{});this.catBar();}
+  catBar(){this.bar({main:'Retenir',extra:`<div class="side"><button class="b" data-do="catPick" aria-label="${this.cat}, changer">${this.cat}</button><button class="b bare" data-do="catPick">Changer</button></div>`});this.onMain=()=>{const t=this.view.querySelector('.cap2').value.trim();if(!t)return this.view.querySelector('.cap2').focus();this.d.mem.unshift({t:cap(t),c:this.cat});this.mem();this.say('Retenu')}}
+  catPick(){this.bar({extra:`<div class="grid2">${['Identité','Préférences','Projets','Habitudes','Études','Autre'].map(c=>`<button class="b" data-do="catIs:${c}">${c}</button>`).join('')}</div>`})}
+  catIs(c){this.cat=c;this.catBar()}
+  memset(){this.show('memset',`${this.head('mem','Mémoire')}<h1>Réglages de la mémoire</h1><div style="margin-top:12px">${this.sw('Me proposer des souvenirs',this.d.auto,'autoSw','Après mes conversations')}</div>`,{extra:'<button class="b" data-do="forget">Tout oublier</button>'})}
+  autoSw(){this.d.auto=!this.d.auto;this.memset()}
+  forget(){this.sure('Tout oublier ?','Tous les souvenirs sont effacés pour toujours.','Tout oublier',()=>{this.d.mem=[];this.d.prop=[];this.mem();this.say('Tout est oublié')},()=>this.memset())}
+
+  /* cours et agenda */
+  agenda(){const d=this.d;this.show('agenda',`${this.head('settings','Réglages')}<h1>Cours et agenda</h1><div style="margin-top:12px">${this.rows([...d.cal.map((c,i)=>[c.t,'cal:'+i,c.s,c.bad]),['Mes cours','cours',String(d.cours.length)]])}</div>`,{main:'Ajouter un calendrier'});this.onMain=()=>this.addcal()}
+  cal(i){const c=this.d.cal[i];this.show('cal',`${this.head('agenda','Cours et agenda')}${this.plain('Calendrier',c.t,c.bad?"L'adresse est refusée. Supprime-le, puis ajoute-le avec la nouvelle.":'À jour depuis 12 minutes')}`,{main:c.bad?'Réessayer':'Mettre à jour',extra:`<button class="b" data-do="calDel:${i}">Supprimer</button>`});this.onMain=()=>this.say(c.bad?'Toujours refusée':'À jour')}
+  calDel(i){this.sure(`Supprimer « ${this.d.cal[i].t} » ?`,"Ton calendrier d'origine ne change pas.",'Supprimer',()=>{this.d.cal.splice(i,1);this.agenda();this.say('Supprimé')},()=>this.cal(i))}
+  addcal(){this.show('addcal',`${this.head('agenda','Cours et agenda')}<h1>Colle l'adresse de ton calendrier</h1><label class="lab">Adresse secrète (iCal)<input class="field" inputmode="url" autocomplete="off" placeholder="https://"></label><label class="lab">Nom<input class="field" autocomplete="off" placeholder="Emploi du temps"></label><details><summary>Où la trouver ?</summary><p>Google Agenda, Paramètres, ton agenda, « Adresse secrète au format iCal ».</p></details>`,{main:'Ajouter'});this.onMain=()=>{this.d.cal.push({t:this.view.querySelectorAll('.field')[1].value.trim()||'Emploi du temps 2',s:'Première lecture en cours'});this.agenda();this.say('Ajouté')}}
+  cours(){this.show('cours',`${this.head('agenda','Cours et agenda')}<h1>Mes cours</h1><div style="margin-top:12px">${this.d.cours.map((t,i)=>`<div class="row pair"><span>${esc(t)}</span><button class="b" data-do="coursDel:${i}" aria-label="Supprimer ${esc(t)}">Supprimer</button></div>`).join('')}</div>`,{main:'Ajouter un cours',extra:'<input class="field" aria-label="Nom du cours" placeholder="Nom du cours">'});this.onMain=()=>{const f=this.extra.querySelector('.field'),t=f.value.trim();if(!t)return f.focus();this.d.cours.push(t);this.cours();this.say('Ajouté')}}
+  coursDel(i){this.sure(`Supprimer « ${this.d.cours[i]} » ?`,'Ses devoirs partent avec lui.','Supprimer',()=>{this.d.cours.splice(i,1);this.cours();this.say('Supprimé')},()=>this.cours())}
+
+  /* compte */
+  compte(){this.show('compte',`${this.head('settings','Réglages')}<h1>Compte</h1><div style="margin-top:12px">${this.rows([['Emporter mes données','export'],['Effacer mes conversations','wipe'],['Heure','tz','Paris']])}</div>`,{extra:'<button class="b" data-do="out">Se déconnecter</button>'})}
+  tz(){this.say('Lorakus suit ce téléphone, après ton accord')} out(){this.say('Déconnecté')}
+  export(){this.show('export',`${this.head('compte','Compte')}<h1>Confirme que c'est toi</h1><label class="lab">Mot de passe<input class="field" type="text" value="••••••••" readonly></label><label class="lab">Code à 6 chiffres<input class="field" type="text" value="••••••" readonly></label>`,{main:'Télécharger mes données'});this.onMain=()=>this.say('Le fichier se télécharge ici')}
+  wipe(){this.sure('Effacer toutes les conversations ?','Pour toujours. Tes souvenirs restent.','Tout effacer',()=>{this.d.talks=[];this.compte();this.say('Conversations effacées')},()=>this.compte())}
+
+  /* une notification */
+  ring(){const x=this.todo()[0];if(!x)return;const l=document.createElement('div');l.className='lock';l.innerHTML=`<p>${cap(DF.format(NOW))}</p><time>17:10</time><button class="notif" data-do="openRing"><i></i><span>${esc(x.t)}<small>Pour ${x.due?when(x.due):'avancer'}</small></span></button>`;this.el.querySelector('.lock')?.remove();this.el.append(l)}
+  openRing(){this.el.querySelector('.lock').remove();this.what()}
+}
+
+
+/* ---------------- la page ---------------- */
+const $=i=>document.getElementById(i);
+const J=[['Conversation','conv'],['Ma journée','day'],['Rappels','rap'],['Mémoire','mem'],['Agenda','agenda'],['Compte','compte']];
+const app=new App($('phone'),{start:'conv',after:()=>mark()});window.lorakus=app;
+$('jump').innerHTML=J.map(([t,f])=>`<button data-j="${f}">${t}</button>`).join('');
+const mark=()=>document.querySelectorAll('[data-j]').forEach(b=>b.dataset.j===app.at?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current'));mark();
+$('jump').onclick=e=>{const b=e.target.closest('[data-j]');if(b){app[b.dataset.j]();mark()}};
+$('mood').onclick=()=>{const c=document.documentElement.dataset.mood!=='clair';document.documentElement.dataset.mood=c?'clair':'lagon';$('mood').textContent=c?'Voir en sombre':'Voir en clair';$('jump').scrollIntoView()};
+$('pcs').innerHTML=[['Noter','write'],['Mes choses','list:devoir'],['Conversation','conv'],['Réglages','mem']].map(([t,f])=>`<div class="pc"><b>${t}</b><div><div data-f="${f}"></div></div></div>`).join('');
+document.querySelectorAll('[data-f]').forEach(d=>new App(d,{wide:true,still:true,start:d.dataset.f}));
+const fit=()=>document.querySelectorAll('.pc>div').forEach(s=>{const k=s.clientWidth/1180;s.style.setProperty('--k',k);s.firstChild.inert=k<.6});new ResizeObserver(fit).observe($('pcs'));
+}
+</script>
+</body>
+</html>
