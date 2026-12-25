@@ -11,7 +11,7 @@ import {
   type PlannedTask,
   type Today,
 } from "@/api/planning";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { TopBar } from "@/features/chat/layout";
 import { useStartConversation } from "@/features/chat/startConversation";
@@ -41,11 +41,16 @@ export function TodayScreen() {
       <TopBar />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-24 sm:px-6">
-          <header className="pt-2 pb-6">
-            <h1 className="text-2xl font-semibold">Ma journée</h1>
-            <p className="mt-1 text-sm text-ink-faint first-letter:uppercase">
-              {today.data ? longDate(today.data.day) : " "}
-            </p>
+          <header className="flex items-start justify-between gap-3 pt-2 pb-6">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-semibold">Ma journée</h1>
+              <p className="mt-1 text-sm text-ink-faint first-letter:uppercase">
+                {today.data ? longDate(today.data.day) : " "}
+              </p>
+            </div>
+            <Link to="/maintenant" className={cn(buttonVariants({ variant: "secondary" }), "h-11")}>
+              Quoi faire ?
+            </Link>
           </header>
           {today.isPending ? (
             <p className="text-sm text-ink-faint" aria-busy="true">

@@ -10,11 +10,21 @@ export type Today = Schemas["TodayOut"];
 export type AgendaEntry = Schemas["AgendaEntryOut"];
 export type PlanBlock = Schemas["PlanBlockOut"];
 export type PlannedTask = Schemas["TaskOut"];
+export type NextTask = Schemas["NextTaskOut"];
 export type DayFrame = Schemas["FrameOut"];
 export type DayBreak = Schemas["BreakOut"];
 
 export async function getToday(): Promise<Today> {
   const { data, response, error } = await api.GET("/api/v1/planning/today");
+  if (data === undefined) {
+    throw new ApiError(response.status, error);
+  }
+  return data;
+}
+
+/** « Quoi faire ? » (PR 65b) : cinq tâches au plus, la première à commencer d'abord. */
+export async function getNext(): Promise<NextTask[]> {
+  const { data, response, error } = await api.GET("/api/v1/planning/next");
   if (data === undefined) {
     throw new ApiError(response.status, error);
   }
