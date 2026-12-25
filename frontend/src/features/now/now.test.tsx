@@ -91,7 +91,7 @@ describe("répondre", () => {
     await user.click(button("Je commence"));
     const title = await heading("C'est parti.");
     expect(title).toHaveFocus();
-    expect(screen.getByText(/Ce rappel ne sonnera plus/)).toBeVisible();
+    expect(screen.getByText(/Plus de notification pour ce rappel/)).toBeVisible();
     expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/close`]);
   });
 

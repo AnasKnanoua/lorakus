@@ -49,7 +49,7 @@ OVERDUE_DAYS: Final = 5
 RULE: Final = (
     "Sergent : une tâche à rendre dans 3 jours ou moins, sans étape terminée, donne un seul "
     "rappel. Notification si la carte n'est pas vue : après 24 h, 3 h si l'échéance approche, "
-    "tout de suite si le temps manque ; jamais pendant un cours, sauf urgence."
+    "tout de suite si le temps manque."
 )
 OVERDUE_RULE: Final = (
     "Sergent : une tâche dont l'échéance est passée depuis 5 jours au plus donne un seul "

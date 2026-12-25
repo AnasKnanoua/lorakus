@@ -1,9 +1,9 @@
 """InterventionPolicy (ADR 0014, 0019, 0029, 0042 et 0044) : le seul composant qui decide
 d'interrompre l'utilisateur.
 
-Des fonctions pures : elles recoivent l'etat d'un signal, ce qui l'entoure (urgence, agenda,
-budget) et l'instant, et rendent une decision. Aucune base, aucun reseau,
-aucun LLM : la decision est reproductible et se teste scenario par scenario, horloge fixe.
+Des fonctions pures : elles recoivent l'etat d'un signal, ce qui l'entoure (urgence, budget)
+et l'instant, et rendent une decision. Aucune base, aucun reseau, aucun LLM : la decision est
+reproductible et se teste scenario par scenario, horloge fixe.
 
 Deux niveaux (le niveau 3, les pactes, arrive en P12) :
 
@@ -18,12 +18,13 @@ donner, aucune heure supposee) :
 1. delai apres la carte selon l'urgence : 24 h (normale), 3 h (haute), aucun (critique) ;
    une seule exception, nommee : le rappel quotidien de revision (NO_CARD_DELAY), dont
    l'utilisateur a choisi l'heure ; toutes les regles suivantes s'appliquent a lui ;
-2. pendant un creneau de l'agenda : attendre sa fin, sauf urgence critique ;
-3. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
-4. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
+2. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
+3. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
 
 Le sommeil et l'inactivite ne retiennent rien (D-T, 2026-12-24) : une notification peut partir
-la nuit. Aucune regle ne lit l'heure de la journee ni l'activite de l'utilisateur.
+la nuit. Un cours ou un rendez-vous non plus (D-X, 2026-12-25) : l'agenda ne sert plus qu'a
+calculer le temps libre, donc l'urgence. Aucune regle ne lit l'heure de la journee, le creneau
+en cours ni l'activite de l'utilisateur.
 """
 
 from dataclasses import dataclass
@@ -45,7 +46,7 @@ TEST_SIGNAL: Final = "core.push_test"
 # Exception NOMMEE au delai apres la carte (ADR 0044, D-V) : l'utilisateur a choisi l'heure de
 # ce rappel, attendre 24 h le ferait partir le lendemain. Par nom de signal, jamais pour une
 # urgence ou un module entier ; liste figee par un test. Un signal de cette liste n'est jamais
-# critique : il attend la fin d'un creneau et compte dans le budget, toujours.
+# critique : il compte dans le budget, toujours.
 NO_CARD_DELAY: Final = frozenset({"revision.daily_session"})
 
 Action = Literal["app", "push", "wait", "done", "expire"]
@@ -74,7 +75,6 @@ class Surroundings:
     pushes_today: int
     devices: int
     urgency: Urgency = NORMAL
-    event_until: datetime | None = None  # fin du creneau d'agenda en cours, s'il y en a un
 
 
 @dataclass(frozen=True)
@@ -130,10 +130,7 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     if around.devices == 0:
         return Decision("done", "no_device")
     critical = level == "critical" and not chosen_time
-    # 9. Creneau de l'agenda en cours : attendre sa fin, sauf urgence critique.
-    if not critical and around.event_until is not None and now < around.event_until:
-        return _wait("in_event", around.event_until, signal)
-    # 10. Plafond de surete, puis budget du jour (une urgence critique le depasse).
+    # 9. Plafond de surete, puis budget du jour (une urgence critique le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:
         return _wait("ceiling", around.next_day_start, signal)
     if around.pushes_today >= DAILY_PUSH_BUDGET and not critical:

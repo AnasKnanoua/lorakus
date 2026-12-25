@@ -81,7 +81,7 @@ describe("commencer", () => {
     await heading("Écrire le plan");
     await user.click(button("Je commence"));
     expect(await heading("C'est parti.")).toHaveFocus();
-    expect(screen.getByText(/Ce rappel ne sonnera plus/)).toBeVisible();
+    expect(screen.getByText(/Plus de notification pour ce rappel/)).toBeVisible();
     expect(posts(state)).toEqual([`/api/v1/notifications/cards/${SIGNAL}/close`]);
   });
 

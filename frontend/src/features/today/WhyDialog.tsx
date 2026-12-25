@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 const OUTCOMES: Record<string, string> = {
   level1_pending: "La carte attend d'être vue : une notification ne partira qu'après 24 heures sans réponse.",
   level1_pending_high: "L'échéance approche : une notification partira après 3 heures sans réponse.",
-  in_event: "Tu es pris par un événement de ton agenda : la notification attend sa fin.",
   ceiling: "Dix notifications aujourd'hui : plus rien avant demain, quelle que soit l'urgence.",
   critical: "Rappel critique : une notification est partie tout de suite ; il n'y en aura pas d'autre.",
   ignored_3h: "Une notification est partie ; il n'y en aura pas d'autre.",
