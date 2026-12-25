@@ -159,7 +159,7 @@ def test_owner_example_going_out_is_accepted_and_comes_back_at_his_hour(
     add_device(owner)
     pusher = FakePusher()
     dispatch(at(10, 0, TUESDAY), pusher)
-    assert pusher.sent == [] and signals()[0][2] == "postponed"
+    assert pusher.sent == [] and signals()[0][2] == "postponed_no_device"
     # La tache n'a pas bouge.
     assert tasks() == [("CSEC507 : rapport", "open", THURSDAY, 180)]
     # Au journal : l'intention et le verdict, jamais le texte.
