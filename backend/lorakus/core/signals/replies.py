@@ -5,39 +5,38 @@ intention d'une liste fermee et, peut-etre, une heure. Tout le reste est ici : l
 recalculee comme pour la decision de prevenir (meme fonction), le verdict est rendu par
 verdict.judge, et son effet se limite a l'etat du rappel, comme les boutons de sa carte :
 
-- toujours « vu » : aucune notification ne suivra (une reaction suffit, ADR 0042) ;
+- toujours « vu » : aucune notification ne suivra (une reaction suffit, ADR 0042), sauf
+  apres un report ;
 - « c'est fait » a un rappel sans tache (revision du jour) ferme sa carte, comme « OK » ;
-- un report accepte repousse la carte jusqu'a l'heure dite (elle revient dans Ma journee) ;
+- un report accepte repousse le rappel a l'heure dite, sinon a celle que Lorakus choisit,
+  avec une nouvelle notification (postpone.py, D-Y) ;
 - jamais rien sur la tache elle-meme.
 
 Chaque reponse est inscrite au journal d'audit : intention et verdict, jamais le texte.
 """
 
 import uuid
-from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Final
-from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lorakus.core.account.clock import day_bounds, local_today
-from lorakus.core.account.service import user_timezone
 from lorakus.core.identity.service import audit
-from lorakus.core.planning.service import (
-    AgendaView,
-    TaskNotFoundError,
-    TaskView,
-    agenda_for_days,
-    get_task,
-)
 from lorakus.core.signals.models import InterventionRow, SignalRow
 from lorakus.core.signals.policy import TEST_SIGNAL
+from lorakus.core.signals.postpone import (
+    Comeback,
+    TaskUrgency,
+    lock_budget,
+    postpone,
+    propose,
+    standing,
+    task_urgency,
+)
 from lorakus.core.signals.service import task_ref
-from lorakus.core.signals.urgency import NORMAL, Urgency, assess
-from lorakus.core.signals.verdict import Intent, Verdict, judge
+from lorakus.core.signals.verdict import Intent, Verdict, judge, says_when
 
 # Sur Telegram, une reponse vise le dernier rappel notifie dans ce delai (le message du bot
 # ne dit pas lequel : jamais de detail). Au-dela, ce n'est plus une reponse.
@@ -48,42 +47,6 @@ MAX_LISTED: Final = 5
 
 class ReminderNotFoundError(Exception):
     """Rappel inconnu, termine, ferme ou expire : rien a quoi repondre."""
-
-
-@dataclass(frozen=True)
-class TaskUrgency:
-    """L'urgence d'un rappel et ce qui l'a donnee."""
-
-    urgency: Urgency
-    task: TaskView | None
-    due_end: datetime | None  # fin du jour d'echeance (fuseau du compte)
-    agenda: Sequence[AgendaView]
-    tz: ZoneInfo
-    today: date
-
-
-async def task_urgency(session: AsyncSession, row: SignalRow, now: datetime) -> TaskUrgency:
-    """L'urgence d'un signal lie a une tache qui a une echeance ; NORMAL sinon. L'agenda lu
-    couvre aujourd'hui jusqu'au jour d'echeance (aujourd'hui seulement sans tache)."""
-    tz = await user_timezone(session)
-    today = local_today(now, tz)
-    ref = task_ref(row.subject_ref)
-    task = None
-    if ref is not None:
-        try:
-            task = await get_task(session, ref)
-        except TaskNotFoundError:
-            task = None
-    days = 1
-    if task is not None and task.due_on is not None:
-        days = max(1, (task.due_on - today).days + 1)
-    agenda = await agenda_for_days(session, today, days, tz)
-    if task is None or task.due_on is None:
-        return TaskUrgency(NORMAL, task, None, agenda, tz, today)
-    due_end = day_bounds(task.due_on, tz)[1]
-    return TaskUrgency(
-        assess(now, due_end, task.estimate_minutes, agenda), task, due_end, agenda, tz, today
-    )
 
 
 def _answerable(now: datetime):
@@ -159,6 +122,9 @@ class Answer:
     verdict: Verdict
     context: TaskUrgency
     title: str  # titre de la carte : pour le chat seulement, jamais pour Telegram
+    # La notification qui suivra : celle du report accepte, ou celle deja annoncee si un
+    # nouveau report est refuse. None : aucune.
+    comeback: Comeback | None
 
 
 async def answer(
@@ -171,6 +137,7 @@ async def answer(
     source: str,
 ) -> Answer:
     """Juge la reponse et l'applique au rappel. ReminderNotFoundError si rien a repondre."""
+    await lock_budget(session, user_id)
     row = await session.scalar(
         select(SignalRow).where(SignalRow.id == signal_id, *_answerable(now)).with_for_update()
     )
@@ -182,6 +149,9 @@ async def answer(
     ):
         raise ReminderNotFoundError
     estimate = context.task.estimate_minutes if context.task is not None else None
+    later = None
+    if intent in ("postpone", "cannot") and not says_when(intent, requested, now):
+        later = await propose(session, row, context, now)
     verdict = judge(
         intent,
         now,
@@ -191,14 +161,20 @@ async def answer(
         context.agenda,
         row.expires_at,
         requested,
+        None if later is None else later.at,
         has_task=context.task is not None,
     )
-    values: dict[str, object] = {"seen_at": func.coalesce(SignalRow.seen_at, now)}
-    if verdict.snooze_until is not None:
-        values["snoozed_until"] = verdict.snooze_until
+    row.seen_at = row.seen_at or now
     if verdict.reason == "done_closed":  # comme le bouton « OK » de la carte
-        values["closed_at"] = func.coalesce(SignalRow.closed_at, now)
-    await session.execute(update(SignalRow).where(SignalRow.id == row.id).values(**values))
+        row.closed_at = now
+    comeback = None
+    if verdict.snooze_until is not None:
+        why = None if later is None else later.why
+        comeback = await postpone(session, row, verdict.snooze_until, why, context, now)
+    elif verdict.decision == "insist":
+        comeback = standing(row)  # refuse : rien ne change, une heure annoncee tient toujours
+    elif standing(row) is not None:  # commence ou fini : l'heure annoncee est annulee
+        row.status, row.outcome, row.next_check_at = "done", "answered", None
     await audit(
         session,
         user_id,
@@ -214,24 +190,4 @@ async def answer(
             "urgency": context.urgency.level,
         },
     )
-    return Answer(verdict, context, row.title)
-
-
-def local_instant(
-    now: datetime, tz: ZoneInfo, hour: str | None, day: str | None
-) -> datetime | None:
-    """L'instant d'une heure dite (« 22:00 », « aujourd_hui » ou « demain »), dans le fuseau du
-    compte ; None sans heure. Sans jour dit, une heure deja passee aujourd'hui est celle de
-    demain (« je m'y mets a 1 h », dit a 23 h)."""
-    if hour is None:
-        return None
-    hours, minutes = (int(part) for part in hour.split(":"))
-    local_now = now.astimezone(tz)
-    moment = local_now.replace(hour=hours, minute=minutes, second=0, microsecond=0)
-    if day == "demain" or (day is None and moment <= local_now):
-        moment = (local_now + timedelta(days=1)).replace(
-            hour=hours, minute=minutes, second=0, microsecond=0
-        )
-    # replace() garde le decalage du jour de depart : on recalcule l'heure locale exacte
-    # (changement d'heure entre aujourd'hui et demain).
-    return datetime.combine(moment.date(), moment.time(), tz)
+    return Answer(verdict, context, row.title, comeback)

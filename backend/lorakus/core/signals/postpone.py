@@ -1,0 +1,278 @@
+"""Repousser un rappel (« Plus tard », ADR 0044, D-Y) : l'heure, et la notification promise.
+
+Un meme calcul (later.choose) pour le bouton, le chat et Telegram ; une heure dite par
+l'utilisateur l'emporte. Le rappel reste le meme signal, donc terminer la tache ou noter la
+session faite l'arrete toujours. Chaque report ouvre droit a UNE nouvelle notification
+(`postponements`, puis `round` sur l'intervention).
+
+La promesse : `next_check_at` porte l'heure ou la notification partira vraiment. Si le budget
+du jour est deja pris (notifications parties et promises), c'est le debut du premier jour qui a
+de la place ; s'il n'y en a pas avant la fin du rappel, ou aucun appareil, rien n'est promis.
+La politique garde ensuite cette place (Surroundings.reserved_today).
+"""
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lorakus.core.account.clock import day_bounds, local_instant, local_today
+from lorakus.core.account.dates import day_and_time
+from lorakus.core.account.service import user_timezone
+from lorakus.core.planning.days import current_day, get_frame
+from lorakus.core.planning.service import (
+    AgendaView,
+    TaskNotFoundError,
+    TaskView,
+    agenda_for_days,
+    get_task,
+)
+from lorakus.core.signals.later import Later, choose, last_moment
+from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
+from lorakus.core.signals.policy import (
+    DAILY_PUSH_BUDGET,
+    DAILY_PUSH_CEILING,
+    NO_CARD_DELAY,
+    TEST_SIGNAL,
+)
+from lorakus.core.signals.service import card_state, task_ref
+from lorakus.core.signals.urgency import NORMAL, Urgency, assess
+from lorakus.core.telegram.service import notify_chat
+
+
+@dataclass(frozen=True)
+class TaskUrgency:
+    """L'urgence d'un rappel et ce qui l'a donnee."""
+
+    urgency: Urgency
+    task: TaskView | None
+    due_end: datetime | None  # fin du jour d'echeance (fuseau du compte)
+    agenda: Sequence[AgendaView]
+    tz: ZoneInfo
+    today: date
+
+
+async def task_urgency(session: AsyncSession, row: SignalRow, now: datetime) -> TaskUrgency:
+    """L'urgence d'un signal lie a une tache qui a une echeance ; NORMAL sinon. L'agenda lu
+    couvre aujourd'hui jusqu'au jour d'echeance (aujourd'hui seulement sans tache)."""
+    tz = await user_timezone(session)
+    today = local_today(now, tz)
+    ref = task_ref(row.subject_ref)
+    task = None
+    if ref is not None:
+        try:
+            task = await get_task(session, ref)
+        except TaskNotFoundError:
+            task = None
+    days = 1
+    if task is not None and task.due_on is not None:
+        days = max(1, (task.due_on - today).days + 1)
+    agenda = await agenda_for_days(session, today, days, tz)
+    if task is None or task.due_on is None:
+        return TaskUrgency(NORMAL, task, None, agenda, tz, today)
+    due_end = day_bounds(task.due_on, tz)[1]
+    return TaskUrgency(
+        assess(now, due_end, task.estimate_minutes, agenda), task, due_end, agenda, tz, today
+    )
+
+
+# ------------------------------------------------------------------- budget
+async def pushes_between(session: AsyncSession, start: datetime, end: datetime) -> int:
+    """Notifications parties dans [start, end[ (celles de test ne comptent pas)."""
+    count = await session.scalar(
+        select(func.count())
+        .select_from(InterventionRow)
+        .join(SignalRow, SignalRow.id == InterventionRow.signal_id)
+        .where(
+            InterventionRow.level == 2,
+            InterventionRow.created_at >= start,
+            InterventionRow.created_at < end,
+            SignalRow.name != TEST_SIGNAL,
+        )
+    )
+    return count or 0
+
+
+async def lock_budget(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Un seul calcul du budget a la fois par compte : sans ce verrou, deux « Plus tard »
+    touches ensemble se verraient promettre la meme derniere place. A prendre avant de
+    verrouiller la ligne du rappel, toujours dans cet ordre ; relache a la fin de la
+    transaction."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"signals.budget:{user_id}"},
+    )
+
+
+async def promised(session: AsyncSession, but: uuid.UUID) -> list[datetime]:
+    """Heures des notifications promises apres un « Plus tard » et pas encore parties, sauf
+    celle du signal `but`."""
+    rows = await session.scalars(
+        select(SignalRow.next_check_at).where(
+            SignalRow.status == "active",
+            SignalRow.closed_at.is_(None),
+            SignalRow.postponements > 0,
+            SignalRow.next_check_at.is_not(None),
+            SignalRow.id != but,
+        )
+    )
+    return [moment for moment in rows if moment is not None]
+
+
+async def _promise(
+    session: AsyncSession,
+    row: SignalRow,
+    at: datetime,
+    context: TaskUrgency,
+    others: Sequence[datetime],
+) -> datetime | None:
+    """Quand la notification partira, au plus tot a `at` ; None si elle ne partira pas."""
+    if row.data_class == "sensitive":
+        return None
+    devices = await session.scalar(select(func.count()).select_from(PushSubscriptionRow))
+    if not devices and await notify_chat(session) is None:
+        return None
+    task, moment = context.task, at
+    while moment <= last_moment(row.expires_at):
+        start, following = day_bounds(local_today(moment, context.tz), context.tz)
+        critical = (
+            row.name not in NO_CARD_DELAY
+            and task is not None
+            and context.due_end is not None
+            and assess(moment, context.due_end, task.estimate_minutes, context.agenda).level
+            == "critical"
+        )
+        taken = await pushes_between(session, start, following) + sum(
+            start <= other < following for other in others
+        )
+        if taken < (DAILY_PUSH_CEILING if critical else DAILY_PUSH_BUDGET):
+            return moment
+        moment = following
+    return None
+
+
+# ------------------------------------------------------------------- report
+@dataclass(frozen=True)
+class Comeback:
+    """Ce qui suit un « Plus tard ». `at` : la carte revient (None : le rappel s'arrete avant) ;
+    `why` : pourquoi cette heure (None : l'utilisateur l'a dite) ; `notify_at` : la notification
+    part (None : aucune)."""
+
+    at: datetime | None = None
+    why: str | None = None
+    notify_at: datetime | None = None
+
+
+class TooLateError(ValueError):
+    """L'heure demandee tombe apres la fin du rappel."""
+
+
+async def propose(
+    session: AsyncSession, row: SignalRow, context: TaskUrgency, now: datetime
+) -> Later | None:
+    """L'heure choisie par Lorakus pour ce rappel."""
+    tz = context.tz
+    days = (local_today(row.expires_at, tz) - context.today).days + 1
+    return choose(
+        now,
+        row.expires_at,
+        context.due_end,
+        context.task.estimate_minutes if context.task is not None else None,
+        await agenda_for_days(session, context.today, days, tz),
+        await get_frame(session, await current_day(session, now, tz)),
+        await promised(session, row.id),
+        has_task=context.task is not None,
+    )
+
+
+async def postpone(
+    session: AsyncSession,
+    row: SignalRow,
+    at: datetime | None,
+    why: str | None,
+    context: TaskUrgency,
+    now: datetime,
+) -> Comeback:
+    """Repousse le rappel jusqu'a `at` (ligne deja verrouillee par l'appelant)."""
+    row.seen_at = row.seen_at or now
+    row.locked_until = None
+    row.outcome = "postponed"
+    if at is None or at > last_moment(row.expires_at):
+        row.snoozed_until = row.expires_at  # la carte ne revient pas
+        row.status, row.next_check_at = "done", None
+        return Comeback()
+    others = await promised(session, row.id)
+    notify_at = await _promise(session, row, at, context, others)
+    row.snoozed_until = at
+    row.postponements += 1
+    row.status = "done" if notify_at is None else "active"
+    row.next_check_at = notify_at
+    return Comeback(at, why, notify_at)
+
+
+def standing(row: SignalRow) -> Comeback | None:
+    """La notification deja annoncee pour ce rappel et pas encore partie."""
+    if row.status != "active" or row.postponements == 0 or row.next_check_at is None:
+        return None
+    return Comeback(row.snoozed_until, None, row.next_check_at)
+
+
+async def postpone_card(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    signal_id: uuid.UUID,
+    hour: str | None,
+    now: datetime,
+) -> Comeback | None:
+    """« Plus tard » touche sur une carte, a l'heure choisie par Lorakus ou a `hour` (« 21:00 »,
+    demain si elle est passee). None : rappel inconnu. Un rappel sans carte, ou qui n'attend
+    plus de reponse, ne change pas. TooLateError si `hour` tombe apres la fin du rappel."""
+    await lock_budget(session, user_id)
+    row = await session.scalar(
+        select(SignalRow)
+        .where(SignalRow.id == signal_id, SignalRow.name != TEST_SIGNAL)
+        .with_for_update()
+    )
+    if row is None:
+        return None
+    context = await task_urgency(session, row, now)
+    shown = await session.scalar(
+        select(InterventionRow.id).where(
+            InterventionRow.signal_id == row.id, InterventionRow.level == 1
+        )
+    )
+    if shown is None or card_state(row, context.task, now) != "open":
+        return Comeback()
+    requested = local_instant(now, context.tz, hour, None)
+    if requested is not None:
+        if requested > last_moment(row.expires_at):
+            raise TooLateError
+        return await postpone(session, row, requested, None, context, now)
+    found = await propose(session, row, context, now)
+    at, why = (None, None) if found is None else (found.at, found.why)
+    return await postpone(session, row, at, why, context, now)
+
+
+def describe(comeback: Comeback, now: datetime, tz: ZoneInfo) -> str:
+    """Ce qui va se passer, en une phrase sans aucun detail du rappel (chat et Telegram)."""
+
+    def clock(moment: datetime) -> str:
+        found = day_and_time(moment.astimezone(tz), local_today(now, tz))
+        return found.removeprefix("aujourd'hui ")
+
+    if comeback.at is None:
+        return "Ce rappel s'arrête avant : il ne reviendra pas."
+    if comeback.notify_at == comeback.at:
+        why = f", {comeback.why}" if comeback.why else ""
+        return f"Nouvelle notification {clock(comeback.at)}{why}."
+    back = f"Il revient dans Ma journée {clock(comeback.at)}"
+    if comeback.notify_at is None:
+        return f"{back}, sans notification."
+    return (
+        f"{back} ; la notification attendra {clock(comeback.notify_at)}, "
+        f"car les {DAILY_PUSH_BUDGET} du jour sont prises."
+    )

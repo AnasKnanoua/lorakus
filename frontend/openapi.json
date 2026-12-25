@@ -1261,6 +1261,73 @@
         "title": "IdeaOut",
         "type": "object"
       },
+      "LaterIn": {
+        "additionalProperties": false,
+        "description": "L'heure choisie par l'utilisateur ; sans elle, Lorakus choisit.",
+        "properties": {
+          "hour": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hour"
+          }
+        },
+        "title": "LaterIn",
+        "type": "object"
+      },
+      "LaterOut": {
+        "description": "`returns_at` : la carte revient (null : le rappel s'arrete avant) ; `why` : pourquoi cette\nheure (null si l'utilisateur l'a donnee) ; `notify_at` : la notification part (null :\naucune, plus tard que `returns_at` : les notifications du jour sont deja prises).",
+        "properties": {
+          "notify_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify At"
+          },
+          "returns_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returns At"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "returns_at",
+          "why",
+          "notify_at"
+        ],
+        "title": "LaterOut",
+        "type": "object"
+      },
       "LeftoverOut": {
         "description": "Ce qui n'a pas trouve de place aujourd'hui.",
         "properties": {
@@ -5630,6 +5697,66 @@
         ]
       }
     },
+    "/api/v1/notifications/cards/{card_id}/later": {
+      "post": {
+        "operationId": "later_api_v1_notifications_cards__card_id__later_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Card Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LaterIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Later",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/notifications/cards/{card_id}/why": {
       "get": {
         "operationId": "why_api_v1_notifications_cards__card_id__why_get",
@@ -5694,8 +5821,7 @@
             "schema": {
               "enum": [
                 "seen",
-                "close",
-                "later"
+                "close"
               ],
               "title": "Action",
               "type": "string"

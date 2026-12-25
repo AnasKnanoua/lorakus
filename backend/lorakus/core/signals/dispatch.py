@@ -9,9 +9,10 @@ de son utilisateur :
 3. applique la decision : carte (niveau 1), notification (niveau 2), attente, fin, expiration.
 
 Jamais deux fois la meme notification : la decision d'envoyer est enregistree (une ligne par
-niveau et par signal, unique) et validee AVANT l'envoi ; si deux processus decidaient en meme
-temps, le second se heurterait a la contrainte et n'enverrait rien. Un envoi interrompu n'est
-pas repris : mieux vaut un rappel manque qu'un rappel en double (la carte, elle, reste).
+niveau, par signal et par report, unique) et validee AVANT l'envoi ; si deux processus
+decidaient en meme temps, le second se heurterait a la contrainte et n'enverrait rien. Un
+envoi interrompu n'est pas repris : mieux vaut un rappel manque qu'un rappel en double (la
+carte, elle, reste).
 
 Aucun appel a un modele de langage : les rappels continuent si le fournisseur d'IA est coupe
 (scenario 8).
@@ -36,7 +37,7 @@ from lorakus.core.modules.models import UserModule
 from lorakus.core.outbound import OutboundError, OutboundHttp, PostResult
 from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
 from lorakus.core.signals.policy import TEST_SIGNAL, Decision, SignalState, Surroundings, decide
-from lorakus.core.signals.replies import task_urgency
+from lorakus.core.signals.postpone import lock_budget, promised, pushes_between, task_urgency
 from lorakus.core.signals.service import open_tasks_among, task_ref
 from lorakus.core.signals.webpush import VapidKeys, check_endpoint, encrypt
 from lorakus.core.telegram.service import notify_chat
@@ -172,21 +173,22 @@ async def dispatch_due(
 
 async def _state(session: AsyncSession, row: SignalRow) -> SignalState:
     result = await session.execute(
-        select(InterventionRow.level, InterventionRow.created_at).where(
+        select(InterventionRow.level, InterventionRow.round, InterventionRow.created_at).where(
             InterventionRow.signal_id == row.id
         )
     )
-    levels = {level: created for level, created in result}
+    done = {(level, number): created for level, number, created in result}
     return SignalState(
         name=row.name,
         data_class=row.data_class,
         not_before=row.not_before,
         expires_at=row.expires_at,
-        seen_at=row.seen_at,
+        seen_at=row.seen_at or row.snoozed_until,
         closed_at=row.closed_at,
-        snoozed_until=row.snoozed_until,
-        level1_at=levels.get(1),
-        level2_done=2 in levels,
+        # Repousse avant D-Y (aucun report compte) : l'ecran avait dit « sans notification ».
+        snoozed_until=row.snoozed_until if row.postponements else None,
+        level1_at=done.get((1, 0)),
+        level2_done=(2, row.postponements) in done,
     )
 
 
@@ -196,23 +198,14 @@ async def _surroundings(
     tz = await user_timezone(session)
     today = local_today(now, tz)
     start, next_day = day_bounds(today, tz)
-    pushes = await session.scalar(
-        select(func.count())
-        .select_from(InterventionRow)
-        .join(SignalRow, SignalRow.id == InterventionRow.signal_id)
-        .where(
-            InterventionRow.level == 2,
-            InterventionRow.created_at >= start,
-            InterventionRow.created_at < next_day,
-            SignalRow.name != TEST_SIGNAL,
-        )
-    )
+    others = await promised(session, row.id)
     # Urgence : seulement pour un signal lie a une tache qui a une echeance (meme calcul que
-    # pour juger une reponse a un rappel : replies.task_urgency).
+    # pour juger une reponse a un rappel : postpone.task_urgency).
     context = await task_urgency(session, row, now)
     return Surroundings(
         next_day_start=next_day,
-        pushes_today=pushes or 0,
+        pushes_today=await pushes_between(session, start, next_day),
+        reserved_today=sum(start <= moment < next_day for moment in others),
         devices=devices,
         urgency=context.urgency,
     )
@@ -238,6 +231,7 @@ def _record(decision: Decision, around: Surroundings) -> dict[str, Any]:
     return {
         "reason": decision.reason,
         "pushes_today": around.pushes_today,
+        "reserved_today": around.reserved_today,
         "devices": around.devices,
         "urgency": {
             "level": urgency.level,
@@ -257,7 +251,8 @@ async def _intervene(
     record: dict[str, Any],
     now: datetime,
 ) -> uuid.UUID | None:
-    """Enregistre la decision ; None si ce niveau existait deja pour ce signal (doublon)."""
+    """Enregistre la decision ; None si ce niveau existait deja pour ce signal et ce
+    report (doublon)."""
     created = await session.scalar(
         insert(InterventionRow)
         .values(
@@ -265,6 +260,7 @@ async def _intervene(
             user_id=row.user_id,
             signal_id=row.id,
             level=level,
+            round=0 if level == 1 else row.postponements,
             channel="app" if level == 1 else "push",
             reason=decision.reason,
             decision=record,
@@ -303,10 +299,14 @@ async def process(
 ) -> str:
     """Examine un signal ; rend l'issue (pour les metriques)."""
     async with database.transaction(user_id) as session:
+        await lock_budget(session, user_id)
         row = await session.scalar(
             select(SignalRow).where(SignalRow.id == signal_id).with_for_update()
         )
         if row is None or row.status != "active":
+            return "skipped"
+        if row.next_check_at is not None and row.next_check_at > now:
+            row.locked_until = None  # repousse depuis qu'il a ete reserve : son heure est dite
             return "skipped"
         gone = await _gone(session, row)
         if gone is not None:

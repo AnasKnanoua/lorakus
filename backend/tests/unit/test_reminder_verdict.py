@@ -10,10 +10,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from lorakus.core.account.clock import local_instant
 from lorakus.core.planning.service import AgendaView
-from lorakus.core.signals.replies import local_instant
+from lorakus.core.signals.postpone import Comeback
 from lorakus.core.signals.urgency import NORMAL, assess
-from lorakus.core.signals.verdict import DEFAULT_POSTPONE, Verdict, judge, latest_start
+from lorakus.core.signals.verdict import Verdict, judge, latest_start
 from lorakus.core.telegram.understand import (
     MEANING,
     _reply_ok,  # pyright: ignore[reportPrivateUsage]
@@ -26,6 +27,7 @@ PARIS = ZoneInfo("Europe/Paris")
 MONDAY = date(2026, 11, 23)
 DUE_END = datetime(2026, 11, 27, tzinfo=ANKARA)  # fin de jeudi 26
 EXPIRES = DUE_END
+CHOSEN = timedelta(hours=3)  # l'heure choisie par Lorakus dans ces tests (later.py)
 
 
 def at(hour: int, minute: int = 0, day: date = MONDAY) -> datetime:
@@ -54,14 +56,15 @@ def verdict(
         agenda,
         EXPIRES,
         requested,
+        now + CHOSEN,
     )
 
 
 def test_done_without_a_task_has_nothing_to_tick() -> None:
     """Revision du jour : « c'est fait » termine le rappel, sans tache a cocher."""
-    found = judge("done", at(20), NORMAL, None, None, (), EXPIRES, has_task=False)
+    found = judge("done", at(20), NORMAL, None, None, (), EXPIRES, None, None, has_task=False)
     assert found == Verdict("noted", "done_closed")
-    said = fixed_reply(found, at(20), ANKARA, "https://app.lorakus.app")
+    said = fixed_reply(found, None, at(20), ANKARA, "https://app.lorakus.app")
     assert (
         said == "Bravo ! Le dernier rappel est terminé. Une tâche à cocher ? C'est dans Ma journée."
     )
@@ -98,7 +101,7 @@ def test_owner_example_normal_urgency_going_out_is_accepted() -> None:
     # « non je sors avec des potes » lundi a 20 h, devoir de 3 h jeudi : d'accord.
     found = verdict("postpone", at(20), 180)
     assert found.decision == "accept" and found.reason == "postponed"
-    assert found.snooze_until == at(20) + DEFAULT_POSTPONE
+    assert found.snooze_until == at(20) + CHOSEN
     assert found.latest_start is not None
 
 
@@ -133,7 +136,7 @@ def test_a_time_after_the_deadline_insists() -> None:
     assert found.latest_start is not None
 
 
-def test_high_urgency_without_a_time_uses_the_default_postpone() -> None:
+def test_high_urgency_without_a_time_judges_the_chosen_one() -> None:
     # Jeudi 9 h, 6 h de travail : au plus tard 15 h ; « plus tard » (dans 3 h) passe.
     thursday = date(2026, 11, 26)
     assert verdict("postpone", at(9, 0, thursday), 360).decision == "accept"
@@ -144,13 +147,13 @@ def test_high_urgency_without_a_time_uses_the_default_postpone() -> None:
 
 def test_a_past_hour_counts_as_no_hour() -> None:
     found = verdict("postpone", at(20), 60, at(19))
-    assert found.snooze_until == at(20) + DEFAULT_POSTPONE
+    assert found.snooze_until == at(20) + CHOSEN
 
 
 def test_cannot_never_abandons_and_ignores_any_hour() -> None:
     found = verdict("cannot", at(20), 60, at(22))
     assert found.decision == "accept" and found.reason == "cannot_postponed"
-    assert found.snooze_until == at(20) + DEFAULT_POSTPONE
+    assert found.snooze_until == at(20) + CHOSEN
     assert verdict("cannot", at(18, 0, date(2026, 11, 26)), 300).decision == "insist"
 
 
@@ -164,8 +167,11 @@ def test_done_and_started_never_touch_the_card_timing() -> None:
 def test_a_reminder_without_deadline_accepts_until_its_expiry() -> None:
     found = verdict("postpone", at(20), None, at(22), due_end=None)
     assert found == Verdict("accept", "no_deadline", at(22))
-    capped = judge("postpone", at(20), NORMAL, None, None, (), at(21), at(23))
+    capped = judge("postpone", at(20), NORMAL, None, None, (), at(21), at(23), None)
     assert capped.snooze_until == at(21)
+    # Ni heure dite ni heure possible : le rappel s'arrete avant.
+    over = judge("postpone", at(20), NORMAL, None, None, (), at(20, 10), None, None)
+    assert over == Verdict("accept", "no_deadline", at(20, 10))
 
 
 def test_an_unknown_duration_counts_one_hour() -> None:
@@ -205,19 +211,32 @@ def test_local_instant_across_a_clock_change() -> None:
 # ------------------------------------------------------- textes de Telegram
 def test_fixed_replies_never_carry_any_detail() -> None:
     url = "https://app.lorakus.app"
-    accepted = fixed_reply(Verdict("accept", "postponed", at(23)), at(20), ANKARA, url)
-    assert accepted == "D'accord, plus tard. Je te le remets dans Ma journée à 23:00."
-    tomorrow = fixed_reply(
-        Verdict("accept", "postponed", at(9, 0, date(2026, 11, 24))), at(20), ANKARA, url
-    )
-    assert "demain à 09:00" in tomorrow
-    late = fixed_reply(Verdict("insist", "too_late", None, at(15)), at(8), ANKARA, url)
+    midnight, tomorrow = at(0, 0, date(2026, 11, 24)), at(9, 0, date(2026, 11, 24))
+    for comeback, said in (
+        (
+            Comeback(at(23), "quand ton agenda se libère", at(23)),
+            "Nouvelle notification à 23:00, quand ton agenda se libère.",
+        ),
+        (Comeback(tomorrow, None, tomorrow), "Nouvelle notification demain à 09:00."),
+        (Comeback(at(23)), "Il revient dans Ma journée à 23:00, sans notification."),
+        (
+            Comeback(at(23), None, midnight),
+            "Il revient dans Ma journée à 23:00 ; la notification attendra demain à 00:00, "
+            "car les 3 du jour sont prises.",
+        ),
+        (Comeback(), "Ce rappel s'arrête avant : il ne reviendra pas."),
+    ):
+        accepted = Verdict("accept", "postponed", at(23))
+        assert fixed_reply(accepted, comeback, at(20), ANKARA, url) == (
+            f"D'accord, plus tard. {said}"
+        )
+    late = fixed_reply(Verdict("insist", "too_late", None, at(15)), None, at(8), ANKARA, url)
     assert late == "Trop tard : commence au plus tard à 15:00 pour finir à temps."
-    assert fixed_reply(Verdict("insist", "no_time"), at(8), ANKARA, url).startswith("Non")
-    done = fixed_reply(Verdict("confirm", "done_unverified"), at(8), ANKARA, url)
+    assert fixed_reply(Verdict("insist", "no_time"), None, at(8), ANKARA, url).startswith("Non")
+    done = fixed_reply(Verdict("confirm", "done_unverified"), None, at(8), ANKARA, url)
     assert done.endswith("https://app.lorakus.app/today")
     for reason in ("cannot_postponed", "overdue", "after_deadline", "started", "no_deadline"):
-        text = fixed_reply(Verdict("accept", reason, at(23)), at(20), ANKARA, url)
+        text = fixed_reply(Verdict("accept", reason, at(23)), Comeback(at(23)), at(20), ANKARA, url)
         assert text and "None" not in text
 
 
