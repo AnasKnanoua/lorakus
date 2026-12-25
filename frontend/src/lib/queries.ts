@@ -120,7 +120,7 @@ export const ideasQuery = (state: "inbox" | "archived") =>
     queryFn: () => listIdeas(state),
   });
 
-/** Rappels « À noter » de Ma journée (P5) ; relus chaque minute : le serveur en décide. */
+/** Rappels de Ma journée (P5) ; relus chaque minute : le serveur en décide. */
 export const remindersQuery = queryOptions({
   queryKey: ["notifications", "cards"],
   queryFn: listReminders,

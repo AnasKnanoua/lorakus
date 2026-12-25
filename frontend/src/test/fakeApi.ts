@@ -108,7 +108,7 @@ export interface FakeState {
   transcripts: (string | { status: number; detail: string })[];
   dictations: { type: string; size: number }[];
   projects: FakeProject[];
-  /** Rappels « À noter » (P5) : ce que rend GET /notifications/cards ; une réponse les retire
+  /** Rappels de Ma journée (P5) : ce que rend GET /notifications/cards ; une réponse les retire
    * (close) ou les cache (later). Explications par identifiant ; absente : 404. */
   reminders: FakeReminder[];
   reminderWhy: Map<string, FakeReminderWhy>;

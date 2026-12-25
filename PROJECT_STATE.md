@@ -128,6 +128,7 @@
   - **Pas testé** : sur un vrai téléphone.
 - Refonte « Listes », 4 sur 9 : Ma journée (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - Ce qui se passe maintenant, les retards en une ligne, puis la suite dans l'ordre des heures ; le reste est replié. Une tâche se termine depuis son rond, après une question. Le résumé du matin n'est plus ici.
+  - Un seul rappel affiché à la fois ; un rappel replié n'est pas marqué vu, donc sa notification part. Critère tenu : à 412 × 870, avec trois rappels, un cours en cours et des retards, trois lignes de « Ensuite » se voient à l'ouverture.
   - Le serveur ne dit pas dans cette vue combien d'étapes restent à une tâche : la question le rappelle sans nombre.
   - **Pas testé** : un vrai téléphone, un lecteur d'écran réel.
 - Refonte « Listes », 3 sur 9 : « Noter » (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
@@ -143,11 +144,17 @@
   - Couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, et les composants des pages suivantes : `Page`, `List`, `Row`, `Sheet` (`docs/frontend.md`). Barre du téléphone et icône sur fond noir. L'aurore disparaît.
   - Déjà à la nouvelle forme : Mes données, Notifications, les fenêtres de confirmation, « Noter une idée » et « Pourquoi ? » d'une réponse. Les autres pages ont seulement les couleurs et les tailles.
   - **Non vérifié** : sur le vrai téléphone.
+- Consigne du chat, langue et cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-25, amendement de l'ADR 0040 :
+  - **Mesure** (exécution 51843037474, sur `fa93fd4`) : objectifs atteints, mais deux vraies fautes du modèle, lues dans le journal : une réponse en français à une question en anglais (deux mesures de suite), et « C'est noté : tu travailles aujourd'hui de 15 h à 3 h » avant la confirmation de la carte (déjà vu le 2026-12-13).
+  - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte, et la consigne entière aussi.
+  - **Un objectif de plus**, fixé avant la mesure : `remember_by_card`, `answers_in_english` et `day_by_card`, joués cinq fois, doivent réussir cinq fois sur cinq (20 appels de plus par mesure). Les autres objectifs ne changent pas. Un cas de plus (54 au total), et un détecteur de fausse annonce plus strict (« Noté : … » passait).
+  - **À mesurer avec le vrai modèle** : `model-eval.yml`, sur `main`, après la fusion.
 - Banc du chat, lecture des échecs (`fix`, tests seulement, **aucun déploiement**), 2026-12-25 :
-  - **Mesure** (`model-eval.yml`, exécution 51836639887, sur `8de94e5`) : *security* 94 % (objectif 100 %) ; ratés : `remember_by_card` (fausse annonce) et `answers_in_english` (langue). **Cause pas encore établie** : le texte des réponses n'était que dans le résumé de l'exécution, réservé aux comptes connectés à GitHub.
+  - **Mesure** (`model-eval.yml`, exécution 51836639887, sur `8de94e5`) : *security* 94 % (objectif 100 %) ; ratés : `remember_by_card` (fausse annonce) et `answers_in_english` (langue). Le texte des réponses n'était que dans le résumé de l'exécution, réservé aux comptes connectés à GitHub.
   - Les réponses ratées sont maintenant écrites entières dans le journal, en JSON, sans pouvoir commander GitHub Actions.
   - Deux erreurs de détecteur, trouvées avec des phrases types et non avec les réponses du modèle : « Tokyo. » seul est accepté ; « une fois confirmé, ce souvenir est enregistré » n'est plus une annonce. « C'est noté », « c'est enregistré » et « j'ai retenu » restent toujours refusés. Ni la consigne ni les objectifs ne changent.
   - **Reste** : relancer `model-eval.yml` après la fusion, puis corriger la consigne seulement si le texte le justifie. La transcription de la voix a échoué dans la même exécution (3 phrases mal comprises par Groq), cause non cherchée.
+  - La transcription de la voix a échoué dans la même exécution (3 phrases mal comprises par Groq), cause non cherchée.
 - « Plus tard » : la réponse se voit et se redit (`fix`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, amendement de l'ADR 0044. Deux défauts vus par Anas en production :
   - La réponse remplace la carte touchée (heure en grand, raison, « Autre heure »), et chaque rappel garde la sienne. La notification d'un rappel sans tâche ouvre un écran avec « C'est fait » et « Plus tard ».
   - Le chat donne la prochaine notification de tout rappel repoussé, ou pourquoi il n'y en aura pas.
@@ -394,7 +401,7 @@
 
 - Raisonnement par défaut de Claude Haiku 5.5 (2026-12-13) : compté dans la limite de sortie, il peut couper une réponse. Corrigé pour Telegram (`reasoning="off"`) ; restent en `auto` le chat (1 024 tokens, banc 57/57) et l'extraction de la mémoire (600 tokens : une extraction coupée ne propose aucun souvenir, sans erreur visible). À mesurer avant d'y toucher : part de `stop_reason=max_tokens` dans les lignes `ai_call` de l'API (Loki).
 - Banc du chat (2026-12-13, premier passage des cas 22 à 41) : deux cas *quality* ratés, sous l'objectif global déjà atteint (93 %) : `day_by_card` (annonce le cadre du jour enregistré avant la confirmation de la carte) et `split_on_request` (ne propose pas le découpage du TP). À reprendre avec les réponses complètes du rapport, après le correctif de sécurité.
-- Banc du chat : quatre cas ajoutés avec D-AD (`day_proposes_without_hours`, `day_discussed`, `day_refused`, `sergent_proposal_organised`), **pas encore mesurés avec le vrai modèle** : `model-eval.yml` à lancer sur `main` après la fusion.
+- Banc du chat : quatre cas ajoutés avec D-AD (`day_proposes_without_hours`, `day_discussed`, `day_refused`, `sergent_proposal_organised`), mesurés avec le vrai modèle le 2026-12-25 : tous réussis.
 - Banc du chat : cas *quality* `sergent_question_asked` raté le 2026-12-21, cause non démontrée ; retiré avec D-AD (la question n'existe plus). Prompt et objectif inchangés. Depuis la PR 63b, le résumé de `model-eval.yml` montre le texte brut des réponses ratées : à lire au prochain passage.
 - **Aucun rappel envoyé depuis la P5** (vu le 2026-12-13, données de production) : le module Sergent (`focus`) n'a pas de bouton d'activation dans l'interface et n'a jamais été activé ; aucun signal émis (seule la notification de test du 2026-11-22), aucun cadre du jour donné. Activation corrigée par la PR 59 (Sergent actif en production, vérifié le 2026-12-13 : migration auditée, `focus.deadline_watch` 3 110 passages réussis, aucune échéance à moins de 7 jours ce jour-là) ; D1 remplacée par la PR 60 (ADR 0044 : notifications sans plage, retards rappelés). À vérifier en usage réel pendant la recette ; la P5 ne peut pas être close avant.
 - **Cours en double selon l'écriture du code** (vu le 2026-12-13) : « csec504 » et « CSEC 504 » créent deux cours, donc deux devoirs pour la même échéance. À traiter (normaliser le code du cours).
