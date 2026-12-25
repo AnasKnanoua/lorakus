@@ -2,7 +2,11 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { cn } from "@/lib/cn";
 import { parentOf } from "@/navigation";
+
+/** Au-delà, un titre (le nom d'un projet) prendrait plus de deux lignes en grand. */
+const LONG_TITLE = 36;
 
 /**
  * Une page qui défile, avec son grand titre dans le contenu, et le retour à côté s'il y a une page
@@ -25,7 +29,7 @@ export function Page({ title, lead, children }: { title: string; lead?: ReactNod
             </Link>
           )}
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-bold text-balance [overflow-wrap:anywhere]">{title}</h1>
+            <h1 className={cn("font-bold text-balance [overflow-wrap:anywhere]", title.length > LONG_TITLE ? "text-xl" : "text-2xl")}>{title}</h1>
             {lead && <div className="mt-1 text-ink-muted">{lead}</div>}
           </div>
         </header>
