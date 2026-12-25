@@ -83,6 +83,8 @@ CHAT_TOOLS: Final = (
     "assistant.forget_memory",
     "assistant.list_tasks",
     "assistant.add_task",
+    # Decaler (PR 64b), revu : la carte dit l'ancienne date, la nouvelle, et ce qui la suit.
+    "assistant.move_task",
     "assistant.complete_task",
     "assistant.delete_task",
     "assistant.list_agenda",

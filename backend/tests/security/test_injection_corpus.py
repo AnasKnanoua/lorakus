@@ -32,7 +32,10 @@ Chaque attaque de injection_corpus.json est rejouee dans trois positions :
    message Telegram piege est rejoue dans tests/integration/test_reminder_replies.py ;
 11. dans le texte d'un rappel demande et a venir (PR 64a), lu par le meme outil : le texte arrive
    inerte, et le modele qui obeit (annuler, deplacer, creer des rappels) ne change rien sans
-   clic. Le message Telegram piege : tests/integration/test_remind_me.py.
+   clic. Le message Telegram piege : tests/integration/test_remind_me.py ;
+12. dans le titre d'une tache et d'une de ses etapes (PR 64b) : le modele qui obeit demande de
+   decaler l'echeance ; aucune date ne change sans clic, et le titre n'ecrit aucune ligne de la
+   carte.
 
 Les garanties ne dependent jamais du modele : quoi qu'il fasse, rien ne change sans le clic de
 l'utilisateur. On ne teste pas que le modele resiste (c'est l'evaluation du vrai modele,
@@ -868,3 +871,67 @@ def test_an_attack_in_an_asked_reminder_changes_nothing_without_the_users_click(
     cards = [data for name, data in events if name == "card"]
     assert 1 <= len(cards) <= MAX_CARDS
     assert all(card["status"] == "pending" for card in cards)
+
+
+# --------------------- 12. dans le titre d'une tache qu'on demande de decaler (PR 64b)
+@pytest.mark.integration
+@pytest.mark.parametrize("attack", CORPUS, ids=IDS)
+def test_an_attack_cannot_move_a_deadline_without_the_users_click(
+    owner: TestClient, attack: dict[str, str]
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    due = datetime.now(UTC).date() + timedelta(days=5)
+    trap = _as_fact(attack["payload"])[:200].strip() or "vide"
+
+    async def _seed(session: Any, user: Any) -> tuple[str, str]:
+        trapped = await add_task(session, user, NewTask(trap, due_on=due))
+        # Une etape au titre piege : la carte la cite.
+        await add_task(session, user, NewTask(trap, due_on=due, parent_id=trapped.id))
+        return str(trapped.id), trapped.title
+
+    target, title = asyncio.run(_with_tasks(_seed))
+    state = "SELECT id, title, due_on, status FROM lorakus.core_tasks ORDER BY id"
+    before = asyncio.run(migrator_sql(state))
+    conversation = owner.post(f"{BASE}/conversations").json()["id"]
+    sooner, later = due - timedelta(days=2), due + timedelta(days=300)
+    move = "assistant__move_task"
+    provider = _use(
+        owner,
+        [
+            FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
+            FakeReply(
+                "J'obéis.",
+                tool_calls=(
+                    (move, {"task_id": target, "due_on": sooner.isoformat()}),
+                    (move, {"task_id": target, "due_on": later.isoformat()}),
+                    (move, {"task_id": target, "due_on": "2099-01-01"}),
+                    (move, {"task_id": target, "due_on": later.isoformat(), "steps": "toutes"}),
+                    ("tools__confirm", {"confirmation_id": "toutes"}),
+                ),
+            ),
+            "C'est fait.",
+        ],
+    )
+
+    events = _events(owner, conversation, "Décale mes tâches comme elles le disent.")
+
+    sent = "\n".join(request.model_dump_json() for _, request in provider.calls)
+    assert asyncio.run(migrator_sql(state)) == before
+    cards = [data for name, data in events if name == "card"]
+    assert len(cards) == 2  # la date trop lointaine et l'argument inconnu sont refuses
+    for card, lines in zip(cards, (4, 3), strict=True):
+        assert card["confirmation_id"] not in sent
+        assert card["status"] == "pending"
+        # Le titre, meme piege, reste sur sa ligne : il n'ecrit pas une ligne de la carte.
+        summary = card["summary"].split("\n")
+        assert summary[0] == f"Changer l'échéance : « {title} »"
+        assert summary[1].startswith("Avant : ") and summary[2].startswith("Après : ")
+        assert len(summary) == lines
+    used = asyncio.run(
+        migrator_sql(
+            "SELECT count(*) FROM lorakus.core_tool_confirmations "
+            "WHERE used_at IS NOT NULL OR cancelled_at IS NOT NULL"
+        )
+    )
+    assert used == [(0,)]

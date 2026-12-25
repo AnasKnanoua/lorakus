@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-25 (la réponse à « Plus tard » se voit et se redit ; affichage « Listes » choisi, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -121,7 +121,11 @@
 - « Plus tard » : la réponse se voit et se redit (`fix`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, amendement de l'ADR 0044. Deux défauts vus par Anas en production :
   - La réponse remplace la carte touchée (heure en grand, raison, « Autre heure »), et chaque rappel garde la sienne. La notification d'un rappel sans tâche ouvre un écran avec « C'est fait » et « Plus tard ».
   - Le chat donne la prochaine notification de tout rappel repoussé, ou pourquoi il n'y en aura pas.
-  - **À mesurer avec le vrai modèle** : 2 nouveaux cas du chat (48 au total, 15 de sécurité et 33 de qualité).
+  - **À mesurer avec le vrai modèle** : 2 nouveaux cas du chat (51 au total, 16 de sécurité et 35 de qualité).
+- PR 64b, changer une échéance depuis le chat (`feat`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, D-AB, amendements des ADR 0040 et 0044 :
+  - « Décale l'exposé à lundi » donne une carte : ancienne date, nouvelle date, rappel retiré, étapes qui suivent ou qui gardent leur date. Outil `assistant.move_task`, toute tâche ouverte ; le devoir suit dans la page Cours (`planning.task_moved`).
+  - Un rappel de l'ancienne date est retiré dans la même transaction, depuis le chat comme depuis la page Cours (`core/signals/deadline.py`).
+  - **À mesurer avec le vrai modèle** : tout le banc du chat (une phrase de la consigne a changé, 3 cas de plus, 49 au total). **Ensuite** : PR 64c, une seule liste à valider pour plusieurs changements.
 - PR 64a, « rappelle-moi de… » (`feat`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, D-AA, amendements des ADR 0044 et 0040 :
   - **Un signal du Core** `core.reminder` (`lorakus/core/reminders/`) : ni table, ni route, ni écran de plus. Carte dans Ma journée et notification à l'heure dite, une seule fois, nuit comprise ; « Plus tard » en donne une nouvelle (D-Y).
   - **Le modèle rend des mots, le code calcule** (`when.py`) ; heure absente, floue ou passée : une question. Chat : carte de confirmation, date figée avant la carte (`ToolSpec.freeze`). Telegram : pas de carte, la réponse redit la date, « annule » retire le dernier.
@@ -292,6 +296,8 @@
 
 ## Décisions prises récemment
 
+- 2026-12-25 — D-AC : affichage refait, maquette « Listes » ; remplace les écrans de « La feuille » (D-U), « Lagon » et la barre à trois destinations (D-Z).
+- 2026-12-25 — D-AB : changer une échéance depuis le chat ; ses étapes datées ne bougent jamais en silence, le rappel de l'ancienne date est retiré (ADR 0040 et 0044 amendés).
 - 2026-12-25 — D-AA : « rappelle-moi de… » crée un vrai rappel, à l'heure dite, hors du budget de 3 par jour (ADR 0044 et 0040 amendés).
 - 2026-12-25 — D-Z : couleurs « Lagon » et navigation à trois destinations (maquette v2 de la PR 65).
 - 2026-12-25 — D-Y : « Plus tard » donne une nouvelle notification, à une heure choisie par des règles (ADR 0042 et 0044 amendés ; remplace D-W).
@@ -395,8 +401,8 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
-2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), mises à jour groupées validées en une liste (64b).
-3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer). Maquette v2 validée (D-Z) : couleurs « Lagon », puis navigation à trois destinations, puis 65c à 65h.
+2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), changer une échéance (64b, faite, à déployer), mises à jour groupées validées en une liste (64c).
+3. Refaire l'affichage : maquette « Listes » choisie (D-AC), à la place de « La feuille » et de « Lagon ». Neuf PR, une à la fois, dans l'ordre de `docs/maquettes/refonte/README.md` ; déploiement quand les pages principales sont toutes passées. 65a et 65b restent ; 65c (devoir sans cours, projet daté) reste à faire.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

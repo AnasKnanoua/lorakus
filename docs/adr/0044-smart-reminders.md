@@ -239,6 +239,16 @@ Si aucun canal n'est actif, la carte du chat et la réponse Telegram préviennen
 
 **Limites connues** : au-delà de 10 notifications prévues le même jour, un rappel est créé sans avertissement et part à minuit ; changer le fuseau du compte ne déplace pas un rappel déjà créé ; un redémarrage du worker oublie la question en attente, et un « annule » relu juste après pourrait retirer aussi le rappel précédent (la réponse dit lequel) ; un rappel créé sur Telegram puis déplacé dans le chat ne s'annule plus par « annule » ; pas de rappel répété (« tous les lundis »).
 
+## Amendement du 2026-12-25 (D-AB, PR 64b) : une échéance change, son rappel s'en va
+
+Un rappel d'échéance ou de retard vaut pour une date. La veille du Sergent retirait déjà celui de l'ancienne date, mais elle passe toutes les 10 minutes : une notification fausse pouvait partir entre-temps. Désormais :
+
+- **Dans la même transaction que le changement** (`core/signals/deadline.py`, appelé par le planning), depuis le chat comme depuis la page Cours : tout rappel encore vivant de la tâche est retiré, carte et « Plus tard » promis compris. La nouvelle date donnera son propre rappel, selon les règles habituelles.
+- **Revenir ensuite à l'ancienne date** redonne un rappel : la clé de la cause est libérée par ce retrait-là. Une cause reste unique tant que l'échéance ne change pas.
+- **La veille ne ressuscite pas l'ancienne date** : avant d'émettre, elle fige l'échéance lue (`hold_due_dates`) ; une tâche en train de changer est laissée au passage suivant, sans attente.
+
+**Limites** : une notification décidée juste avant le clic part quand même ; un « rappelle-moi de… » n'est pas lié à une tâche et ne bouge pas avec elle.
+
 ## Amendement du 2026-12-25 : la réponse à « Plus tard » se voit et se redit
 
 Deux défauts vus en production, après deux « Plus tard » à la suite (un rappel demandé, puis la révision). Les deux notifications étaient bien prévues ; Lorakus le disait mal.

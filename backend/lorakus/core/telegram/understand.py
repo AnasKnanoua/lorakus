@@ -74,7 +74,7 @@ class Understood(Said):
 MEANING: Final[dict[str, str]] = {
     "postponed": "report accepté : d'accord pour plus tard.",
     "cannot_postponed": "report accepté, mais l'échéance ne change pas : pour la déplacer ou y "
-    "renoncer, c'est à lui de le faire dans Ma journée.",
+    "renoncer, c'est à lui de le faire dans le chat de l'application.",
     "no_deadline": "report accepté.",
     "cannot_no_deadline": "report accepté.",
     "no_time": "refusé : il n'a plus assez de temps libre avant l'échéance, il doit s'y mettre "
@@ -109,7 +109,7 @@ def fixed_reply(
     if reason == "cannot_postponed":
         return (
             f"D'accord, plus tard. {again} L'échéance ne bouge pas : pour la déplacer ou y "
-            "renoncer, c'est dans Ma journée."
+            "renoncer, c'est dans le chat de l'application."
         )
     if reason == "no_time":
         return (

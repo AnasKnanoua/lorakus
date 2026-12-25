@@ -8,7 +8,8 @@ n'a pas ete vue dans le delai de son urgence, une notification (niveau 2, ADR 00
 - Un seul job (`focus.deadline_watch`, toutes les 10 minutes) pour tous les utilisateurs qui
   ont le Sergent active (MODULE_SYSTEM.md §11) ; chacun est traite sous sa propre RLS.
 - Une cause = une tache ET son echeance : la cle ne change pas d'un passage a l'autre (aucun
-  doublon), et une echeance deplacee est une nouvelle cause.
+  doublon), et une echeance deplacee est une nouvelle cause. Le planning retire le rappel de
+  l'ancienne date des que l'echeance change (`core/signals/deadline.py`), sans attendre ce job.
 - Une tache commencee (une etape terminee), terminee, supprimee ou repoussee au-dela de 3 jours
   retire son signal : sa carte disparait.
 - « Commencee » ne se voit que par les etapes : sans decoupage, Lorakus ne peut pas savoir que
@@ -34,7 +35,7 @@ from lorakus.core.account.clock import day_bounds, local_today
 from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
 from lorakus.core.jobs.port import JobContext, periodic
-from lorakus.core.planning.service import MAX_LIST, TaskView, list_tasks
+from lorakus.core.planning.service import MAX_LIST, TaskView, hold_due_dates, list_tasks
 from lorakus.core.signals.service import Fact, SignalDraft, emit, live_keys, withdraw
 from lorakus.db.database import Database
 
@@ -154,16 +155,23 @@ async def reconcile(session: AsyncSession, user_id: uuid.UUID, now: datetime) ->
         elif -OVERDUE_DAYS <= days < 0:
             # En retard, commencee ou non : elle n'est toujours pas rendue.
             late[key(task, due, OVERDUE)] = (task, due)
+    # L'echeance peut changer pendant ce passage : un rappel n'est emis que pour la date encore
+    # vraie, figee jusqu'a la fin de la transaction (sinon, l'ancienne date reviendrait).
+    due_now = await hold_due_dates(session, [t.id for t, _ in (*soon.values(), *late.values())])
     counts = {"emitted": 0, "withdrawn": 0}
     for name, wanted in ((SIGNAL, soon), (OVERDUE, late)):
         for gone in await live_keys(session, "focus", name) - wanted.keys():
             if await withdraw(session, "focus", gone, "no_longer_due"):
                 counts["withdrawn"] += 1
     for task, due in soon.values():
+        if due_now.get(task.id) != due:
+            continue
         end = day_bounds(due, tz)[1]
         if await emit(session, user_id, "focus", draft(task, due, today, now, end)):
             counts["emitted"] += 1
     for task, due in late.values():
+        if due_now.get(task.id) != due:
+            continue
         until = day_bounds(due + timedelta(days=OVERDUE_DAYS), tz)[1]
         if await emit(session, user_id, "focus", overdue_draft(task, due, today, now, until)):
             counts["emitted"] += 1
