@@ -23,7 +23,8 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 | `outcome` | Ce qui se passe |
 | --- | --- |
 | `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure. Jamais pour `revision.daily_session`, qui part à l'heure choisie (raison `chosen_time`) |
-| `budget` | Déjà 3 notifications aujourd'hui (jour local) ; seule une urgence critique passe |
+| `postponed` | « Plus tard » touché : la notification part à `next_check_at`, l'heure annoncée à l'écran (raison `postponed_due`). Statut `done` : aucune n'était promise (pas d'appareil, ou plus de place avant la fin du rappel) |
+| `budget` | Déjà 3 notifications aujourd'hui (jour local), en comptant celles annoncées après un « Plus tard » ; seule une urgence critique passe |
 | `ceiling` | Déjà 10 notifications aujourd'hui : plafond de sûreté, aucune exception ; voir `lorakus_interventions_total` (une boucle ?) |
 
 ## Vérifications
