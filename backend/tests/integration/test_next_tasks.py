@@ -126,10 +126,11 @@ def test_dated_steps_of_an_undated_task_beyond_the_list_limit(owner: TestClient)
     set_now(owner, at(8))
     found = suggested(owner)
     plan = owner.get("/api/v1/planning/today").json()["plan"]
-    assert [b["task"]["title"] for b in plan][:2] == ["Étape 1", "Étape 2"]
-    assert (found[0]["title"], found[0]["starts_at"]) == ("Étape 1", plan[0]["starts_at"])
+    # Creees au meme instant : l'une ou l'autre peut venir d'abord, comme dans le plan.
+    assert {b["task"]["title"] for b in plan[:2]} == {"Étape 1", "Étape 2"}
+    assert (found[0]["id"], found[0]["starts_at"]) == (plan[0]["task"]["id"], plan[0]["starts_at"])
     assert len(found) == MAX_SUGGESTIONS
-    assert "Étape 2" not in [t["title"] for t in found]  # une seule proposition par tache
+    assert plan[1]["task"]["id"] not in [t["id"] for t in found]  # une seule par tache
 
 
 def test_late_in_the_evening_it_gives_the_plan_of_tomorrow(owner: TestClient) -> None:
