@@ -23,7 +23,8 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 | `outcome` | Ce qui se passe |
 | --- | --- |
 | `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure. Jamais pour `revision.daily_session`, qui part à l'heure choisie (raison `chosen_time`) |
-| `budget` | Déjà 3 notifications aujourd'hui (jour local) ; seule une urgence critique passe |
+| `postponed` | « Plus tard » touché : la notification part à `next_check_at`, l'heure annoncée à l'écran (raison `postponed_due`). Statut `done` : aucune n'était promise (pas d'appareil, ou plus de place avant la fin du rappel) |
+| `budget` | Déjà 3 notifications aujourd'hui (jour local), en comptant celles annoncées après un « Plus tard » ; seule une urgence critique passe |
 | `ceiling` | Déjà 10 notifications aujourd'hui : plafond de sûreté, aucune exception ; voir `lorakus_interventions_total` (une boucle ?) |
 
 ## Vérifications
@@ -43,7 +44,7 @@ dc logs --since 2h worker 2>&1 | grep -E 'signal_dispatch_crashed|intervention_d
 Signaux en cours et dernières interventions (aucun texte de rappel, seulement les états) :
 
 ```bash
-dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select name, status, outcome, next_check_at, locked_until from lorakus.core_signals where status = 'active' order by next_check_at limit 20" -c "select level, channel, reason, delivered, failed, created_at from lorakus.core_interventions order by created_at desc limit 20" </dev/null
+dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select name, status, outcome, postponements, next_check_at, locked_until from lorakus.core_signals where status = 'active' order by next_check_at limit 20" -c "select level, round, channel, reason, delivered, failed, created_at from lorakus.core_interventions order by created_at desc limit 20" </dev/null
 ```
 
 Appareils en échec (jamais l'adresse d'abonnement) :
@@ -70,6 +71,7 @@ dc exec -T worker python -c 'import json, os, urllib.request; t = os.environ["LO
 | --- | --- |
 | `signals.dispatch` absent ou en `failed` dans Procrastinate | Le job plante avant la fin (base injoignable : [api-down](api-down.md)) ou n'est plus enregistré (régression : [deploy-failed](deploy-failed.md)) |
 | `signal_dispatch_crashed` répété pour le même signal | Bogue sur un cas précis (module retiré, sujet supprimé entre deux passages, donnée inattendue) |
+| Une notification annoncée après « Plus tard » n'est pas partie, après un retour à la version d'avant | L'ancienne version ferme les rappels repoussés ; la carte revient dans Ma journée, sans notification |
 | Doublon refusé juste après un déploiement | Deux workers en même temps pendant la bascule ; un seul cas isolé est sans conséquence |
 | Doublon refusé hors déploiement | Bail trop court pour un envoi lent (`LEASE`, 2 minutes) ou bogue de réservation : à corriger |
 | `push_refused` ou `push_transport_failed` sur un appareil, les autres passent | Service de notification de cet appareil indisponible, ou abonnement abîmé : le retirer et le réactiver depuis la page Notifications |

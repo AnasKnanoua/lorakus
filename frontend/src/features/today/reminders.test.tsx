@@ -85,7 +85,12 @@ describe("à noter", () => {
   );
 
   it("OK ferme la carte, Plus tard la cache", async () => {
-    const state = installFakeApi({ loggedIn: true, reminders: [HOMEWORK, EXAM] });
+    const at = "2026-11-23T14:30:00Z";
+    const state = installFakeApi({
+      loggedIn: true,
+      reminders: [HOMEWORK, EXAM],
+      later: () => ({ returns_at: at, why: "quand ton agenda se libère", notify_at: at }),
+    });
     renderApp("/today");
     const user = userEvent.setup();
 
@@ -101,6 +106,8 @@ describe("à noter", () => {
     await waitFor(() => {
       expect(screen.queryByRole("list", { name: "À noter" })).toBeNull();
     });
+    // La liste est vide, l'heure choisie reste dite.
+    expect(screen.getByText(/^Nouvelle notification .*quand ton agenda se libère\.$/)).toBeVisible();
     expect(state.requests.map((r) => r.path)).toEqual(
       expect.arrayContaining(["/api/v1/notifications/cards/r1/close", "/api/v1/notifications/cards/r2/later"]),
     );

@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-25 (« Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -118,6 +118,11 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- « Plus tard » à une heure choisie (`feat`, **déploiement** de l'API, du worker et de l'interface, migration 0021, aucune clé), faite le 2026-12-25, D-Y, amendements des ADR 0042 et 0044. **Remplace D-W et ce que les entrées plus anciennes disent de « Plus tard »** :
+  - « Plus tard » donne une nouvelle notification, au premier moment libre assez long (au moins 1 h après, hors agenda, dans la plage de travail du jour s'il y en a une, jamais trop tard pour finir). L'écran dit l'heure et la raison ; « Autre heure » en choisit une autre. Même calcul dans le chat et sur Telegram quand aucune heure n'est dite.
+  - Calcul : `core/signals/later.py` (fonction pure) ; report et promesse : `core/signals/postpone.py` ; route `POST /api/v1/notifications/cards/{id}/later`, qui rend maintenant l'heure.
+  - **Limites** : agenda vide et sans plage de travail, « dans 1 h » est tout ce que Lorakus sait dire, même tard le soir ; les 3 du jour déjà prises, la notification part à minuit, et l'écran le dit.
+  - **Non vérifié** : sur le vrai téléphone ; les réponses du vrai modèle avec les nouvelles consignes (banc `model-eval.yml`, sur `main`).
 - Notifications pendant un cours (`feat`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, D-X, amendement de l'ADR 0044. **Remplace ce que les entrées plus anciennes disent des créneaux de l'agenda** :
   - **Un cours ou un rendez-vous ne retient plus aucune notification.** L'agenda sert toujours à calculer l'urgence. Le reste ne change pas : carte d'abord, délais, 3 par jour, plafond de 10, une par cause.
   - **Textes corrigés** : pages Notifications et Révisions, « Pourquoi ? », règles du Sergent et de la révision.
@@ -135,7 +140,7 @@
 - PR 65a, arriver d'une notification (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0042 :
   - Toucher une notification ouvre « Commence maintenant » (`/maintenant`) : une tâche, « Je commence », « Plus tard », « J'ai fini » (seconde réponse exigée, le temps passé, car terminer ne se défait pas). Les notifications déjà reçues marchent ; Révisions garde sa page ; Telegram ne change pas.
   - Deux routes : `GET /api/v1/notifications/cards/{id}` et `POST /api/v1/planning/tasks/{id}/complete` (rejouable sans effet, isolation testée).
-  - **Choisi** : « Plus tard » ramène la carte dans Ma journée 3 heures après, **sans** nouvelle notification (règle « une notification par cause », ADR 0042 ; D-W, qui sera remplacée : le propriétaire veut maintenant une nouvelle notification, dans une PR à part).
+  - « Plus tard » : sans nouvelle notification dans cette PR (D-W) ; remplacé par D-Y, plus haut.
   - **Limite** (déjà là avant) : session expirée, la connexion mène à l'accueil et le rappel touché est oublié ; il reste dans Ma journée.
   - **Non vérifié** : sur le vrai téléphone, avec une vraie notification.
 
@@ -279,6 +284,7 @@
 ## Décisions prises récemment
 
 - 2026-12-25 — D-Z : couleurs « Lagon » et navigation à trois destinations (maquette v2 de la PR 65).
+- 2026-12-25 — D-Y : « Plus tard » donne une nouvelle notification, à une heure choisie par des règles (ADR 0042 et 0044 amendés ; remplace D-W).
 - 2026-12-25 — D-X : un cours ou un rendez-vous ne retient plus aucune notification (ADR 0044 amendé).
 - 2026-12-24 — D-V : rappel quotidien de révision, exception nommée au délai de 24 h (ADR 0044 amendé).
 - 2026-12-24 — D-U : interface simplifiée, maquette « La feuille » (PR 65) ; tri des phrases par des règles, sans IA.
@@ -364,7 +370,8 @@
   - Prochaine image `pg18` : depuis le 2026-12-08, l'étiquette `pg18` désigne Debian 13 (`trixie`) et non plus Debian 12. Changer de Debian change la glibc, donc l'ordre de tri des textes : les index sur du texte seraient à reconstruire. Ne pas accepter cette mise à jour comme une simple version corrective.
   - Caddy 2.11.7 → 2.11.9 (PR #100), seul service public : les failles corrigées touchent surtout PHP/FastCGI et des options que le `Caddyfile` n'utilise pas ; aucune ne paraît exploitable ici (lecture des notes, pas d'essai).
   - Grafana 13.3.1 (PR #103), Loki 3.7.10 (#99) et Alertmanager 0.35.0 (#88) : correctifs de sécurité aussi, sur des services qui ne sont pas publics.
-- **Le worker n'exécute plus aucun job après un redémarrage de PostgreSQL** (vu le 2026-12-25, essai local) : Procrastinate s'arrête quand sa connexion tombe, et `run_worker` (`core/jobs/procrastinate_queue.py`) ne le voit pas. Le battement de cœur continue, donc le conteneur paraît sain, mais il n'y a plus de rappels, de Telegram ni de calendriers. L'alerte `LorakusSignalsDispatchLate` le signale après une dizaine de minutes ; `dc restart worker` répare. `deploy.sh` recrée le worker à chaque mise en service, mais un redémarrage de la base en dehors d'un déploiement reste concerné. À corriger dans le backend, dans une PR séparée.
+- **Corrigé : le worker n'exécutait plus aucun job après un redémarrage de PostgreSQL** (vu et corrigé le 2026-12-25, **à déployer**). Procrastinate s'arrête quand sa connexion tombe, et personne ne le voyait : plus de rappels, de Telegram ni de calendriers, avec un conteneur qui paraissait sain. Maintenant, le processus se termine en erreur et Docker le relance. Le battement de cœur s'arrête aussi si aucun job ne s'est terminé depuis 5 minutes. Tant que ce n'est pas déployé : `dc restart worker` répare.
+- Un job interrompu net (worker tué, base coupée au moment d'enregistrer le résultat) reste `doing` et n'est jamais repris : rien ne relance ces jobs. Sans effet aujourd'hui, car tous les jobs sont périodiques et le suivant fait le travail. À traiter avant d'ajouter le premier job déposé à la demande (`enqueue`).
 - **Corrigé : la « sauvegarde avant migration » arrivait après le changement de PostgreSQL** (vu et corrigé le 2026-12-25). `deploy.sh` sauvegarde maintenant la base encore en service, puis change l'image. Si la nouvelle base ne démarre pas, la version précédente revient toute seule. Un déploiement abandonné avant ce démarrage remet aussi la configuration de la version en service : avant, la sauvegarde de nuit suivante aurait changé l'image de PostgreSQL. Le premier déploiement qui contient ce correctif l'utilise déjà (`deploy.sh` se relance depuis la nouvelle version).
 - Tests frontend en local : avec le réglage normal de Vitest (24 processus sur le Dell), 3 à 7 tests échouent parce que le premier affichage dépasse une seconde (vu le 2026-12-24, sur `main` aussi) ; `pnpm vitest run --maxWorkers=4` passe (191 sur 191), la CI aussi.
 

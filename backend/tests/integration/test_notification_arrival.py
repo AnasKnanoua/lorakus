@@ -140,15 +140,16 @@ def test_one_reminder_with_its_task_as_it_is_now(owner: TestClient) -> None:
 def test_later_says_when_the_card_returns_only_if_it_does(owner: TestClient) -> None:
     _, card = reminded(owner)
     url = f"{BASE}/cards/{card['id']}/later"
-    assert owner.post(url).status_code == 204
+    assert owner.post(url).json()["returns_at"] is not None
     found = read(owner, card["id"])
     assert found["state"] == "open"
-    assert datetime.fromisoformat(found["returns_at"]) == at(11, 2)
-    set_now(owner, at(11, 2))
+    back = datetime.fromisoformat(found["returns_at"])
+    assert at(9) <= back <= at(9, 10)  # agenda vide : dans une heure
+    set_now(owner, back)
     assert read(owner, card["id"])["returns_at"] is None  # deja revenue
-    # Repoussee le dernier soir : le rappel expire a minuit, avant le retour de la carte.
-    set_now(owner, at(22, 0, THURSDAY))
-    assert owner.post(url).status_code == 204
+    # Repoussee a la derniere minute : le rappel expire a minuit, avant tout retour.
+    set_now(owner, at(23, 50, THURSDAY))
+    assert owner.post(url).json() == {"returns_at": None, "why": None, "notify_at": None}
     assert read(owner, card["id"])["returns_at"] is None
 
 

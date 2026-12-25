@@ -270,6 +270,28 @@ def test_done_removes_the_card_and_a_waiting_notification(
     assert revision_signals() == [("withdrawn", "session_done")]
 
 
+def test_later_brings_the_session_back_once_unless_it_is_done(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    add_device(owner)
+    pusher = FakePusher()
+    configure(owner, at(9), remind_at="18:00")
+    tick(at(18), pusher)
+    [card] = [c for c in cards(owner, at(18, 1)) if c["module"] == "revision"]
+    url = f"/api/v1/notifications/cards/{card['id']}/later"
+    back = datetime.fromisoformat(owner.post(url).json()["notify_at"])
+    assert back == at(19, 5)
+    tick(back, pusher)
+    tick(at(19, 6), pusher)
+    assert len(pusher.sent) == 2  # celle de 18 h, puis une seule nouvelle
+    cards(owner, at(19, 10))
+    assert owner.post(url).json()["notify_at"] is not None
+    done(owner, at(19, 20))
+    tick(at(20, 10), pusher)
+    tick(at(23, 59), pusher)
+    assert len(pusher.sent) == 2
+
+
 def test_stopping_the_reminder_removes_the_card_of_the_day(owner: TestClient) -> None:
     configure(owner, at(9))
     tick(at(18))

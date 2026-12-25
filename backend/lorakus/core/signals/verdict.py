@@ -18,7 +18,7 @@ regle que urgency.assess). Sinon Lorakus insiste, et donne l'heure limite pour c
 | done         | « confirm » : la tache n'est cochee que par l'utilisateur (carte, page) ; |
 |              | rappel sans tache (revision du jour) : « noted », sa carte est fermee     |
 | started      | « noted » : plus de relance pour ce rappel                                |
-| postpone     | « accept » jusqu'a T (defaut : dans 3 h), ou « insist »                   |
+| postpone     | « accept » jusqu'a T (dite, sinon choisie : later.py), ou « insist »      |
 | cannot       | comme postpone sans heure ; l'echeance ne change pas                      |
 """
 
@@ -33,8 +33,6 @@ from lorakus.core.signals.urgency import Urgency, assess
 Intent = Literal["postpone", "done", "started", "cannot"]
 Decision = Literal["accept", "insist", "confirm", "noted"]
 
-# Report sans heure donnee : comme le bouton « Plus tard » de la carte (signals.service.SNOOZE).
-DEFAULT_POSTPONE: Final = timedelta(hours=3)
 # Precision de l'heure limite proposee (« commence au plus tard a 21 h 35 »).
 STEP: Final = timedelta(minutes=5)
 
@@ -47,7 +45,7 @@ class Verdict:
     latest_start: datetime | None = None  # heure limite pour commencer, si elle existe encore
 
 
-def _critical_at(
+def critical_at(
     moment: datetime, due_end: datetime, estimate: int | None, agenda: Sequence[AgendaView]
 ) -> bool:
     return assess(moment, due_end, estimate, agenda).level == "critical"
@@ -61,16 +59,22 @@ def latest_start(
 
     Le temps libre ne fait que baisser quand on commence plus tard : la recherche par
     dichotomie est donc exacte a STEP pres."""
-    if _critical_at(now, due_end, estimate, agenda):
+    if critical_at(now, due_end, estimate, agenda):
         return None
     low, high = 0, max(0, int((due_end - now) / STEP))  # low : pas critique ; high : au-dela
     while high - low > 1:
         middle = (low + high) // 2
-        if _critical_at(now + middle * STEP, due_end, estimate, agenda):
+        if critical_at(now + middle * STEP, due_end, estimate, agenda):
             high = middle
         else:
             low = middle
     return now + low * STEP
+
+
+def says_when(intent: Intent, requested: datetime | None, now: datetime) -> bool:
+    """L'utilisateur a-t-il dit une heure qui compte ? Une heure deja passee ne dit rien, et
+    « je ne peux pas » n'en promet aucune."""
+    return intent == "postpone" and requested is not None and requested > now
 
 
 def judge(
@@ -81,14 +85,16 @@ def judge(
     estimate: int | None,
     agenda: Sequence[AgendaView],
     expires_at: datetime,
-    requested: datetime | None = None,
+    requested: datetime | None,
+    proposed: datetime | None,
     has_task: bool = True,
 ) -> Verdict:
     """Le verdict pour cette reponse, a l'instant `now`.
 
     `urgency` : l'urgence du rappel maintenant (urgency.assess, ou NORMAL sans tache) ;
     `due_end` : fin du jour d'echeance de la tache (None : rappel sans echeance) ;
-    `requested` : l'heure de reprise dite par l'utilisateur, s'il en a dit une ;
+    `requested` : l'heure de reprise dite par l'utilisateur, s'il en a dit une ; elle
+    l'emporte sur `proposed`, celle que Lorakus a choisie (None : le rappel s'arrete avant) ;
     `has_task` : faux pour un rappel qui ne vise aucune tache (rien a cocher).
     """
     if intent == "done":
@@ -98,11 +104,9 @@ def judge(
     if intent == "started":
         return Verdict("noted", "started")
     prefix = "cannot_" if intent == "cannot" else ""
-    if requested is not None and requested <= now:
-        requested = None  # une heure deja passee ne dit rien : comme sans heure
-    if intent == "cannot":
-        requested = None  # « je ne peux pas » : pas d'heure promise, le report par defaut
-    target = requested or now + DEFAULT_POSTPONE
+    if not says_when(intent, requested, now):
+        requested = None
+    target = requested or proposed or expires_at
     if due_end is None:  # rappel sans echeance : rien ne presse
         return Verdict("accept", f"{prefix}no_deadline", min(target, expires_at))
     if urgency.level == "critical":

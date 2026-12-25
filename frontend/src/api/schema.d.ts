@@ -890,6 +890,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications/cards/{card_id}/later": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Later */
+        post: operations["later_api_v1_notifications_cards__card_id__later_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/cards/{card_id}/why": {
         parameters: {
             query?: never;
@@ -1938,6 +1955,28 @@ export interface components {
             status: "inbox" | "archived";
             /** Text */
             text: string;
+        };
+        /**
+         * LaterIn
+         * @description L'heure choisie par l'utilisateur ; sans elle, Lorakus choisit.
+         */
+        LaterIn: {
+            /** Hour */
+            hour?: string | null;
+        };
+        /**
+         * LaterOut
+         * @description `returns_at` : la carte revient (null : le rappel s'arrete avant) ; `why` : pourquoi cette
+         *     heure (null si l'utilisateur l'a donnee) ; `notify_at` : la notification part (null :
+         *     aucune, plus tard que `returns_at` : les notifications du jour sont deja prises).
+         */
+        LaterOut: {
+            /** Notify At */
+            notify_at: string | null;
+            /** Returns At */
+            returns_at: string | null;
+            /** Why */
+            why: string | null;
         };
         /**
          * LeftoverOut
@@ -4355,6 +4394,41 @@ export interface operations {
             };
         };
     };
+    later_api_v1_notifications_cards__card_id__later_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LaterIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaterOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     why_api_v1_notifications_cards__card_id__why_get: {
         parameters: {
             query?: never;
@@ -4392,7 +4466,7 @@ export interface operations {
             header?: never;
             path: {
                 card_id: string;
-                action: "seen" | "close" | "later";
+                action: "seen" | "close";
             };
             cookie?: never;
         };

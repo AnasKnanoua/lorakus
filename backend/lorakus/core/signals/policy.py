@@ -10,15 +10,18 @@ Deux niveaux (le niveau 3, les pactes, arrive en P12) :
 - **Niveau 1, discret** : une carte dans l'application (« Ma journee »). Aucune notification,
   donc aucune autre condition : elle attend que l'utilisateur ouvre l'application.
 - **Niveau 2, ferme** : une notification sur les appareils abonnes, une fois par cause,
-  seulement si la carte n'a ete ni vue, ni fermee, ni repoussee.
+  seulement si la carte n'a ete ni vue, ni fermee. « Plus tard » en demande une nouvelle, une
+  seule, a l'heure annoncee (D-Y, postpone.py).
 
 Quand une notification peut partir (ADR 0044, remplace D1 : aucune plage de travail a
 donner, aucune heure supposee) :
 
 1. delai apres la carte selon l'urgence : 24 h (normale), 3 h (haute), aucun (critique) ;
    une seule exception, nommee : le rappel quotidien de revision (NO_CARD_DELAY), dont
-   l'utilisateur a choisi l'heure ; toutes les regles suivantes s'appliquent a lui ;
+   l'utilisateur a choisi l'heure ; toutes les regles suivantes s'appliquent a lui ; aucun
+   delai non plus pour un rappel repousse, dont l'heure a ete annoncee ;
 2. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
+   une place promise a un rappel repousse n'est pas prise par un autre ;
 3. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
 
 Le sommeil et l'inactivite ne retiennent rien (D-T, 2026-12-24) : une notification peut partir
@@ -64,7 +67,7 @@ class SignalState:
     closed_at: datetime | None = None
     snoozed_until: datetime | None = None
     level1_at: datetime | None = None  # carte creee (niveau 1)
-    level2_done: bool = False  # notification deja decidee (niveau 2)
+    level2_done: bool = False  # notification deja decidee, depuis le dernier report
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,7 @@ class Surroundings:
     next_day_start: datetime  # debut du jour local suivant (instant UTC)
     pushes_today: int
     devices: int
+    reserved_today: int = 0  # promises aux rappels repousses, pas encore parties
     urgency: Urgency = NORMAL
 
 
@@ -106,22 +110,24 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     # 4. Niveau 1 : la carte, des que la cause existe.
     if signal.level1_at is None:
         return Decision("app", "new")
-    # 5. L'utilisateur a reagi a la carte : jamais d'escalade.
+    # 5. L'utilisateur a reagi a la carte : jamais d'escalade, sauf « Plus tard », qui demande
+    #    une nouvelle notification a l'heure annoncee, carte revue entre-temps ou non.
     if signal.closed_at is not None:
         return Decision("done", "closed")
-    if signal.snoozed_until is not None:
-        return Decision("done", "postponed")
-    if signal.seen_at is not None:
+    postponed = signal.snoozed_until is not None
+    if signal.snoozed_until is not None and now < signal.snoozed_until:
+        return _wait("postponed", signal.snoozed_until, signal)
+    if signal.seen_at is not None and not postponed:
         return Decision("done", "seen")
-    # 6. Une notification par cause, jamais deux.
+    # 6. Une notification par cause et par report, jamais deux.
     if signal.level2_done:
         return Decision("done", "escalated")
     # 7. La carte a un delai pour etre vue, selon l'urgence (recalculee chaque heure), sauf
-    #    pour les signaux nommes dans NO_CARD_DELAY.
+    #    pour les signaux nommes dans NO_CARD_DELAY et pour un rappel repousse.
     level = around.urgency.level
     chosen_time = signal.name in NO_CARD_DELAY
     deadline = signal.level1_at + LEVEL1_IGNORED_AFTER[level]
-    if not chosen_time and now < deadline:
+    if not chosen_time and not postponed and now < deadline:
         reason = "level1_pending_high" if level == "high" else "level1_pending"
         return _wait(reason, min(deadline, now + PENDING_RECHECK), signal)
     # 8. Rien de sensible hors de l'application, et rien sans appareil abonne.
@@ -133,7 +139,12 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     # 9. Plafond de surete, puis budget du jour (une urgence critique le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:
         return _wait("ceiling", around.next_day_start, signal)
-    if around.pushes_today >= DAILY_PUSH_BUDGET and not critical:
+    #    Un rappel repousse a deja pris sa place dans le budget quand son heure a ete annoncee
+    #    (postpone.py) : la verifier de nouveau ferait mentir l'ecran. Les autres comptent
+    #    cette place comme prise.
+    if postponed:
+        return Decision("push", "postponed_due")
+    if around.pushes_today + around.reserved_today >= DAILY_PUSH_BUDGET and not critical:
         return _wait("budget", around.next_day_start, signal)
     if chosen_time:
         return Decision("push", "chosen_time")

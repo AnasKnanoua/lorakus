@@ -3,20 +3,29 @@ import { Navigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ApiError } from "@/api/client";
-import { answerReminder, reminderPage, type ReminderDetail, type ReminderTask } from "@/api/notifications";
+import {
+  answerReminder,
+  postponeReminder,
+  reminderPage,
+  type Comeback,
+  type ReminderDetail,
+  type ReminderTask,
+} from "@/api/notifications";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { TopBar } from "@/features/chat/layout";
 import { WhyDialog } from "@/features/today/WhyDialog";
-import { clockTime, duration, longDate, relativeDay } from "@/lib/format";
+import { duration, longDate, relativeDay } from "@/lib/format";
 import { accountSettingsQuery, reminderQuery } from "@/lib/queries";
 
+import { comebackText } from "./comeback";
 import { DayLink, Failure, Finishing, MAIN, Message, Panel, SIDE, SMALL } from "./parts";
 import { WhatNext } from "./WhatNext";
 
 /**
  * « Commence maintenant » (PR 65a) : ce qu'ouvre une notification. Une seule chose, sa date,
- * et trois réponses : « Je commence » (le rappel se tait), « Plus tard » (3 heures), « J'ai
- * fini ». Terminer ne se défait pas : rien n'est enregistré avant une seconde réponse, le
+ * et trois réponses : « Je commence » (le rappel se tait), « Plus tard » (une nouvelle
+ * notification, à l'heure que Lorakus choisit ou à une autre), « J'ai fini ». Terminer ne se défait pas : rien n'est enregistré avant une seconde réponse, le
  * temps passé, qui sert de confirmation.
  *
  * Sans rappel, le même écran répond à « Quoi faire ? » (PR 65b, WhatNext).
@@ -67,7 +76,7 @@ function Arrival({ id }: { id: string }) {
   return <Answer reminder={reminder.data} />;
 }
 
-type Step = "asked" | "started" | "later" | "finished";
+type Step = "asked" | "started" | "finished";
 
 function Answer({ reminder }: { reminder: ReminderDetail }) {
   const queryClient = useQueryClient();
@@ -76,18 +85,21 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
   const [step, setStep] = useState<Step>("asked");
   const [finishing, setFinishing] = useState(false);
   const [back, setBack] = useState(false);
+  const [later, setLater] = useState<Comeback | null>(null);
   const { state, task } = reminder;
 
   const answer = useMutation({
     mutationFn: async (next: "started" | "later") => {
-      await answerReminder(reminder.id, next === "started" ? "close" : "later");
-      // Relu avant d'afficher la suite : c'est le serveur qui sait si la carte revient. Un échec
-      // ici laisse réessayer : répondre deux fois ne change rien.
+      if (next === "later") setLater(await postponeReminder(reminder.id));
+      else await answerReminder(reminder.id, "close");
+      // Relu avant d'afficher la suite : la tâche a pu être finie ailleurs entre-temps.
       await queryClient.query({ ...reminderQuery(reminder.id), staleTime: 0 });
       await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
       return next;
     },
-    onSuccess: setStep,
+    onSuccess: (next) => {
+      if (next === "started") setStep("started");
+    },
   });
 
   if (step === "finished") return <Message title="C'est terminé. Bravo." />;
@@ -125,14 +137,8 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
     </Button>
   );
 
-  if (step === "later") {
-    return (
-      <Message title="D'accord, plus tard.">
-        {reminder.returns_at
-          ? `Ce rappel revient dans Ma journée ${timeZone ? `à ${clockTime(reminder.returns_at, timeZone)}` : "dans 3 heures"}, sans nouvelle notification.`
-          : "Ce rappel expire avant 3 heures : il ne reviendra pas."}
-      </Message>
-    );
+  if (later !== null && !answer.isPending) {
+    return <Postponed id={reminder.id} comeback={later} onChange={setLater} timeZone={timeZone} />;
   }
   if (step === "started") {
     return (
@@ -183,6 +189,79 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
         {timeZone && <WhyDialog reminder={reminder} timeZone={timeZone} className={SMALL} />}
         <DayLink />
       </div>
+    </Panel>
+  );
+}
+
+/** « Plus tard », une fois répondu : l'heure choisie et sa raison ; une autre heure en un geste. */
+function Postponed({
+  id,
+  comeback,
+  onChange,
+  timeZone,
+}: {
+  id: string;
+  comeback: Comeback;
+  onChange: (next: Comeback) => void;
+  timeZone: string | undefined;
+}) {
+  const [hour, setHour] = useState<string | null>(null);
+  const change = useMutation({
+    mutationFn: (chosen: string) => postponeReminder(id, chosen),
+    onSuccess: (next) => {
+      onChange(next);
+      setHour(null);
+    },
+  });
+  const tooLate = change.error instanceof ApiError && change.error.status === 422;
+  return (
+    <Panel title="D'accord, plus tard." moved>
+      <p role="status" className="text-md text-ink-muted">
+        {comebackText(comeback, timeZone)}
+      </p>
+      {comeback.returns_at !== null &&
+        (hour === null ? (
+          <Button
+            variant="secondary"
+            className={MAIN}
+            onClick={() => {
+              setHour("");
+            }}
+          >
+            Autre heure
+          </Button>
+        ) : (
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              change.mutate(hour);
+            }}
+          >
+            <Input
+              type="time"
+              aria-label="Autre heure"
+              required
+              autoFocus
+              value={hour}
+              onChange={(event) => {
+                setHour(event.target.value);
+              }}
+              className="h-12 flex-1 rounded-2xl"
+            />
+            <Button type="submit" className={SIDE} disabled={change.isPending || hour === ""}>
+              Choisir
+            </Button>
+          </form>
+        ))}
+      {tooLate ? (
+        <p role="alert" className="text-sm text-danger">
+          Ce rappel s'arrête avant cette heure. Choisis plus tôt.
+        </p>
+      ) : (
+        change.isError && <Failure />
+      )}
+      <DayLink />
     </Panel>
   );
 }

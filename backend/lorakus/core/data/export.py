@@ -265,6 +265,7 @@ class DataExportService:
                             SignalRow.seen_at,
                             SignalRow.closed_at,
                             SignalRow.snoozed_until,
+                            SignalRow.postponements,
                             SignalRow.created_at,
                         ).order_by(SignalRow.created_at, SignalRow.id)
                     )
@@ -278,6 +279,7 @@ class DataExportService:
                         select(
                             InterventionRow.signal_id,
                             InterventionRow.level,
+                            InterventionRow.round,
                             InterventionRow.channel,
                             InterventionRow.reason,
                             InterventionRow.delivered,
