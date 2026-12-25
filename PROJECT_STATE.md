@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-25 (affichage « Listes » choisi, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -292,6 +292,7 @@
 
 ## Décisions prises récemment
 
+- 2026-12-25 — D-AC : affichage refait, maquette « Listes » ; remplace les écrans de « La feuille » (D-U), « Lagon » et la barre à trois destinations (D-Z).
 - 2026-12-25 — D-AB : changer une échéance depuis le chat ; ses étapes datées ne bougent jamais en silence, le rappel de l'ancienne date est retiré (ADR 0040 et 0044 amendés).
 - 2026-12-25 — D-AA : « rappelle-moi de… » crée un vrai rappel, à l'heure dite, hors du budget de 3 par jour (ADR 0044 et 0040 amendés).
 - 2026-12-25 — D-Z : couleurs « Lagon » et navigation à trois destinations (maquette v2 de la PR 65).
@@ -397,7 +398,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), changer une échéance (64b, faite, à déployer), mises à jour groupées validées en une liste (64c).
-3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer). Maquette v2 validée (D-Z) : couleurs « Lagon », puis navigation à trois destinations, puis 65c à 65h.
+3. Refaire l'affichage : maquette « Listes » choisie (D-AC), à la place de « La feuille » et de « Lagon ». Neuf PR, une à la fois, dans l'ordre de `docs/maquettes/refonte/README.md` ; déploiement quand les pages principales sont toutes passées. 65a et 65b restent ; 65c (devoir sans cours, projet daté) reste à faire.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).
