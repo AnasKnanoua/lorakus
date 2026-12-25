@@ -28,6 +28,7 @@ from pydantic import ValidationError
 from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport
 from lorakus.core.planning.planner import BREAK_MINUTES, Block
+from lorakus.core.planning.proposal import ADVICE
 from lorakus.core.planning.service import AgendaView, TaskView
 from lorakus.core.planning.today import TodayView
 
@@ -159,6 +160,20 @@ def day_report(view: TodayView) -> SpecialistReport:
             )
         )
 
+    # Ce qui est a rendre tres vite et ne tient plus : avant le plan, pour ne jamais etre coupe.
+    if view.warning is not None:
+        lacking = _short(view.warning.removesuffix(ADVICE).rstrip(), 200)
+        for label, value in (("Attention", lacking), ("Quoi faire", ADVICE)):
+            facts.append(
+                Fact(
+                    label=label,
+                    value=value,
+                    data_class="personal",
+                    source=PLAN_SOURCE,
+                    measured=False,
+                )
+            )
+
     # 2. Le plan et l'agenda horaire, dans l'ordre du temps : si le rapport deborde, les heures
     # a annoncer restent.
     moments: list[tuple[datetime, Fact]] = []
@@ -226,7 +241,7 @@ def day_report(view: TodayView) -> SpecialistReport:
             counts.append(f"{len(view.overdue)} en retard")
         if plan.unestimated:
             counts.append(f"{len(plan.unestimated)} de durée supposée")
-        # Un plan propose est court expres : le reste attend son jour.
+        # Dans une proposition, le reste attend son jour.
         if left and plan.window is not None and frame is not None and not frame.proposed:
             counts.append(f"{duration(left)} sans place aujourd'hui")
         if not counts:

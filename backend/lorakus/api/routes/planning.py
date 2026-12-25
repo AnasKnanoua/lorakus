@@ -27,6 +27,7 @@ from sqlalchemy import text
 from lorakus.api.auth import client_ip, current_user
 from lorakus.core.identity.service import CurrentUser
 from lorakus.core.planning.days import BREAK_LABEL, BreakKind, DayFrame, clear_frame
+from lorakus.core.planning.planner import DayPlan
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
     AgendaView,
@@ -136,6 +137,14 @@ class FrameOut(BaseModel):
     breaks: list[BreakOut]
 
 
+class TomorrowOut(BaseModel):
+    """Le lendemain : son cadre (donne ou propose) et ses blocs."""
+
+    day: date
+    frame: FrameOut
+    plan: list[PlanBlockOut]
+
+
 class TodayOut(BaseModel):
     day: date
     timezone: str
@@ -144,10 +153,15 @@ class TodayOut(BaseModel):
     frame: FrameOut | None
     # Ce que Lorakus propose, en une phrase ; None quand l'utilisateur a donne sa journee.
     note: str | None
+    # Travail a rendre aujourd'hui ou demain qui ne tient plus, et quoi faire ; None : tout va.
+    warning: str | None
     agenda: list[AgendaEntryOut]
     plan: list[PlanBlockOut]
     planned_minutes: int
-    # Ce qui ne tient pas dans la plage DONNEE ; vide si elle est proposee (courte expres).
+    # Le plan de demain, seulement quand rien n'est propose aujourd'hui.
+    tomorrow: TomorrowOut | None
+    # Ce qui ne tient pas dans la plage DONNEE ; vide si elle est proposee : le reste
+    # attend son jour, et `warning` dit ce qui ne peut pas attendre.
     unplanned: list[LeftoverOut]
     # Taches sans duree : 1 h est comptee.
     unestimated: list[TaskOut]
@@ -194,6 +208,26 @@ def _frame(frame: DayFrame | None) -> FrameOut | None:
     )
 
 
+def _blocks(view: TodayView, plan: DayPlan) -> list[PlanBlockOut]:
+    return [
+        PlanBlockOut(
+            task=_task(view.tasks[str(b.task_id)], view.day),
+            starts_at=b.start,
+            ends_at=b.end,
+            minutes=b.minutes,
+        )
+        for b in plan.blocks
+    ]
+
+
+def _tomorrow(view: TodayView) -> TomorrowOut | None:
+    plan = view.following
+    frame = None if plan is None else _frame(plan.frame)
+    if plan is None or plan.frame is None or frame is None:
+        return None
+    return TomorrowOut(day=plan.frame.day, frame=frame, plan=_blocks(view, plan))
+
+
 def _out(view: TodayView) -> TodayOut:
     frame = view.plan.frame
     return TodayOut(
@@ -202,17 +236,11 @@ def _out(view: TodayView) -> TodayOut:
         generated_at=view.now,
         frame=_frame(view.plan.frame),
         note=view.note,
+        warning=view.warning,
         agenda=[_entry(e) for e in view.agenda],
-        plan=[
-            PlanBlockOut(
-                task=_task(view.tasks[str(b.task_id)], view.day),
-                starts_at=b.start,
-                ends_at=b.end,
-                minutes=b.minutes,
-            )
-            for b in view.plan.blocks
-        ],
+        plan=_blocks(view, view.plan),
         planned_minutes=view.plan.planned_minutes,
+        tomorrow=_tomorrow(view),
         unplanned=[
             LeftoverOut(task=_task(view.tasks[str(left.task_id)], view.day), minutes=left.minutes)
             for left in view.plan.leftovers

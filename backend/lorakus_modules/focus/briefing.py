@@ -68,10 +68,14 @@ def _agenda(view: TodayView, tz: ZoneInfo) -> Section:
     return Section("Agenda", _capped(lines, "créneaux") or ["Rien à l'agenda."])
 
 
+def _warning(view: TodayView) -> list[str]:
+    return [] if view.warning is None else [view.warning]
+
+
 def _day(view: TodayView, tz: ZoneInfo) -> Section:
     plan, frame = view.plan, view.plan.frame
     if frame is None:
-        return Section("Ta journée", [view.note or "Rien n'est proposé."])
+        return Section("Ta journée", [view.note or "Rien n'est proposé.", *_warning(view)])
     if frame.off or frame.start is None or frame.end is None:
         return Section("Ta journée", ["Jour sans travail : rien n'est proposé."])
     what = "Proposé : travail" if frame.proposed else "Travail"
@@ -80,7 +84,7 @@ def _day(view: TodayView, tz: ZoneInfo) -> Section:
         head += ", pauses " + ", ".join(
             f"{_clock(p.start, tz)} - {_clock(p.end, tz)}" for p in frame.breaks
         )
-    lines = [head + "."]
+    lines = [head + ".", *_warning(view)]
     if plan.blocks:
         lines.append(f"Proposé : {duration(plan.planned_minutes)} de travail.")
         blocks = [

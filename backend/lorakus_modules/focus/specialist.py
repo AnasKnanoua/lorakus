@@ -70,7 +70,7 @@ EXAMPLES: Final[dict[str, list[str]]] = {
 
 async def handle(ctx: SpecialistContext) -> SpecialistReport:
     async with ctx.open_transaction() as session:
-        view = await read_today(session, ctx.now)
+        view = await read_today(session, ctx.now, asked=True)
     if ctx.request.intent == "day_plan":
         return day_report(view)
     return deadlines_report(view)

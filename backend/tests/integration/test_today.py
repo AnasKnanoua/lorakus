@@ -275,7 +275,7 @@ def test_without_a_frame_lorakus_proposes_one_and_records_nothing(owner: TestCli
         "15:30",
         "16:15",
     )
-    assert body["note"] == "Lorakus te propose de 15 h 30 à 16 h 15."
+    assert body["note"] == "Lorakus te propose de 15 h 30 à 16 h 15, en commençant par « Lecture »."
     assert [(b["task"]["title"], b["minutes"]) for b in body["plan"]] == [("Lecture", 45)]
     assert body["unplanned"] == []
     assert [t["title"] for t in body["upcoming"]] == ["Lecture"]
@@ -387,7 +387,8 @@ def test_what_does_not_fit_is_listed_with_the_time_left(owner: TestClient) -> No
     body = today(owner)
     assert body["frame"]["proposed"] is True
     assert body["note"] == (
-        "Lorakus te propose de 22 h 45 à 23 h 45. Une échéance est trop proche pour attendre."
+        "Lorakus te propose de 22 h 45 à 23 h 45, en commençant par « Gros devoir ». "
+        "Une échéance est trop proche pour attendre."
     )
     assert [(b["task"]["id"], local(b["starts_at"])) for b in body["plan"]] == [(str(big), "22:45")]
     assert body["unplanned"] == []

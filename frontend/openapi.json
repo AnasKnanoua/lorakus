@@ -3206,6 +3206,16 @@
             "title": "Timezone",
             "type": "string"
           },
+          "tomorrow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TomorrowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unestimated": {
             "items": {
               "$ref": "#/components/schemas/TaskOut"
@@ -3226,6 +3236,17 @@
             },
             "title": "Upcoming",
             "type": "array"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
           }
         },
         "required": [
@@ -3234,15 +3255,44 @@
           "generated_at",
           "frame",
           "note",
+          "warning",
           "agenda",
           "plan",
           "planned_minutes",
+          "tomorrow",
           "unplanned",
           "unestimated",
           "overdue",
           "upcoming"
         ],
         "title": "TodayOut",
+        "type": "object"
+      },
+      "TomorrowOut": {
+        "description": "Le lendemain : son cadre (donne ou propose) et ses blocs.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "frame": {
+            "$ref": "#/components/schemas/FrameOut"
+          },
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/PlanBlockOut"
+            },
+            "title": "Plan",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "frame",
+          "plan"
+        ],
+        "title": "TomorrowOut",
         "type": "object"
       },
       "ToolCallRequest": {

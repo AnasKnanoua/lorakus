@@ -169,7 +169,9 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
         None if args.not_after is None else _time(args.not_after),
         args.work_minutes,
     )
-    view = await read_day(call.session, now, day, wishes)
+    # Il demande sa journee : il est disponible maintenant. Pas pour « demain », qui a deja
+    # commence quand il en parle pendant une nuit de travail.
+    view = await read_day(call.session, now, day, wishes, asked=args.day == "aujourd_hui")
     plan = view.plan
     titles = {key: inert(task.title) for key, task in view.tasks.items()}
     result: dict[str, Any] = {
@@ -178,6 +180,8 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
     }
     if view.note is not None:
         result["proposition"] = inert(view.note)
+    if view.warning is not None:
+        result["alerte"] = inert(view.warning)
     if plan.frame is not None and plan.frame.proposed:
         result["cadre"] = "choisi par Lorakus, pas encore confirmé"
         result["cadre_propose"] = _card_arguments(plan.frame, tz, args.day)
@@ -227,7 +231,7 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
         {"tache": titles[str(c.task.id)], "id": str(c.task.id), "echeance": due(c.due_on)}
         for c in plan.unestimated
     ]
-    # Un plan propose est court expres : le reste n'est pas « sans place », il attend son jour.
+    # Dans une proposition, le reste n'est pas « sans place » : il attend son jour.
     waiting = "plus_tard" if plan.frame is None or plan.frame.proposed else "sans_place"
     result[waiting] = [
         {

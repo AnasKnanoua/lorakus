@@ -138,6 +138,16 @@ function Day({ data }: { data: Today }) {
         )}
       </Section>
 
+      {data.tomorrow && data.tomorrow.plan.length > 0 && (
+        <Section title="Demain">
+          <ol aria-label="Déroulé de demain" className="flex flex-col gap-0.5">
+            {data.tomorrow.plan.map((block) => (
+              <BlockLine key={block.starts_at} block={block} timeZone={data.timezone} />
+            ))}
+          </ol>
+        </Section>
+      )}
+
       {data.unestimated.length > 0 && (
         <Section title="Durées supposées">
           <TaskList
@@ -210,6 +220,7 @@ function FrameBar({ data }: { data: Today }) {
       <div className="flex items-start gap-2">
         <p className={cn("min-w-0 flex-1 pt-1 text-base", frame ? "text-ink" : "text-ink-muted")}>
           {data.note ?? frameText(frame, data)}
+          {data.warning && <span className="mt-2 block text-sm text-danger">{data.warning}</span>}
         </p>
         {given && (
           <Button

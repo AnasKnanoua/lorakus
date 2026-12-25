@@ -212,6 +212,28 @@ describe("ma journée", () => {
     expect(screen.getByRole("button", { name: "Effacer" })).toBeVisible(); // c'est la sienne
   });
 
+  it("montre le plan de demain quand rien n'est proposé aujourd'hui, et dit ce qui presse", async () => {
+    const block = FULL.plan[0];
+    if (!block) throw new Error("FULL n'a plus de bloc");
+    const later = { ...block, starts_at: "2026-11-19T07:00:00Z", ends_at: "2026-11-19T08:00:00Z" };
+    const warning = "Le temps manque pour « Rapport », à rendre aujourd'hui (1 h de trop).";
+    installFakeApi({
+      loggedIn: true,
+      today: emptyToday({
+        note: "Il est trop tard pour commencer aujourd'hui.",
+        warning,
+        tomorrow: { day: "2026-11-19", frame: { ...FRAME, proposed: true }, plan: [later] },
+      }),
+    });
+    renderApp("/today");
+
+    const lines = within(await screen.findByRole("list", { name: "Déroulé de demain" }));
+    expect(lines.getByText(block.task.title)).toBeVisible();
+    expect(lines.getByText("10:00 – 11:00")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Demain" })).toBeVisible();
+    expect(screen.getByText(warning)).toHaveClass("text-danger");
+  });
+
   it("dit qu'une nuit de travail finit le lendemain", async () => {
     installFakeApi({
       loggedIn: true,

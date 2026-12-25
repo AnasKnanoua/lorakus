@@ -2677,12 +2677,29 @@ export interface components {
             planned_minutes: number;
             /** Timezone */
             timezone: string;
+            tomorrow: components["schemas"]["TomorrowOut"] | null;
             /** Unestimated */
             unestimated: components["schemas"]["TaskOut"][];
             /** Unplanned */
             unplanned: components["schemas"]["LeftoverOut"][];
             /** Upcoming */
             upcoming: components["schemas"]["TaskOut"][];
+            /** Warning */
+            warning: string | null;
+        };
+        /**
+         * TomorrowOut
+         * @description Le lendemain : son cadre (donne ou propose) et ses blocs.
+         */
+        TomorrowOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            frame: components["schemas"]["FrameOut"];
+            /** Plan */
+            plan: components["schemas"]["PlanBlockOut"][];
         };
         /** ToolCallRequest */
         ToolCallRequest: {

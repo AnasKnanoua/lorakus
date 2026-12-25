@@ -439,7 +439,8 @@ def test_work_still_on_time_goes_before_late_work_when_both_do_not_fit() -> None
 
     assert order((22, 0), late, tomorrow) == ["Vieux", "Vieux", "Exo"]  # tout tient
     assert order((11, 15), late, tomorrow) == ["Exo", "Vieux"]
-    assert order((11, 15), late, after) == ["Vieux", "Vieux"]  # apres-demain attend
+    # Apres-demain : seulement sa part du jour (une demi-heure) passe devant.
+    assert order((11, 15), late, after) == ["TP", "Vieux"]
 
 
 def test_without_a_frame_nothing_is_planned_and_everything_is_left() -> None:

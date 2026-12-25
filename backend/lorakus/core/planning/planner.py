@@ -23,8 +23,10 @@ Regles, dans l'ordre ou elles s'appliquent :
 5. **Ordre** : echeance la plus proche d'abord (donc les retards en tete), les taches sans
    echeance a la fin ; a echeance egale, priorite haute d'abord ; puis la plus courte ; puis
    la plus ancienne. Les etapes d'une tache decoupee restent ensemble, dans leur ordre.
-   Exception : si ce qui est a rendre ce jour-la ou le lendemain ne tient pas, il passe avant
-   les retards. Un travail encore a temps ne se perd pas pour un travail deja en retard.
+   Exception : ce qui risque de ne pas etre pret a temps passe avant les retards, quand ceux-ci
+   ne lui laissent pas sa place : ce qui est a rendre ce jour-la ou le lendemain, en entier,
+   et la part du jour des autres echeances (leur travail divise par les jours qui restent).
+   Un travail encore a temps ne se perd pas pour un travail deja en retard.
 6. **Placement** : dans l'ordre, chaque tache prend le premier temps libre. Un bloc dure
    1 h au plus et 30 minutes au moins (ou ce qui reste de la tache) ; un quart d'heure de
    pause suit chaque bloc ; une tache trop longue pour un creneau continue dans le suivant.
@@ -33,7 +35,7 @@ Regles, dans l'ordre ou elles s'appliquent :
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Final
 
@@ -234,16 +236,48 @@ def pressing(candidate: Candidate, day: date) -> bool:
     return candidate.due_on is not None and day <= candidate.due_on <= day + timedelta(days=1)
 
 
+def owed(ordered: Sequence[Candidate], day: date) -> int:
+    """Minutes a faire ce jour-la pour que les echeances a venir restent tenables : ce qui
+    presse en entier et, pour chaque echeance, le travail a rendre d'ici la divise par les
+    jours qui restent (au quart d'heure superieur). Les retards n'en font pas partie."""
+    wanted = sum(c.minutes for c in ordered if pressing(c, day))
+    ahead = [(c.due_on, c.minutes) for c in ordered if c.due_on is not None and c.due_on >= day]
+    total = 0
+    for due, minutes in sorted(ahead):
+        total += minutes
+        days = (due - day).days + 1
+        wanted = max(wanted, -(-total // (days * GRID_MINUTES)) * GRID_MINUTES)
+    return wanted
+
+
 def fill(
     slots: Sequence[Interval], ordered: Sequence[Candidate], day: date
 ) -> tuple[list[Block], list[Leftover]]:
-    """Place dans l'ordre ; ce qui presse passe devant s'il ne tenait pas (regle 5)."""
+    """Place dans l'ordre ; si les retards ne laissent pas leur part aux echeances a venir,
+    cette part passe devant (regle 5)."""
     blocks, leftovers = place(slots, ordered)
+    ahead = [c for c in ordered if c.due_on is not None and c.due_on >= day]
     waiting = {left.task_id for left in leftovers}
-    if any(c.task.id in waiting and pressing(c, day) for c in ordered):
-        first = sorted(ordered, key=lambda c: not pressing(c, day))  # tri stable
-        return place(slots, first)
-    return blocks, leftovers
+    keep = {c.task.id for c in ahead}
+    short = owed(ordered, day) - sum(b.minutes for b in blocks if b.task_id in keep)
+    if short <= 0 and not any(c.task.id in waiting and pressing(c, day) for c in ahead):
+        return blocks, leftovers
+    first: list[Candidate] = []
+    taken: dict[uuid.UUID, int] = {}
+    left = owed(ordered, day)
+    for candidate in ahead:
+        if left <= 0:
+            break
+        part = min(candidate.minutes, max(left, MIN_BLOCK_MINUTES))
+        first.append(replace(candidate, minutes=part))
+        taken[candidate.task.id] = part
+        left -= part
+    rest = [replace(c, minutes=c.minutes - taken.get(c.task.id, 0)) for c in ordered]
+    blocks, parts = place(slots, [*first, *(c for c in rest if c.minutes > 0)])
+    missing: dict[uuid.UUID, int] = {}
+    for item in parts:
+        missing[item.task_id] = missing.get(item.task_id, 0) + item.minutes
+    return blocks, [Leftover(i, minutes) for i, minutes in missing.items()]
 
 
 def plan_day(
