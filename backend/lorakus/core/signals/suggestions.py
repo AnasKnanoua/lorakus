@@ -1,7 +1,12 @@
 """« Quoi faire ? » (PR 65b) : quelle tache commencer maintenant, et pourquoi. Sans IA.
 
-L'urgence est celle des rappels (urgency.assess, memes entrees que postpone.task_urgency) : le
-bouton et les notifications ne se contredisent jamais. Des regles pures, dans l'ordre :
+**Le plan d'abord** (D-AD) : les taches du plan que montre « Ma journee » (today.read_today),
+dans l'ordre de leurs heures, ou celles du plan de demain quand rien n'est prevu aujourd'hui.
+Deux ecrans ne disent donc jamais deux choses differentes. Une heure qui n'est pas pour tout de
+suite est ecrite (« Prevu a 15 h 45, apres ... »).
+
+Puis ce qui n'a pas de place dans le plan. L'urgence est celle des rappels (urgency.assess,
+memes entrees que postpone.task_urgency). Des regles pures, dans l'ordre :
 
 1. les retards, le plus ancien d'abord ;
 2. l'urgence : critique, haute, normale ;
@@ -18,9 +23,9 @@ Lecture seule : rien n'est ecrit, et proposer une tache ne repond pas a son rapp
 """
 
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import date, datetime
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
@@ -30,20 +35,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lorakus.core.account.clock import day_bounds, local_today
 from lorakus.core.account.dates import french_date, relative_day
 from lorakus.core.account.service import user_timezone
-from lorakus.core.planning.planner import candidates
-from lorakus.core.planning.service import (
-    MAX_LIST,
-    AgendaView,
-    TaskView,
-    agenda_for_days,
-    list_tasks,
-)
+from lorakus.core.planning.days import local_clock
+from lorakus.core.planning.planner import Block, candidates
+from lorakus.core.planning.service import AgendaView, TaskView, agenda_for_days
+from lorakus.core.planning.today import read_today
 from lorakus.core.signals.models import SignalRow
 from lorakus.core.signals.policy import TEST_SIGNAL
 from lorakus.core.signals.service import task_ref
 from lorakus.core.signals.urgency import NORMAL, Level, Urgency, assess
 
 MAX_SUGGESTIONS: Final = 5
+# Une proposition laisse 10 minutes, puis attend le quart d'heure : en dessous d'une demi-heure,
+# c'est maintenant.
+SOON: Final = timedelta(minutes=30)
 _RANK: Final[dict[Level, int]] = {"critical": 0, "high": 1, "normal": 2}
 
 
@@ -56,6 +60,14 @@ class Suggestion:
     due_on: date | None
     urgency: Urgency
     reason: str
+    starts_at: datetime | None = None  # son premier bloc du plan ; None : pas dans le plan
+    planned: str | None = None  # quand, en une phrase ; None : maintenant, ou pas de place
+
+
+def _group(task: TaskView) -> uuid.UUID:
+    """Le travail dont fait partie cette tache : la tache entiere, meme si elle n'est pas dans la
+    liste lue (MAX_LIST), ou `whole` est alors l'etape elle-meme."""
+    return task.parent_id or task.id
 
 
 def _reason(task: TaskView, due: date | None, today: date, urgency: Urgency) -> str:
@@ -81,7 +93,7 @@ def rank(
     # Par tache entiere : sa premiere etape a faire, ou elle-meme si elle n'en a plus.
     chosen: dict[uuid.UUID, TaskView] = {}
     for candidate in candidates(tasks):
-        chosen.setdefault(candidate.task.parent_id or candidate.task.id, candidate.task)
+        chosen.setdefault(_group(candidate.task), candidate.task)
     for task in tasks:
         if task.status == "open" and task.parent_id is None:
             chosen.setdefault(task.id, task)
@@ -97,6 +109,49 @@ def rank(
         found.append(Suggestion(task, whole, due, urgency, _reason(task, due, today, urgency)))
     # Un retard est critique et son jour est passe : il vient donc avant tout le reste.
     return sorted(found, key=lambda s: (_RANK[s.urgency.level], s.due_on or date.max))
+
+
+def _planned(
+    now: datetime, start: datetime, agenda: Sequence[AgendaView], tz: ZoneInfo
+) -> str | None:
+    if start - now < SOON:
+        return None
+    day = {0: "", 1: "demain "}.get((start.astimezone(tz).date() - local_today(now, tz)).days)
+    if day is None:
+        day = f"le {french_date(start.astimezone(tz).date())} "
+    text = f"Prévu {day}à {local_clock(start, tz)}"
+    # Ce qui le retient, s'il se termine juste avant : « apres « Machine Learning » ».
+    ended = [
+        (e.ends_at, e.title)
+        for e in agenda
+        if e.ends_at is not None and now < e.ends_at <= start < e.ends_at + timedelta(hours=1)
+    ]
+    return f"{text}, après « {max(ended)[1]} »." if ended else f"{text}."
+
+
+def follow(
+    now: datetime,
+    ranked: Sequence[Suggestion],
+    blocks: Sequence[Block],
+    tasks: Mapping[str, TaskView],
+    agenda: Sequence[AgendaView],
+    tz: ZoneInfo,
+) -> list[Suggestion]:
+    """Les taches du plan, dans l'ordre de leurs heures, puis les autres dans le leur."""
+    first: dict[uuid.UUID, Block] = {}
+    for block in blocks:  # deja dans l'ordre du temps
+        first.setdefault(_group(tasks[str(block.task_id)]), block)
+    by_group = {_group(s.task): s for s in ranked}
+    planned = [
+        replace(
+            by_group[group],
+            task=tasks[str(block.task_id)],
+            starts_at=block.start,
+            planned=_planned(now, block.start, agenda, tz),
+        )
+        for group, block in first.items()
+    ]
+    return [*planned, *(s for s in ranked if _group(s.task) not in first)]
 
 
 async def _reminders(
@@ -127,9 +182,12 @@ async def suggest(
     """Cinq propositions au plus, chacune avec le rappel que « Je commence » doit fermer."""
     tz = await user_timezone(session)
     today = local_today(now, tz)
-    tasks = await list_tasks(session, "open", MAX_LIST)
+    view = await read_today(session, now)  # la meme lecture que « Ma journee »
+    tasks = list(view.tasks.values())
     last = max((t.due_on for t in tasks if t.due_on is not None), default=today)
     agenda = await agenda_for_days(session, today, max(1, (last - today).days + 1), tz)
-    best = rank(now, tasks, agenda, tz)[:MAX_SUGGESTIONS]
+    blocks = view.plan.blocks or (view.following.blocks if view.following is not None else ())
+    ranked = rank(now, tasks, agenda, tz)
+    best = follow(now, ranked, blocks, view.tasks, agenda, tz)[:MAX_SUGGESTIONS]
     reminders = await _reminders(session, [s.whole.id for s in best], now)
     return [(s, reminders.get(s.whole.id)) for s in best]

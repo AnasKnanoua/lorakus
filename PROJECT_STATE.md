@@ -152,6 +152,7 @@
 - PR 65b, « Quoi faire ? » (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0044 :
   - Un bouton sur l'accueil et dans Ma journée ouvre une seule tâche à commencer, avec sa raison ; « Autre chose » passe à la suivante ; « Je commence » fait taire le rappel de la tâche ; « J'ai fini » demande la même seconde réponse que 65a. Rien d'ouvert : l'écran propose de noter quelque chose.
   - Une route en lecture seule, `GET /api/v1/planning/next` (`core/signals/suggestions.py`) : même urgence que les rappels, sans IA ; ajoutée au plan ZAP.
+  - Depuis la suite de D-AD (2026-12-25), les tâches du plan de Ma journée passent d'abord, dans l'ordre de leurs heures ; l'écran dit l'heure prévue quand ce n'est pas pour maintenant (« Prévu à 15 h 45, après « Machine Learning ». »).
   - **Limite** : sans rappel en cours, « Je commence » n'enregistre rien ; le rappel viendra quand même (à J-3, ou au passage suivant du Sergent pour une tâche tout juste notée).
   - **Non vérifié** : sur le vrai téléphone ; le scan ZAP avec la nouvelle route.
 
