@@ -3,9 +3,11 @@
 Deux appels courts au modele, de part et d'autre d'une decision prise par des regles :
 
 1. **Comprendre** (`telegram.understand`) : le message devient une intention d'une liste
-   fermee (reporter, fait, commence, pas possible, dormir, debout, idee, autre) et, peut-etre,
-   une heure. Le modele recoit le message, l'heure locale et la presence d'un rappel recent
-   avec son urgence : jamais le titre de la tache ni aucun autre contenu.
+   fermee (rappel, reporter, fait, commence, pas possible, dormir, debout, idee, autre) et,
+   peut-etre, les mots d'un moment (« demain », « 15:00 ») et le texte d'un rappel demande.
+   Aucune date n'est calculee ici : c'est le Core (reminders.when). Le modele recoit le
+   message, l'heure locale et la presence d'un rappel recent avec son urgence : jamais le titre
+   de la tache ni aucun autre contenu.
 2. Le verdict est calcule par le Core (signals.verdict), sans modele.
 3. **Formuler** (`telegram.reply`) : une ou deux phrases qui disent ce verdict. Le modele ne
    recoit toujours aucun titre : la reponse passe par les serveurs de Telegram, elle ne peut
@@ -25,12 +27,13 @@ from zoneinfo import ZoneInfo
 
 import structlog
 from prometheus_client import Counter
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from lorakus.ai.port import ChatMessage, ChatRequest, TextDelta
 from lorakus.ai.router import AIInterruptedError, AIRefusedError, AIUnavailableError, ModelRouter
 from lorakus.ai.structured import StructuredOutputError, complete_structured
 from lorakus.core.account.dates import day_and_time, french_date
+from lorakus.core.reminders.when import Said
 from lorakus.core.signals.postpone import Comeback, describe
 from lorakus.core.signals.urgency import Level
 from lorakus.core.signals.verdict import Verdict
@@ -43,7 +46,6 @@ UNDERSTAND_TASK: Final = "telegram.understand"
 REPLY_TASK: Final = "telegram.reply"
 MAX_REPLY_CHARS: Final = 300
 UNDERSTAND_MAX_TOKENS: Final = 300
-HOUR: Final = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 UNDERSTOOD = Counter(
     "lorakus_telegram_understood_total",
@@ -57,16 +59,15 @@ REPLIES = Counter(
 )
 
 TgIntent = Literal[
-    "reporter", "fait", "commence", "pas_possible", "dormir", "debout", "idee", "autre"
+    "rappel", "reporter", "fait", "commence", "pas_possible", "dormir", "debout", "idee", "autre"
 ]
 
 
-class Understood(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class Understood(Said):
+    """Une intention, les mots du moment (Said), et pour « rappel », ce qu'il faut rappeler."""
 
     intent: TgIntent
-    hour: str | None = Field(default=None, pattern=HOUR)
-    day: Literal["aujourd_hui", "demain"] | None = None
+    text: str | None = Field(default=None, max_length=300)
 
 
 # Ce que veut dire chaque verdict, pour le modele (et le sens des textes fixes ci-dessous).

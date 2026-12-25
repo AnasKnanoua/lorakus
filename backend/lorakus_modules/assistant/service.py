@@ -95,6 +95,11 @@ CHAT_TOOLS: Final = (
     # d'un bouton sans confirmation (rappel vu ou repousse, verdict calcule par le Core).
     "assistant.list_reminders",
     "assistant.answer_reminder",
+    # « Rappelle-moi de… » (PR 64a), revus : instant calcule par le code et fige avant la
+    # carte ; une carte, rien sans clic.
+    "assistant.set_reminder",
+    "assistant.move_reminder",
+    "assistant.cancel_reminder",
     # Module academic (PR 46), revu : une carte, rien sans clic.
     "academic.add_assessment",
     # Sergent (PR 50), revu : decoupage valide par le code, une carte, rien sans clic.

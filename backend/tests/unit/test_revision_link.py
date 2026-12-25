@@ -51,7 +51,7 @@ def test_anything_else_is_refused_without_repeating_it(raw: str) -> None:
 
 
 def test_the_module_signal_is_the_named_exception() -> None:
-    assert frozenset({SIGNAL}) == NO_CARD_DELAY
+    assert SIGNAL in NO_CARD_DELAY
     assert [signal.name for signal in manifest.signals_produced] == [SIGNAL]
     assert len(RULE) <= 300
 

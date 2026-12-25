@@ -67,6 +67,7 @@ class ToolCall:
 
 ToolHandler = Callable[[ToolCall, Any], Awaitable[dict[str, Any]]]
 ToolSummary = Callable[[ToolCall, Any], Awaitable[str]]
+ToolFreeze = Callable[[ToolCall, Any], Awaitable[BaseModel]]
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,9 @@ class ToolSpec:
     mémoire ») ; par defaut, la description.
     proof_exempt : outil sensitive confirme par le seul clic sur sa carte, sans preuve
     d'identite recente (PR 62 : les suppressions de souvenirs et de taches).
+    freeze : remplace, avant la carte, des arguments relatifs (« demain », « dans 20 minutes »)
+    par leur valeur exacte, du meme schema (PR 64a). Ce sont eux qui sont gardes et executes :
+    confirmer dix minutes plus tard, ou apres minuit, donne ce que la carte affichait.
     """
 
     name: str
@@ -87,6 +91,7 @@ class ToolSpec:
     summary: ToolSummary | None = None
     activity: str | None = None
     proof_exempt: bool = False
+    freeze: ToolFreeze | None = None
 
     def __post_init__(self) -> None:
         if not TOOL_NAME.fullmatch(self.name):
@@ -99,6 +104,8 @@ class ToolSpec:
             )
         if self.proof_exempt and self.risk != "sensitive":
             raise ValueError(f"outil {self.name} : seule une action sensitive peut etre exemptee")
+        if self.freeze is not None and self.risk in DIRECT:
+            raise ValueError(f"outil {self.name} : freeze ne sert qu'a une action avec carte")
 
 
 class ToolError(Exception):

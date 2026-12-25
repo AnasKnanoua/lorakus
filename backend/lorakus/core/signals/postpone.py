@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.account.clock import day_bounds, local_instant, local_today
@@ -37,6 +37,7 @@ from lorakus.core.signals.policy import (
     DAILY_PUSH_BUDGET,
     DAILY_PUSH_CEILING,
     NO_CARD_DELAY,
+    ON_TIME,
     TEST_SIGNAL,
 )
 from lorakus.core.signals.service import card_state, task_ref
@@ -81,8 +82,11 @@ async def task_urgency(session: AsyncSession, row: SignalRow, now: datetime) -> 
 
 
 # ------------------------------------------------------------------- budget
-async def pushes_between(session: AsyncSession, start: datetime, end: datetime) -> int:
-    """Notifications parties dans [start, end[ (celles de test ne comptent pas)."""
+async def pushes_between(
+    session: AsyncSession, start: datetime, end: datetime, *, budget: bool
+) -> int:
+    """Notifications parties dans [start, end[ (celles de test ne comptent pas) ; `budget` :
+    seulement celles qui comptent dans les 3 du jour."""
     count = await session.scalar(
         select(func.count())
         .select_from(InterventionRow)
@@ -92,6 +96,7 @@ async def pushes_between(session: AsyncSession, start: datetime, end: datetime) 
             InterventionRow.created_at >= start,
             InterventionRow.created_at < end,
             SignalRow.name != TEST_SIGNAL,
+            *([SignalRow.name.not_in(ON_TIME)] if budget else []),
         )
     )
     return count or 0
@@ -108,14 +113,17 @@ async def lock_budget(session: AsyncSession, user_id: uuid.UUID) -> None:
     )
 
 
-async def promised(session: AsyncSession, but: uuid.UUID) -> list[datetime]:
-    """Heures des notifications promises apres un « Plus tard » et pas encore parties, sauf
-    celle du signal `but`."""
+async def promised(session: AsyncSession, but: uuid.UUID, *, budget: bool) -> list[datetime]:
+    """Heures des notifications promises et pas encore parties, sauf celle du signal `but` :
+    apres un « Plus tard », et les rappels demandes a une heure. `budget` : seulement celles
+    qui comptent dans les 3 du jour."""
     rows = await session.scalars(
         select(SignalRow.next_check_at).where(
             SignalRow.status == "active",
             SignalRow.closed_at.is_(None),
-            SignalRow.postponements > 0,
+            and_(SignalRow.postponements > 0, SignalRow.name.not_in(ON_TIME))
+            if budget
+            else or_(SignalRow.postponements > 0, SignalRow.name.in_(ON_TIME)),
             SignalRow.next_check_at.is_not(None),
             SignalRow.id != but,
         )
@@ -128,7 +136,6 @@ async def _promise(
     row: SignalRow,
     at: datetime,
     context: TaskUrgency,
-    others: Sequence[datetime],
 ) -> datetime | None:
     """Quand la notification partira, au plus tot a `at` ; None si elle ne partira pas."""
     if row.data_class == "sensitive":
@@ -146,10 +153,18 @@ async def _promise(
             and assess(moment, context.due_end, task.estimate_minutes, context.agenda).level
             == "critical"
         )
-        taken = await pushes_between(session, start, following) + sum(
-            start <= other < following for other in others
-        )
-        if taken < (DAILY_PUSH_CEILING if critical else DAILY_PUSH_BUDGET):
+        # Le plafond compte tout ; le budget, seulement ce qui y entre.
+        limits = {False: DAILY_PUSH_CEILING}
+        if not critical and row.name not in ON_TIME:
+            limits[True] = DAILY_PUSH_BUDGET
+        for budget, limit in limits.items():
+            taken = await pushes_between(session, start, following, budget=budget) + sum(
+                start <= other < following
+                for other in await promised(session, row.id, budget=budget)
+            )
+            if taken >= limit:
+                break
+        else:
             return moment
         moment = following
     return None
@@ -184,7 +199,7 @@ async def propose(
         context.task.estimate_minutes if context.task is not None else None,
         await agenda_for_days(session, context.today, days, tz),
         await get_frame(session, await current_day(session, now, tz)),
-        await promised(session, row.id),
+        await promised(session, row.id, budget=False),
         has_task=context.task is not None,
     )
 
@@ -205,8 +220,7 @@ async def postpone(
         row.snoozed_until = row.expires_at  # la carte ne revient pas
         row.status, row.next_check_at = "done", None
         return Comeback()
-    others = await promised(session, row.id)
-    notify_at = await _promise(session, row, at, context, others)
+    notify_at = await _promise(session, row, at, context)
     row.snoozed_until = at
     row.postponements += 1
     row.status = "done" if notify_at is None else "active"
@@ -274,5 +288,5 @@ def describe(comeback: Comeback, now: datetime, tz: ZoneInfo) -> str:
         return f"{back}, sans notification."
     return (
         f"{back} ; la notification attendra {clock(comeback.notify_at)}, "
-        f"car les {DAILY_PUSH_BUDGET} du jour sont prises."
+        "car celles du jour sont prises."
     )

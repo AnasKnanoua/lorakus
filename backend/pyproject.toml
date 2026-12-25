@@ -180,6 +180,7 @@ name = "Les rappels n'utilisent aucun modele de langage"
 type = "forbidden"
 source_modules = [
     "lorakus.core.signals",
+    "lorakus.core.reminders",
     "lorakus.core.preparations",
     "lorakus.core.telegram.setup",
     "lorakus.core.telegram.bot",

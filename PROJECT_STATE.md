@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (« Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-25 (PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -118,6 +118,11 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- PR 64a, « rappelle-moi de… » (`feat`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, D-AA, amendements des ADR 0044 et 0040 :
+  - **Un signal du Core** `core.reminder` (`lorakus/core/reminders/`) : ni table, ni route, ni écran de plus. Carte dans Ma journée et notification à l'heure dite, une seule fois, nuit comprise ; « Plus tard » en donne une nouvelle (D-Y).
+  - **Le modèle rend des mots, le code calcule** (`when.py`) ; heure absente, floue ou passée : une question. Chat : carte de confirmation, date figée avant la carte (`ToolSpec.freeze`). Telegram : pas de carte, la réponse redit la date, « annule » retire le dernier.
+  - **Exceptions nommées** : `NO_CARD_DELAY`, et `ON_TIME` : hors du budget de 3 par jour, dans les deux sens. Plafond de 10 inchangé.
+  - **À mesurer avec le vrai modèle** (`model-eval.yml`, sur `main` seulement) : la consigne Telegram a changé, donc tout le banc Telegram (7 cas de plus), et les 5 nouveaux cas du chat.
 - « Plus tard » à une heure choisie (`feat`, **déploiement** de l'API, du worker et de l'interface, migration 0021, aucune clé), faite le 2026-12-25, D-Y, amendements des ADR 0042 et 0044. **Remplace D-W et ce que les entrées plus anciennes disent de « Plus tard »** :
   - « Plus tard » donne une nouvelle notification, au premier moment libre assez long (au moins 1 h après, hors agenda, dans la plage de travail du jour s'il y en a une, jamais trop tard pour finir). L'écran dit l'heure et la raison ; « Autre heure » en choisit une autre. Même calcul dans le chat et sur Telegram quand aucune heure n'est dite.
   - Calcul : `core/signals/later.py` (fonction pure) ; report et promesse : `core/signals/postpone.py` ; route `POST /api/v1/notifications/cards/{id}/later`, qui rend maintenant l'heure.
@@ -283,6 +288,7 @@
 
 ## Décisions prises récemment
 
+- 2026-12-25 — D-AA : « rappelle-moi de… » crée un vrai rappel, à l'heure dite, hors du budget de 3 par jour (ADR 0044 et 0040 amendés).
 - 2026-12-25 — D-Z : couleurs « Lagon » et navigation à trois destinations (maquette v2 de la PR 65).
 - 2026-12-25 — D-Y : « Plus tard » donne une nouvelle notification, à une heure choisie par des règles (ADR 0042 et 0044 amendés ; remplace D-W).
 - 2026-12-25 — D-X : un cours ou un rendez-vous ne retient plus aucune notification (ADR 0044 amendé).
@@ -349,7 +355,7 @@
 - Banc du chat : cas *quality* `sergent_question_asked` raté le 2026-12-21, cause non démontrée. Prompt et objectif inchangés. Depuis la PR 63b, le résumé de `model-eval.yml` montre le texte brut des réponses ratées : à lire au prochain passage.
 - **Aucun rappel envoyé depuis la P5** (vu le 2026-12-13, données de production) : le module Sergent (`focus`) n'a pas de bouton d'activation dans l'interface et n'a jamais été activé ; aucun signal émis (seule la notification de test du 2026-11-22), aucun cadre du jour donné. Activation corrigée par la PR 59 (Sergent actif en production, vérifié le 2026-12-13 : migration auditée, `focus.deadline_watch` 3 110 passages réussis, aucune échéance à moins de 7 jours ce jour-là) ; D1 remplacée par la PR 60 (ADR 0044 : notifications sans plage, retards rappelés). À vérifier en usage réel pendant la recette ; la P5 ne peut pas être close avant.
 - **Cours en double selon l'écriture du code** (vu le 2026-12-13) : « csec504 » et « CSEC 504 » créent deux cours, donc deux devoirs pour la même échéance. À traiter (normaliser le code du cours).
-- **Telegram : « rappelle-moi de… » devient une idée** (2026-11-22), le bot ne crée pas de rappel. Prévu par la PR 64.
+- ~~**Telegram : « rappelle-moi de… » devient une idée**~~ **Réglé par la PR 64a** (2026-12-25) : un vrai rappel.
 - ~~**Bouton « Pourquoi ? » trop discret**~~ **Réglé par la PR 62** (icône et texte plus grand, chat et cartes de rappel ; retour du propriétaire, 2026-12-13).
 - Transition de page interrompue (« Transition was aborted because of timeout in DOM update ») dans la console après une suppression dans la page Mémoire, vue dans Chrome headless (2026-12-14), déjà présente sur `main` (supprimer un seul souvenir la produit aussi) : sans effet sur les données ni l'affichage final. À regarder dans le vrai navigateur avant d'y toucher.
 - Test instable `test_the_export_holds_everything_and_no_real_secret` (vu le 2026-12-24 dans la CI de la PR #130) : il découpait la clé d'API sur « _ », alors que sa partie secrète (`token_urlsafe`) peut en contenir ; il cherchait alors un fragment d'une lettre dans l'export. **Corrigé le 2026-12-24** (partie secrète prise après le préfixe affiché).
@@ -385,7 +391,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
-2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
+2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), mises à jour groupées validées en une liste (64b).
 3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer). Maquette v2 validée (D-Z) : couleurs « Lagon », puis navigation à trois destinations, puis 65c à 65h.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
