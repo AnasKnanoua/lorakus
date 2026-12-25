@@ -70,7 +70,7 @@ event: done
 data: {"message_id": "…", "status": "ok", "budget_warning": false}
 ```
 
-Une carte se confirme par `POST /api/v1/tools/confirmations/{id}` (403 `reauth_required` pour une action sensible sans preuve d'identité récente, puis `POST /api/v1/auth/reauth` ; jamais pour `forget_memory` ni `delete_task`, exemptés depuis la PR 62) et se refuse par `POST /api/v1/tools/confirmations/{id}/cancel`. Plusieurs cartes `write` se décident d'un clic par `POST /api/v1/tools/confirmations/decide` (`{"confirm": [ids], "refuse": [ids]}`, 8 au plus) : la réponse donne l'état réel de chaque ligne et, si elle n'a pas pu être faite, pourquoi ; une action `sensitive` n'y est jamais exécutée. `GET /conversations/{id}` renvoie, pour chaque réponse, ses `actions` avec l'état actuel des cartes (`pending`, `confirmed`, `cancelled`, `expired`).
+Une carte se confirme par `POST /api/v1/tools/confirmations/{id}` (403 `reauth_required` pour une action sensible sans preuve d'identité récente, puis `POST /api/v1/auth/reauth` ; jamais pour `forget_memory` ni `delete_task`, exemptés depuis la PR 62) et se refuse par `POST /api/v1/tools/confirmations/{id}/cancel`. Plusieurs cartes `groupable` se décident d'un clic par `POST /api/v1/tools/confirmations/decide` (`{"confirm": [ids], "refuse": [ids]}`, 8 au plus) : la réponse donne l'état réel de chaque ligne et, si elle n'a pas pu être faite, pourquoi ; une suppression ou une action `sensitive` n'y est jamais exécutée. `GET /conversations/{id}` renvoie, pour chaque réponse, ses `actions` avec l'état actuel des cartes (`pending`, `confirmed`, `cancelled`, `expired`).
 
 `status` vaut `ok`, `interrupted` ou `fallback`. `budget_warning` passe à `true` quand le plafond mensuel est consommé à 80 %.
 

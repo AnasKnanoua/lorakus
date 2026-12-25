@@ -21,8 +21,8 @@ qu'une fois.
 
 Plusieurs actions `write` se valident d'un seul clic (PR 64c, `decide`) : chaque ligne garde sa
 confirmation, ses arguments figes, sa transaction et son audit ; une ligne refusee n'arrete pas
-les autres. Une action `sensitive` n'est jamais executee par ce chemin, meme `proof_exempt` :
-elle garde sa carte, lue et confirmee seule.
+les autres. Seul un outil `groupable` passe par ce chemin : jamais une action `sensitive`, meme
+`proof_exempt`, ni une suppression ; elles gardent leur carte, lue et confirmee seule.
 """
 
 import json
@@ -64,6 +64,7 @@ __all__ = [
 
 CONFIRMATION_TTL: Final = timedelta(minutes=10)
 MAX_GROUP: Final = 8  # lignes d'une liste validee d'un seul clic
+_CHANGED: Final = "Cette action n'est plus possible : sa fonction a changé ou a été désactivée."
 _ALONE: Final = "Cette action se confirme seule, sur sa propre carte."
 _FAILED: Final = "L'action a échoué. Réessaie dans un instant."
 _TRACER = trace.get_tracer("lorakus.tools")
@@ -263,7 +264,7 @@ class ToolRuntime:
                 except ToolError as error:
                     errors[confirmation_id] = str(error)
                 except Exception:
-                    log.exception("tool_group_line_failed")
+                    log.exception("tool_group_line_failed", confirmation_id=str(confirmation_id))
                     errors[confirmation_id] = _FAILED
             states = await self.statuses(user_id, list(wanted))
         found: list[Decision] = []
@@ -299,8 +300,13 @@ class ToolRuntime:
             ).one_or_none()
             if row is None:
                 raise ToolError("Cette action n'est plus disponible (déjà traitée ou expirée).")
-            tool, validated = await self._prepare(user_id, row.tool, dict(row.arguments))
-            if grouped and tool.risk != "write":
+            try:
+                tool, validated = await self._prepare(user_id, row.tool, dict(row.arguments))
+            except ToolError:
+                # Module desactive ou schema change depuis la carte : une phrase pour
+                # l'utilisateur, pas le nom de l'outil.
+                raise ToolError(_CHANGED) from None
+            if grouped and not tool.groupable:
                 raise ToolError(_ALONE)
             result = await self._run(session, user_id, tool, validated, ip, row.origin)
             await session.execute(

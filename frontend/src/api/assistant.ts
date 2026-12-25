@@ -90,7 +90,7 @@ function toAction(event: string, payload: Record<string, unknown>): ToolAction |
     return null;
   }
   if (event === "tool" && typeof payload["label"] === "string") {
-    return { kind: "activity", tool: payload["tool"], label: payload["label"], ok: payload["ok"] !== false };
+    return { groupable: false, kind: "activity", tool: payload["tool"], label: payload["label"], ok: payload["ok"] !== false };
   }
   if (
     event === "card" &&
@@ -103,6 +103,7 @@ function toAction(event: string, payload: Record<string, unknown>): ToolAction |
       tool: payload["tool"],
       confirmation_id: payload["confirmation_id"],
       risk: payload["risk"] === "sensitive" ? "sensitive" : "write",
+      groupable: payload["groupable"] === true,
       summary: payload["summary"],
       expires_at: payload["expires_at"],
       status: "pending",

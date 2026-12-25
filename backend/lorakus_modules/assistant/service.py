@@ -121,8 +121,8 @@ MAX_TOOL_CALLS: Final = 12  # par message : des lectures, puis une liste entiere
 MAX_CARDS: Final = MAX_GROUP  # cartes par message : une liste se valide toujours d'un clic
 # Ecrits par le code a la fin de la reponse, jamais laisses au modele.
 TOO_MANY_CHANGES: Final = (
-    f"Je prépare {MAX_CARDS} changements au plus par message : il en manque au moins un. "
-    "Redemande-moi le reste dans un autre message."
+    f"Je prépare {MAX_CARDS} changements au plus par message. "
+    "S'il en manque, redemande-moi le reste dans un autre message."
 )
 CUT_SHORT: Final = "Ma réponse a été coupée : vérifie qu'il ne manque aucun changement."
 # Ce que le modele recoit pour une action mise en attente : jamais l'identifiant de la carte.
@@ -216,6 +216,9 @@ class Card:
     risk: str
     summary: str
     expires_at: datetime
+    # Peut etre une ligne d'une liste validee d'un clic (ToolSpec.groupable) : dit par le
+    # serveur, jamais deduit par l'ecran.
+    groupable: bool
 
 
 @dataclass(frozen=True)
@@ -690,12 +693,24 @@ class AssistantService:
         budget_warning = False
         saved = False
         counters = Counters()
-        cut = False  # une reponse coupee au milieu de ses demandes d'outils
+        cut = False  # une reponse coupee par la limite de sortie
+        told = False
         # Span de la reponse (PR 40) : pas « courant » (generateur suspendu a chaque morceau),
         # ferme a la fin, client parti compris.
         span = _TRACER.start_span(
             "assistant.reply", attributes={"lorakus.reply_id": str(turn.reply_id)}
         )
+
+        def missing() -> Delta | None:
+            """Ce que le code dit, une seule fois, quand un changement peut manquer."""
+            nonlocal told
+            if told or not (counters.dropped or cut):
+                return None
+            told = True
+            notice = TOO_MANY_CHANGES if counters.dropped else CUT_SHORT
+            notice = f"\n\n{notice}" if parts else notice
+            parts.append(notice)
+            return Delta(notice)
 
         async def save() -> uuid.UUID:
             nonlocal saved
@@ -819,12 +834,9 @@ class AssistantService:
                 if notice.text:
                     yield notice
 
-            if counters.dropped or cut:
-                notice_text = TOO_MANY_CHANGES if counters.dropped else CUT_SHORT
-                if parts:
-                    notice_text = f"\n\n{notice_text}"
-                parts.append(notice_text)
-                yield Delta(notice_text)
+            warning = missing()
+            if warning is not None:
+                yield warning
 
             message_id = await save()
             REPLIES.labels(status=status, reason=reason).inc()
@@ -846,6 +858,7 @@ class AssistantService:
                 status, reason = "interrupted", "client_left"
                 with anyio.CancelScope(shield=True):
                     if parts or actions:
+                        missing()  # l'avis est garde meme si personne ne l'a vu arriver
                         try:
                             await save()
                         except Exception:  # ex. conversation supprimee pendant la reponse
@@ -895,6 +908,7 @@ class AssistantService:
             risk=spec.risk,
             summary=outcome.summary,
             expires_at=outcome.expires_at,
+            groupable=spec.groupable,
         )
         return PENDING_FOR_MODEL, False, card
 
@@ -986,4 +1000,5 @@ def _action(event: Activity | Card) -> dict[str, object]:
         "risk": event.risk,
         "summary": event.summary,
         "expires_at": event.expires_at.isoformat(),
+        "groupable": event.groupable,
     }

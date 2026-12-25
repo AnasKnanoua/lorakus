@@ -74,6 +74,16 @@ def test_only_deletions_are_confirmed_by_the_card_alone() -> None:
     assert all(t.risk == "sensitive" for m in registry for t in m.tools if t.proof_exempt)
 
 
+def test_what_a_list_validated_in_one_click_never_runs() -> None:
+    """PR 64c : toute action sensitive, et les suppressions `write` nommees ici. Un outil qui
+    retire quelque chose doit s'y ajouter (`alone`)."""
+    tools = [t for m in ModuleRegistry.from_entry_points() for t in m.tools]
+    assert not any(t.groupable for t in tools if t.risk != "write")
+    assert [t.name for t in tools if t.risk == "write" and not t.groupable] == [
+        "assistant.cancel_reminder"
+    ]
+
+
 def test_only_a_sensitive_tool_can_skip_the_proof() -> None:
     async def handler(_call: ToolCall, _args: Any) -> dict[str, Any]:
         return {}

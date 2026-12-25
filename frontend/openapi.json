@@ -46,6 +46,11 @@
             ],
             "title": "Expires At"
           },
+          "groupable": {
+            "default": false,
+            "title": "Groupable",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "activity",
@@ -6987,7 +6992,7 @@
     },
     "/api/v1/tools/confirmations/decide": {
       "post": {
-        "description": "Valide ou refuse plusieurs actions `write` d'un seul clic (PR 64c), dans l'ordre recu ;\nune ligne en echec n'arrete pas les autres. Une action `sensitive` n'y est jamais executee.",
+        "description": "Valide ou refuse plusieurs actions d'un seul clic (PR 64c), dans l'ordre recu ; une ligne\nen echec n'arrete pas les autres. Seules les cartes `groupable` y sont executees : jamais une\naction `sensitive` ni une suppression.",
         "operationId": "decide_tools_api_v1_tools_confirmations_decide_post",
         "requestBody": {
           "content": {

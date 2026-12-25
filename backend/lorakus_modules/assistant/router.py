@@ -6,12 +6,14 @@ a un message arrive en Server-Sent Events (text/event-stream) :
     event: delta   data: {"text": "..."}          (zero, une ou plusieurs fois)
     event: tool    data: {"tool": "...", "label": "...", "ok": true}   (outil read ou button)
     event: card    data: {"confirmation_id": "...", "tool": "...", "risk": "write|sensitive",
-                          "summary": "...", "expires_at": "...", "status": "pending"}
+                          "summary": "...", "expires_at": "...", "groupable": true,
+                          "status": "pending"}
     event: done    data: {"message_id": "...", "status": "ok|interrupted|fallback",
                           "budget_warning": false}
 
 Une carte se confirme par POST /api/v1/tools/confirmations/{id} et se refuse par .../cancel :
-routes du Core, jamais du modele.
+routes du Core, jamais du modele. Plusieurs cartes `groupable` d'une reponse se decident d'un
+clic par POST /api/v1/tools/confirmations/decide (PR 64c).
 """
 
 import json
@@ -106,6 +108,8 @@ class ActionOut(BaseModel):
     risk: str | None = None
     summary: str | None = None
     expires_at: datetime | None = None
+    # Absent des cartes d'avant la PR 64c : elles se confirment une par une.
+    groupable: bool = False
     status: Literal["pending", "confirmed", "cancelled", "expired"] | None = None
 
 
@@ -325,6 +329,7 @@ def _sse(event: ReplyEvent) -> str:
                 "risk": event.risk,
                 "summary": event.summary,
                 "expires_at": event.expires_at.isoformat(),
+                "groupable": event.groupable,
                 "status": "pending",
             },
         )

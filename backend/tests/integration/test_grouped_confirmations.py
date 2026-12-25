@@ -35,14 +35,17 @@ from lorakus.core.identity.passwords import HASHER
 from lorakus.core.modules.manifest import ModuleManifest
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.planning.service import NewTask, add_task
-from lorakus.core.tools.runtime import MAX_GROUP
+from lorakus.core.tools.runtime import MAX_GROUP, Decision, ToolRuntime
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
+from lorakus_modules.assistant.config import AssistantConfig
 from lorakus_modules.assistant.service import (
     CUT_SHORT,
     MAX_CARDS,
     MAX_OUTPUT_TOKENS,
     MAX_TOOL_CALLS,
     TOO_MANY_CHANGES,
+    AssistantService,
+    Delta,
 )
 
 pytestmark = pytest.mark.integration
@@ -96,6 +99,7 @@ def client() -> Iterator[TestClient]:
                     _tool("note", "write"),
                     _tool("pay", "sensitive"),
                     _tool("forget", "sensitive", proof_exempt=True),
+                    _tool("drop", "write", alone=True),
                 ],
             )
         ]
@@ -162,9 +166,9 @@ def test_a_failing_line_says_why_and_stops_nothing(
     assert executed == ["avant", "après"]
 
 
-@pytest.mark.parametrize("tool", ["pay", "forget"])
-def test_a_sensitive_action_is_never_run_by_the_list(client: TestClient, tool: str) -> None:
-    """Meme avec une preuve d'identite recente, meme dispensee de preuve : sa carte, seule."""
+@pytest.mark.parametrize("tool", ["pay", "forget", "drop"])
+def test_an_action_that_goes_alone_is_never_run_by_the_list(client: TestClient, tool: str) -> None:
+    """Sensible (preuve d'identite recente ou non, dispensee ou non) ou suppression : sa carte."""
     alone, line = pending(client, "seule", tool), pending(client, "ligne")
     outcome = decide(client, confirm=[alone, line])
     assert outcome == [
@@ -205,6 +209,30 @@ def test_expired_and_unknown_lines_are_told(client: TestClient) -> None:
     assert [s for s, _ in outcome] == ["expired", "expired", "confirmed"]
     assert outcome[0][1] is not None and outcome[1][1] is not None
     assert executed == ["deux"]
+
+
+def test_a_line_whose_module_was_turned_off_says_it_simply(client: TestClient) -> None:
+    line = pending(client, "un")
+    assert client.put("/api/v1/modules/alpha", json={"enabled": False}).status_code == 200
+    [(status, error)] = decide(client, confirm=[line])
+    assert status == "pending" and error is not None
+    assert "désactivée" in error and "alpha" not in error
+    single = client.post(f"/api/v1/tools/confirmations/{line}")
+    assert single.status_code == 409 and "alpha" not in single.json()["detail"]
+    assert executed == []
+
+
+def test_two_simultaneous_clicks_run_each_line_once(client: TestClient) -> None:
+    runtime: ToolRuntime = client.app.state.tools  # type: ignore[attr-defined]
+    user = uuid.UUID(client.get("/api/v1/auth/me").json()["id"])
+    ids = [uuid.UUID(pending(client, n)) for n in ("un", "deux", "trois")]
+
+    async def twice() -> list[list[Decision]]:
+        return list(await asyncio.gather(*(runtime.decide(user, ids, []) for _ in range(2))))
+
+    for outcome in asyncio.run(twice()):
+        assert [(d.status, d.error) for d in outcome] == [("confirmed", None)] * 3
+    assert executed == ["un", "deux", "trois"]
 
 
 def test_a_malformed_list_is_refused_whole(client: TestClient) -> None:
@@ -282,15 +310,19 @@ def test_one_sentence_several_changes_one_click(owner: TestClient, conversation:
     events = send(owner, conversation, "Décale l'exposé, TP fini, supprime la vieille, et du pain")
     cards = of(events, "card")
     assert [c["risk"] for c in cards] == ["write", "write", "sensitive", "write"]
+    assert [c["groupable"] for c in cards] == [True, True, False, True]
     assert text_of(events) == "Valide-les ci-dessous."  # rien ne manque : aucun avis
     assert set(tasks()) == {"Exposé", "TP", "Vieille tâche"}
 
-    listed = [c["confirmation_id"] for c in cards if c["risk"] == "write"]
+    listed = [c["confirmation_id"] for c in cards if c["groupable"]]
     assert decide(owner, confirm=listed) == [("confirmed", None)] * 3
     now = tasks()
     assert now["Exposé"][1] == DAY and now["TP"][2] == "done"
     assert "Acheter du pain" in now and "Vieille tâche" in now
     reply = owner.get(f"/api/v1/assistant/conversations/{conversation}").json()["messages"][-1]
+    assert [a["groupable"] for a in reply["actions"] if a["kind"] == "card"] == [
+        c["groupable"] for c in cards
+    ]
     states = [a["status"] for a in reply["actions"] if a["kind"] == "card"]
     assert states == ["confirmed", "confirmed", "pending", "confirmed"]
 
@@ -405,3 +437,25 @@ def test_a_reply_cut_before_any_request_is_told_too(
     events = send(owner, conversation, "Plusieurs choses")
     assert len(of(events, "card")) == 2 * len(before)
     assert text_of(events) == f"Je propose aussi\n\n{CUT_SHORT}"
+
+
+def test_leaving_before_the_end_keeps_the_warning(owner: TestClient, conversation: str) -> None:
+    """Le telephone se verrouille apres la derniere carte : la reponse rechargee le dit encore."""
+    use_model(owner, FakeReply("", tool_calls=_adds(MAX_CARDS + 1)), "Valide ci-dessous.")
+    state = cast(FastAPI, owner.app).state
+    user = uuid.UUID(owner.get("/api/v1/auth/me").json()["id"])
+
+    async def leave() -> None:
+        service = AssistantService(state.database, state.ai, tools=state.tools)
+        turn = await service.start_turn(user, uuid.UUID(conversation), "Neuf", AssistantConfig())
+        reply = service.play(turn)
+        async for event in reply:
+            if isinstance(event, Delta):
+                break  # premier mot apres les cartes
+        await reply.aclose()
+
+    asyncio.run(leave())
+    saved = owner.get(f"/api/v1/assistant/conversations/{conversation}").json()["messages"][-1]
+    assert saved["status"] == "interrupted"
+    assert saved["content"].endswith(TOO_MANY_CHANGES)
+    assert len([a for a in saved["actions"] if a["kind"] == "card"]) == MAX_CARDS

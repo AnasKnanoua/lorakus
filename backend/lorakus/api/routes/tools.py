@@ -143,8 +143,9 @@ async def call_tool(
 async def decide_tools(
     body: DecideRequest, request: Request, tools: Tools, user: User
 ) -> list[DecisionOut]:
-    """Valide ou refuse plusieurs actions `write` d'un seul clic (PR 64c), dans l'ordre recu ;
-    une ligne en echec n'arrete pas les autres. Une action `sensitive` n'y est jamais executee."""
+    """Valide ou refuse plusieurs actions d'un seul clic (PR 64c), dans l'ordre recu ; une ligne
+    en echec n'arrete pas les autres. Seules les cartes `groupable` y sont executees : jamais une
+    action `sensitive` ni une suppression."""
     decisions = await tools.decide(user.id, body.confirm, body.refuse, client_ip(request))
     return [DecisionOut.model_validate(d, from_attributes=True) for d in decisions]
 

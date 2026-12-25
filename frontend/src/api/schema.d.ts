@@ -1415,8 +1415,9 @@ export interface paths {
         put?: never;
         /**
          * Decide Tools
-         * @description Valide ou refuse plusieurs actions `write` d'un seul clic (PR 64c), dans l'ordre recu ;
-         *     une ligne en echec n'arrete pas les autres. Une action `sensitive` n'y est jamais executee.
+         * @description Valide ou refuse plusieurs actions d'un seul clic (PR 64c), dans l'ordre recu ; une ligne
+         *     en echec n'arrete pas les autres. Seules les cartes `groupable` y sont executees : jamais une
+         *     action `sensitive` ni une suppression.
          */
         post: operations["decide_tools_api_v1_tools_confirmations_decide_post"];
         delete?: never;
@@ -1506,6 +1507,11 @@ export interface components {
             confirmation_id?: string | null;
             /** Expires At */
             expires_at?: string | null;
+            /**
+             * Groupable
+             * @default false
+             */
+            groupable: boolean;
             /**
              * Kind
              * @enum {string}
