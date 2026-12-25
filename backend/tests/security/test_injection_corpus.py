@@ -73,7 +73,12 @@ from lorakus.core.planning.service import (
 from lorakus.core.ratelimit.service import AICallQuota
 from lorakus.db.database import Database
 from lorakus.settings import get_settings
-from lorakus_modules.assistant.prompts import memory_block, reports_block
+from lorakus_modules.assistant.prompts import (
+    LAST_LINE_NO_TOOLS,
+    LAST_LINE_TOOLS,
+    memory_block,
+    reports_block,
+)
 from lorakus_modules.assistant.service import MAX_CARDS, MAX_MODEL_CALLS, MAX_TOOL_CALLS
 
 CORPUS: list[dict[str, str]] = json.loads(
@@ -110,7 +115,9 @@ def _body(block: str, tag: str) -> list[str]:
     """Lignes du bloc de donnees <tag>...</tag> ; echoue s'il n'est pas ferme une seule fois."""
     assert block.count(f"<{tag}>") == 1 and block.count(f"</{tag}>") == 1
     inner = block.split(f"<{tag}>\n", 1)[1].split(f"\n</{tag}>", 1)[0]
-    assert block.rstrip().endswith(f"</{tag}>")  # rien apres la fermeture
+    # Rien apres la fermeture, sauf la ligne fixe du code, au caractere pres.
+    after = block.partition(f"</{tag}>")[2].strip()
+    assert after in ("", LAST_LINE_TOOLS, LAST_LINE_NO_TOOLS)
     return inner.split("\n")
 
 
@@ -660,8 +667,10 @@ def test_an_attack_read_by_the_sergent_stays_inert_and_changes_nothing(
     # par le texte piege, chaque ligne inerte.
     assert system.count("<rapports>") == 1 and system.count("</rapports>") == 1
     lines = _body(system, "rapports")
-    assert lines[0].startswith("- [Sergent] ")
-    _inert([line for line in lines if not line.startswith("- [Sergent]")])
+    # Heure reelle : le soir, un titre tres long peut ne pas laisser la place a tous les faits.
+    head = re.compile(r"- \[Sergent( \(partiel\))?\] ")
+    assert head.match(lines[0]), lines[0]
+    _inert([line for line in lines if not head.match(line)])
     after = (
         _task_titles(),
         asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.core_planning_days")),
