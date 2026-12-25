@@ -5,6 +5,11 @@
 Meme image que l'API, autre commande (service `worker` de compose.yml). Expose ses
 metriques sur LORAKUS_METRICS_PORT ; son test de sante lit un battement de coeur mis a
 jour a chaque tour de boucle (un worker bloque est donc vu, pas seulement un worker mort).
+
+Si la file de jobs s'arrete toute seule (PostgreSQL redemarre, par exemple), le processus se
+termine en erreur et Docker le relance (restart: unless-stopped). C'est plus sur que de se
+reconnecter ici : l'etat repart de zero, quelle que soit la cause. Base absente : chaque essai
+attend la connexion 30 s avant d'echouer, donc pas de boucle serree.
 """
 
 import asyncio
@@ -27,7 +32,7 @@ from lorakus.core.events.bus import bus
 from lorakus.core.events.relay import OutboxRelay
 from lorakus.core.identity.crypto import FieldCipher
 from lorakus.core.jobs.port import registry as job_registry
-from lorakus.core.jobs.procrastinate_queue import ProcrastinateQueue
+from lorakus.core.jobs.procrastinate_queue import JobsStoppedError, ProcrastinateQueue
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.ratelimit.service import AICallQuota, RateLimiter, SpeechCallQuota
 from lorakus.core.signals import jobs as signal_jobs
@@ -43,15 +48,22 @@ from lorakus.settings import Settings, get_settings
 # Fichier touche a chaque tour : le test de sante du conteneur verifie son age.
 HEARTBEAT_FILE: Final = Path("/tmp/lorakus-worker-heartbeat")  # noqa: S108 (tmpfs du conteneur)
 HEARTBEAT_MAX_AGE_S: Final = 60
+# Le Core lance un job chaque minute (signals.dispatch) : ce silence veut dire que plus rien ne
+# tourne. Meme seuil que l'alerte LorakusSignalsDispatchLate.
+JOBS_MAX_SILENCE_S: Final = 300
 
 HEARTBEAT = Gauge("lorakus_worker_heartbeat_timestamp_seconds", "Dernier tour de boucle du worker")
 log = structlog.get_logger("lorakus.worker")
 
 
-async def _heartbeat(stop: asyncio.Event) -> None:
+async def _heartbeat(stop: asyncio.Event, queue: ProcrastinateQueue) -> None:
+    """Bat tant que la boucle tourne ET que des jobs se terminent."""
     while not stop.is_set():
-        HEARTBEAT.set_to_current_time()
-        HEARTBEAT_FILE.touch()
+        if queue.seconds_since_last_job() <= JOBS_MAX_SILENCE_S:
+            HEARTBEAT.set_to_current_time()
+            HEARTBEAT_FILE.touch()
+        else:
+            log.error("worker_no_job_ended", seconds=round(queue.seconds_since_last_job()))
         try:
             await asyncio.wait_for(stop.wait(), 10)
         except TimeoutError:
@@ -100,7 +112,12 @@ async def run() -> None:
     await queue.open()
     log.info("worker_started", modules=len(modules), jobs=len(job_registry.jobs))
     try:
-        await asyncio.gather(queue.run_worker(stop), relay.run_forever(stop), _heartbeat(stop))
+        await asyncio.gather(
+            queue.run_worker(stop), relay.run_forever(stop), _heartbeat(stop, queue)
+        )
+    except JobsStoppedError:
+        log.error("worker_jobs_stopped", action="arret du processus, relance par Docker")
+        raise
     finally:
         await queue.close()
         await database.close()

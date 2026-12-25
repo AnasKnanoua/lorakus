@@ -1,5 +1,7 @@
 """Jobs : port JobQueue, implementation Procrastinate, contexte utilisateur."""
 
+import asyncio
+import time
 import uuid
 from typing import Any
 
@@ -10,7 +12,7 @@ from sqlalchemy import text
 from lorakus.core.identity.service import IdentityService
 from lorakus.core.jobs import procrastinate_queue as queue_module
 from lorakus.core.jobs.port import JobContext, JobRegistry
-from lorakus.core.jobs.procrastinate_queue import ProcrastinateQueue
+from lorakus.core.jobs.procrastinate_queue import JobsStoppedError, ProcrastinateQueue
 from lorakus.db.database import Database
 from lorakus.settings import get_settings
 
@@ -96,3 +98,90 @@ async def test_failures_are_counted_and_retried(database: Database) -> None:
     assert await migrator_sql("SELECT status, attempts FROM lorakus.procrastinate_jobs") == [
         ("todo", 1)
     ]
+
+
+async def test_a_lost_database_ends_the_worker_and_the_next_one_works(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PostgreSQL redemarre : la connexion d'ecoute tombe et la suivante est refusee."""
+    done: list[int] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+    second = asyncio.Event()
+
+    async def handler(_ctx: JobContext, payload: dict[str, Any]) -> None:
+        started.set()
+        if payload["n"] == 1:
+            await release.wait()
+        done.append(payload["n"])
+        if payload["n"] == 2:
+            second.set()
+
+    registry = JobRegistry()
+    registry.add("demo.work", handler)
+    # Comme en production : sans aucun job periodique, Procrastinate ne surveille pas l'ecoute.
+    registry.add("demo.yearly", handler, cron="0 0 1 1 *")
+    queue = ProcrastinateQueue(get_settings(), database, registry)
+    connector = queue.app.connector
+    listening = asyncio.Event()
+    lost = asyncio.Event()
+
+    async def listen_then_fail(*_args: Any, **_kwargs: Any) -> None:
+        listening.set()
+        await lost.wait()
+        raise ConnectionError("PostgreSQL redemarre")
+
+    await queue.open()
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(connector, "listen_notify", listen_then_fail)
+            await queue.enqueue("demo.work", {"n": 1})
+            worker = asyncio.create_task(queue.run_worker(asyncio.Event()))
+            async with asyncio.timeout(10):
+                await listening.wait()
+                await started.wait()
+            lost.set()
+            # Le job en cours n'est pas interrompu : le worker l'attend avant de se terminer.
+            await asyncio.sleep(0.2)
+            assert not worker.done()
+            release.set()
+            with pytest.raises(JobsStoppedError):
+                async with asyncio.timeout(10):
+                    await worker
+        assert done == [1]
+        # Le processus relance : le job suivant est execute, le premier ne l'est pas une 2e fois.
+        await queue.enqueue("demo.work", {"n": 2})
+        stop = asyncio.Event()
+        again = asyncio.create_task(queue.run_worker(stop))
+        async with asyncio.timeout(10):
+            await second.wait()
+        assert done == [1, 2]
+        # Arret demande : fin normale, sans exception.
+        stop.set()
+        async with asyncio.timeout(10):
+            await again
+    finally:
+        await queue.close()
+    assert await migrator_sql("SELECT status FROM lorakus.procrastinate_jobs ORDER BY id") == [
+        ("succeeded",),
+        ("succeeded",),
+    ]
+
+
+async def test_the_last_job_end_is_measured(database: Database) -> None:
+    async def broken(_ctx: JobContext, _payload: dict[str, Any]) -> None:
+        raise ConnectionError("indisponible")
+
+    registry = JobRegistry()
+    registry.add("demo.broken", broken)
+    queue = ProcrastinateQueue(get_settings(), database, registry)
+    queue._last_job_end = time.monotonic() - 1000
+    assert queue.seconds_since_last_job() >= 1000
+    await queue.open()
+    try:
+        await queue.enqueue("demo.broken")
+        await _run_pending(queue)
+    finally:
+        await queue.close()
+    # Un job en echec prouve aussi que le worker tourne.
+    assert queue.seconds_since_last_job() < 60
