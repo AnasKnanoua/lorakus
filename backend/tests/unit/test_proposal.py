@@ -114,6 +114,10 @@ def test_a_gap_too_short_is_skipped() -> None:
     assert shown(at(8, 0), [task("Mail", minutes=15)], classes)[2] == [("Mail", "14:30", "14:45")]
 
 
+def test_a_class_that_just_ended_still_gives_its_rest() -> None:
+    assert shown(at(15, 1), [task("TP")], [event((13, 0), (15, 0))])[1] == "15:30-16:30"
+
+
 @pytest.mark.parametrize(
     ("now", "reason"), [((20, 50), "usual"), ((20, 51), "late"), ((23, 0), "late")]
 )
