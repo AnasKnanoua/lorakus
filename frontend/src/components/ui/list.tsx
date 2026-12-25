@@ -52,9 +52,21 @@ const ROW =
   "relative flex min-h-15 items-center before:absolute before:inset-x-0 before:left-4 before:top-0 before:h-px before:bg-line first:before:hidden";
 
 /** Une ligne : ce que c'est, un détail en gris dessous, et au plus une action à droite. */
-export function Row({ title, detail, action }: { title: string; detail?: string; action?: ReactNode }) {
+export function Row({
+  title,
+  detail,
+  dot,
+  action,
+}: {
+  title: string;
+  detail?: string;
+  /** Sa couleur, celle de ses lignes ailleurs dans la page. */
+  dot?: Kind | undefined;
+  action?: ReactNode;
+}) {
   return (
     <li className={ROW}>
+      {dot && <span aria-hidden="true" className={cn("ml-4 size-3 shrink-0 rounded-full", KINDS[dot])} />}
       <span className="min-w-0 flex-1 py-2.5 pr-4 pl-4">
         <span className="block font-medium [overflow-wrap:anywhere]">{title}</span>
         {detail && <span className="mt-0.5 block text-sm text-ink-muted">{detail}</span>}

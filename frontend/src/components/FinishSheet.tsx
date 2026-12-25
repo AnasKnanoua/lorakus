@@ -20,7 +20,7 @@ export function FinishSheet({
 }: {
   title: string;
   /** `minutes` : le temps passé, nul s'il n'est pas dit. */
-  onFinish: (minutes: number | null) => Promise<void>;
+  onFinish: (minutes: number | null) => Promise<unknown>;
   onDone: () => void;
 }) {
   const [spent, setSpent] = useState<number | null>(null);

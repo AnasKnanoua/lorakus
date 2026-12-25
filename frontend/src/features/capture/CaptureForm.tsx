@@ -10,6 +10,7 @@ import { ProjectsRefusedError, addProject } from "@/api/projects";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
+import { KindChoice } from "@/features/academic/AssessmentSheet";
 import { DictationButton } from "@/features/speech/DictationButton";
 import { cn } from "@/lib/cn";
 import { coursesQuery, todayQuery } from "@/lib/queries";
@@ -25,9 +26,13 @@ export interface Draft {
   /** AAAA-MM-JJ ; vide : pas encore choisi. */
   due: string;
   course: string | null;
+  /** Un examen plutôt qu'un devoir ; demandé seulement dans Cours. */
+  exam: boolean;
+  /** Un projet, en une phrase ; facultatif. */
+  about: string;
 }
 
-export const EMPTY: Draft = { kind: "idea", text: "", due: "", course: null };
+export const EMPTY: Draft = { kind: "idea", text: "", due: "", course: null, exam: false, about: "" };
 
 /** `max` : les limites du serveur. */
 const KINDS: Record<Kind, { label: string; icon: LucideIcon; ask: string; max: number; done: string; again: string[] }> = {
@@ -88,7 +93,8 @@ export function CaptureForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errorId = useId();
-  const { kind, text, due, course } = draft;
+  const { kind, text, due, course, exam, about } = draft;
+  const ask = kind === "homework" && exam ? "Quel examen ?" : KINDS[kind].ask;
   const ready = text.trim() !== "" && (kind !== "homework" || (due !== "" && course !== null));
 
   async function submit() {
@@ -97,12 +103,12 @@ export function CaptureForm({
     setError(null);
     try {
       if (kind === "idea") await captureText(text);
-      else if (kind === "project") await addProject({ name: text.trim() });
+      else if (kind === "project") await addProject({ name: text.trim(), description: about.trim() || null });
       else if (course !== null) {
         const homework = { title: text.trim(), due_on: due, weight: null, estimate_minutes: null };
-        await addAssessment(course, { kind: "assignment", ...homework });
+        await addAssessment(course, { kind: exam ? "exam" : "assignment", ...homework });
       }
-      onDone(KINDS[kind].done);
+      onDone(kind === "homework" && exam ? "Examen noté" : KINDS[kind].done);
       await Promise.all(KINDS[kind].again.map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
     } catch (failure) {
       setError(refusal(failure));
@@ -132,8 +138,8 @@ export function CaptureForm({
         rows={2}
         maxLength={KINDS[kind].max}
         enterKeyHint="done"
-        aria-label={KINDS[kind].ask}
-        placeholder={KINDS[kind].ask}
+        aria-label={ask}
+        placeholder={ask}
         value={text}
         aria-invalid={error !== null}
         aria-describedby={error ? errorId : undefined}
@@ -163,6 +169,26 @@ export function CaptureForm({
             );
           })}
         </div>
+      )}
+      {kind === "homework" && fixed && (
+        <KindChoice
+          kind={exam ? "exam" : "assignment"}
+          onChange={(next) => {
+            onChange({ exam: next === "exam" });
+          }}
+        />
+      )}
+      {kind === "project" && (
+        <Input
+          aria-label="En une phrase, facultatif"
+          placeholder="En une phrase (facultatif)"
+          maxLength={500}
+          autoComplete="off"
+          value={about}
+          onChange={(event) => {
+            onChange({ about: event.target.value });
+          }}
+        />
       )}
       {kind === "homework" && <HomeworkDetails due={due} course={course} onChange={onChange} />}
       {error && (
