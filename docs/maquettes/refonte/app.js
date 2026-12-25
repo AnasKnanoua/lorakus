@@ -32,6 +32,7 @@ class App{
  proj(id){return this.d.projects.find(p=>p.id===id)}
  from(t){return t.c?COURSES[t.c]:t.p?this.proj(t.p).t:""}
  next(){return ["tp3","exo","p1","bourse","r1","fiche"].map(i=>this.task(i)).filter(t=>!t.done)}
+ len(t){return dur(t.min)+(t.exam&&t.min?" de révision":"")}
  why(t){return t.due==null?"":t.due<0?`En retard, prévu ${when(t.due)}`:t.due===0?"Pour aujourd'hui":`Pour ${when(t.due)}`}
 
  draw(top){
@@ -47,33 +48,34 @@ class App{
   this.onchange?.();
  }
  bar(){return `<nav class="bar" aria-label="Aller à">${BAR[this.dir].map(([k,i,l])=>{const on=k===this.at.split(":")[0]||(k==="choses"&&!BAR[this.dir].some(b=>b[0]===this.at.split(":")[0]));return `<button data-go="${k}"${on?' aria-current="page"':""}><i>${$ic(i)}</i>${l}</button>`}).join("")}</nav>`}
- showAdd(){return this.at!=="accueil"&&!this.at.startsWith("conv")}
- fab(){const a=ADD[this.at],main=a||(this.at.startsWith("journee")&&this.dir!=="c");return `<button class="fab${main?" main":""}" data-do="add">${$ic(a?"plus":"lightbulb")}<b>${a?a[1]:"Noter"}</b></button>`}
+ showAdd(){return this.at!=="accueil"&&!this.at.startsWith("conv")&&!(this.dir==="c"&&this.at==="journee")}
+ fab(){const a=ADD[this.at],main=a;return `<button class="fab${main?" main":""}" data-do="add">${$ic(a?"plus":"lightbulb")}<b>${a?a[1]:"Noter"}</b></button>`}
  head(t,sub="",right=""){const back=!BAR[this.dir].some(b=>b[0]===this.at);return `<header class="head">${back?`<button class="back" data-do="back" aria-label="Retour">${$ic("chevron-left")}</button>`:""}<div><h1>${t}</h1>${sub?`<p>${sub}</p>`:""}</div>${right}</header>`}
  row(t,{date=1,from=1,at}={}){
-  const sub=(t.exam?`<em class="tag">Examen</em>`:"")+[from&&this.from(t),!at&&dur(t.min)].filter(Boolean).map(esc).join(" · ")+(at&&t.due<0?`${from&&this.from(t)?" · ":""}<span class="late">en retard</span>`:"");
+  const sub=(t.exam?`<em class="tag">Examen</em>`:"")+[from&&this.from(t),!at&&this.len(t)].filter(Boolean).map(esc).join(" · ")+(at&&t.due<0?`${from&&this.from(t)?" · ":""}<span class="late">en retard</span>`:"");
   return `<li class="row" style="--k:var(--c${t.c?COL[t.c]:t.p?this.proj(t.p).col:5})"><button class="tick" data-do="done" data-id="${t.id}" aria-label="Terminer ${esc(t.t)}"><i>${$ic("check")}</i></button><button class="what" data-do="task" data-id="${t.id}"><b>${esc(t.t)}</b>${sub?`<small>${sub}</small>`:""}</button>${at?`<time>${at}</time>`:date&&t.due!=null?`<time${t.due<0?' class="late"':""}>${when(t.due)}</time>`:""}</li>`}
  group(title,rows,cls=""){return rows.length?`<section class="${cls}">${title?`<h2>${title}</h2>`:""}<ul class="list">${rows.join("")}</ul></section>`:""}
  link(go,icon,label,col,n="",extra=""){return `<li class="row link" style="--k:var(--c${col})"><button class="what" ${go.startsWith("!")?`data-do="${go.slice(1)}"`:`data-go="${go}"`}><i class="badge">${$ic(icon)}</i><b>${label}</b><span>${n}</span>${extra}${$ic("chevron-right")}</button></li>`}
 
  // ------------------------------------------------------------ accueil / mes choses
  counts(){return{retard:this.open(t=>t.due<0).length,cours:this.open(t=>t.c).length,projets:this.d.projects.length,idees:this.d.ideas.length}}
- now(){const t=this.next()[0];return t?`<section class="now"><p>À faire en premier</p><h2 class="big">${esc(t.t)}</h2><p class="sub${t.due<0?" late":""}">${this.why(t)}${t.min?" · "+dur(t.min):""}</p><button class="go" data-do="start" data-id="${t.id}">Je commence</button></section>`:""}
+ slot(t){const p=this.d.plan.find(p=>p.id===t.id);return p&&this.next()[0]===t?`À ${p.at}, après ton cours`:""}
+ now(){const t=this.next()[0];return t?`<section class="now"><p>${this.slot(t)||"À faire en premier"}</p><h2 class="big">${esc(t.t)}</h2><p class="sub${t.due<0?" late":""}">${this.why(t)}${t.min?" · "+dur(t.min):""}</p><button class="go" data-do="start" data-id="${t.id}">Je commence</button></section>`:""}
  v_choses(){
   const n=this.counts();
   const lt=f=>{const k=this.open(t=>t.due<0&&f(t)).length;return k?`<em class="late">${k} en retard</em>`:""};
-  if(this.dir==="a")return this.head("Mes choses")+this.now()+`<div class="tiles">${[["cours","graduation-cap","Cours",2,lt(t=>t.c)||`<em>${n.cours} à rendre</em>`],["projets","folder","Projets",1,lt(t=>t.p)||`<em>${n.projets} en cours</em>`],["idees","lightbulb","Idées",6,`<em>${n.idees} notées</em>`],["revisions","book-open-check","Révisions",3,`<em>${this.rev?"faites":"à 18:00"}</em>`]].map(([g,i,l,c,x])=>`<button data-go="${g}" style="--k:var(--c${c})"><i class="badge">${$ic(i)}</i><b>${l}</b>${x}</button>`).join("")}</div>`+
+  if(this.dir==="a")return this.head("Mes choses")+this.now()+`<div class="tiles">${[["cours","graduation-cap","Cours",2,lt(t=>t.c)||`<em>${n.cours} à rendre</em>`],["projets","folder","Projets",1,lt(t=>t.p)||`<em>${n.projets} en cours</em>`],["idees","lightbulb","Idées",6,`<em>${n.idees} notées</em>`],["revisions","book-open-check","Révisions",3,`<em>${this.rev?"faites":"à faire"}</em>`]].map(([g,i,l,c,x])=>`<button data-go="${g}" style="--k:var(--c${c})"><i class="badge">${$ic(i)}</i><b>${l}</b>${x}</button>`).join("")}</div>`+
    this.group("",[this.link("calendriers","calendar","Calendriers",0),this.link("reglages","settings","Réglages",5)]);
   const links=[this.link("cours","graduation-cap","Cours",2,n.cours),this.link("projets","folder","Projets",1,n.projets),this.link("idees","lightbulb","Idées",6,n.idees),this.link("revisions","book-open-check","Révisions",3),this.link("calendriers","calendar","Calendriers",0),this.link("reglages","settings","Réglages",5)];
   return this.head("Mes choses")+this.group("",links,"places")+(this.dir==="b"?"":`<section class="talks"><h2>Conversations</h2><button class="new" data-go="conv">${$ic("square-pen")}Nouvelle conversation</button>${this.convList(2)}<button class="more" data-go="convs">Toutes les conversations</button></section>`)}
- v_accueil(){const t=this.next()[0];return `<div class="hello"><h1>Qu'est-ce que tu as en tête ?</h1><label class="write"><textarea id="${this.still?"s":"w"}-say" rows="3" aria-label="Écris ici" placeholder="Une idée, un devoir, une question"></textarea><span><button class="round" data-do="mic" aria-label="Dicter">${$ic("mic")}</button><button class="go" data-do="say">Noter</button></span></label>${t?`<button class="peek" data-go="quoi">${$ic("circle-play")}<span><small>À faire en premier</small><b>${esc(t.t)}</b></span>${$ic("chevron-right")}</button>`:""}</div>`}
+ v_accueil(){const t=this.next()[0];return `<div class="hello"><h1>Qu'est-ce que tu as en tête ?</h1><label class="write"><textarea id="${this.still?"s":"w"}-say" rows="3" aria-label="Écris ici" placeholder="Une idée, un devoir, une question"></textarea><span><button class="round" data-do="mic" aria-label="Dicter">${$ic("mic")}</button><button class="go" data-do="say">Noter</button></span></label>${t?`<button class="peek" data-go="quoi">${$ic("circle-play")}<span><b>${esc(t.t)}</b><small${t.due<0?` class="late"`:""}>${this.why(t)}</small></span>${$ic("chevron-right")}</button>`:""}</div>`}
  convList(max=9){return this.d.convs.slice(0,max).map(([g,l])=>`<h3>${g}</h3><ul class="list plain">${l.map((t,i)=>`<li class="row"><button class="what" data-go="conv:${g==="Aujourd'hui"&&!i?1:0}"><b>${esc(t)}</b></button></li>`).join("")}</ul>`).join("")}
  v_convs(){return this.head(this.dir==="c"?"Conversations":"Discuter")+`<section class="talks"><button class="new" data-go="conv">${$ic("square-pen")}Nouvelle conversation</button>${this.convList()}</section>`}
  v_reglages(){return this.head("Réglages")+this.group("",[["brain","Mémoire",1],["bell","Notifications",4],["shield-check","Mes données",3]].map(([i,l,c])=>this.link("!later",i,l,c)))+this.group("",[this.link("!later","log-out","Se déconnecter",5)])}
 
  // ------------------------------------------------------------ quoi faire
  v_quoi(){const l=this.next(),t=l[this.skip%Math.max(l.length,1)];if(!t)return `<div class="one"><h1>Rien ne presse</h1></div>`;
-  return `<div class="one"><div><h1>${esc(t.t)}</h1><p class="${t.due<0?"late":""}">${this.why(t)}</p><p>${[this.from(t),dur(t.min)].filter(Boolean).map(esc).join(" · ")||"&nbsp;"}</p></div><div class="acts"><button class="go" data-do="start" data-id="${t.id}">Je commence</button><button class="alt" data-do="skip">Autre chose</button><button class="alt" data-do="done" data-id="${t.id}">J'ai fini</button></div></div>`}
+  return `<div class="one"><div>${this.slot(t)?`<p class="slot">${this.slot(t)}</p>`:""}<h1>${esc(t.t)}</h1><p class="${t.due<0?"late":""}">${this.why(t)}</p><p>${[this.from(t),dur(t.min)].filter(Boolean).map(esc).join(" · ")||"&nbsp;"}</p></div><div class="acts"><button class="go" data-do="start" data-id="${t.id}">Je commence</button><button class="alt" data-do="skip">Autre chose</button><button class="alt" data-do="done" data-id="${t.id}">J'ai fini</button></div></div>`}
 
  // ------------------------------------------------------------ ma journee
  v_journee(off){
@@ -105,9 +107,9 @@ class App{
  // ------------------------------------------------------------ cours, projets, idees, calendriers, revisions
  v_cours(){const l=this.open(t=>t.c).sort((a,b)=>a.due-b.due),late=l.filter(t=>t.due<0),wk=l.filter(t=>t.due>=0&&t.due<7),far=l.filter(t=>t.due>=7);
   if(this.dir==="b"){const by=[...new Set(l.filter(t=>t.due>=0).map(t=>t.due))];
-   const card=t=>`<div class="card" style="--k:var(--c${COL[t.c]})"><button class="tick" data-do="done" data-id="${t.id}" aria-label="Terminer ${esc(t.t)}"><i>${$ic("check")}</i></button><button class="what" data-do="task" data-id="${t.id}"><b>${esc(t.t)}</b><small>${t.exam?`<em class="tag">Examen</em>`:""}${[COURSES[t.c],dur(t.min)].filter(Boolean).join(" · ")}</small></button></div>`;
+   const card=t=>`<div class="card" style="--k:var(--c${COL[t.c]})"><button class="tick" data-do="done" data-id="${t.id}" aria-label="Terminer ${esc(t.t)}"><i>${$ic("check")}</i></button><button class="what" data-do="task" data-id="${t.id}"><b>${esc(t.t)}</b><small>${t.exam?`<em class="tag">Examen</em>`:""}${[COURSES[t.c],this.len(t)].filter(Boolean).join(" · ")}</small></button>${t.due<0?`<time class="late">${when(t.due)}</time>`:""}</div>`;
    return this.head("Cours")+(late.length?`<section class="red over"><h2>En retard</h2>${late.map(card).join("")}</section>`:"")+by.map(n=>`<div class="dayrow"><div class="dd"><small>${WD[day(n).getUTCDay()].slice(0,3)}.</small><b>${day(n).getUTCDate()}</b></div><div>${l.filter(t=>t.due===n).map(card).join("")}</div></div>`).join("")}
-  return this.head("Cours")+this.group("En retard",late.map(t=>this.row(t)),"red")+this.group("Cette semaine",wk.map(t=>this.row(t)))+this.group("Plus tard",far.map(t=>this.row(t)))}
+  return this.head("Cours")+this.group("En retard",late.map(t=>this.row(t)),"red")+this.group("7 prochains jours",wk.map(t=>this.row(t)))+this.group("Plus tard",far.map(t=>this.row(t)))}
  v_projets(){const f=(p)=>{const s=this.steps(p),o=s.filter(t=>!t.done).sort((a,b)=>(a.due??99)-(b.due??99)),n=o[0],k=s.length-o.length,pc=s.length?Math.round(100*k/s.length):0;
    return `<li class="proj${p.idle?" idle":""}" style="--k:var(--c${p.col})"><button data-go="projet:${p.id}"><i class="pie">${$ic("folder")}</i><b>${esc(p.t)}</b><span class="bar-p"><i style="width:${pc}%"></i></span><small>${n?esc(n.t):"Tout est fait"}</small>${n&&n.due<0?`<time class="late">en retard</time>`:`<time>${s.length?`${k} sur ${s.length}`:""}</time>`}${$ic("chevron-right")}</button></li>`};
   const g=(t,l)=>l.length?`<section><h2>${t}</h2><ul class="projs">${l.map(f).join("")}</ul></section>`:"";
@@ -132,13 +134,13 @@ class App{
  drawSheet(){const s=this.sheet;let b="";
   if(s.k==="add"){const T=[["idée","lightbulb"],["devoir","graduation-cap"],["projet","folder"]];
    b=s.type==="calendrier"?`<h2>Ajouter un calendrier</h2><form data-form="cal"><label>Nom<input id="w-cname" autocomplete="off" placeholder="Emploi du temps"></label><label>Lien iCal<input id="w-curl" inputmode="url" autocomplete="off" placeholder="https://"></label><button class="go">Ajouter</button></form>`
-    :`<form data-form="add"><textarea id="w-add" rows="2" aria-label="À noter" placeholder="${{idée:"Quelle idée ?",devoir:"Quel devoir ?",projet:"Quel projet ?"}[s.type]}">${esc(s.text||"")}</textarea>${s.fixed?"":`<div class="seg" role="group" aria-label="Type">${T.map(([t,i])=>`<button type="button" data-do="type" data-id="${t}" aria-pressed="${t===s.type}">${$ic(i)}${cap(t)}</button>`).join("")}</div>`}${s.type==="devoir"?`<div class="chips" role="group" aria-label="Pour quand">${[[1,"Demain"],[2,"Vendredi"],[5,"Lundi"],[7,"Dans 7 jours"]].map(([n,l])=>`<button type="button" data-do="due" data-id="${n}" aria-pressed="${n===s.due}">${l}</button>`).join("")}</div><div class="chips" role="group" aria-label="Cours">${Object.entries(COURSES).map(([k,l])=>`<button type="button" data-do="course" data-id="${k}" aria-pressed="${k===s.c}">${l}</button>`).join("")}</div>`:""}<div class="end"><button type="button" class="round" data-do="mic" aria-label="Dicter">${$ic("mic")}</button><button class="go">Noter</button></div></form>`}
+    :`<form data-form="add"><textarea id="w-add" rows="2" aria-label="À noter" placeholder="${{idée:"Quelle idée ?",devoir:"Quel devoir ?",projet:"Quel projet ?"}[s.type]}">${esc(s.text||"")}</textarea>${s.fixed?"":`<div class="seg" role="group" aria-label="Type">${T.map(([t,i])=>`<button type="button" data-do="type" data-id="${t}" aria-pressed="${t===s.type}">${$ic(i)}${cap(t)}</button>`).join("")}</div>`}${s.type==="devoir"?`<div class="chips" role="group" aria-label="Pour quand">${[[1,"Demain"],[2,"Vendredi"],[5,"Lundi"],[7,"Dans 7 jours"]].map(([n,l])=>`<button type="button" data-do="due" data-id="${n}" aria-pressed="${n===s.due}">${l}</button>`).join("")}</div><div class="chips" role="group" aria-label="Cours">${Object.entries(COURSES).map(([k,l])=>`<button type="button" data-do="course" data-id="${k}" aria-pressed="${k===s.c}">${l}</button>`).join("")}</div>`:""}<div class="end"><button type="button" class="round" data-do="mic" aria-label="Dicter">${$ic("mic")}</button><button class="go"${s.text?"":" disabled"}>Noter</button></div></form>`}
   if(s.k==="task"){const t=this.task(s.id);b=`<h2>${esc(t.t)}</h2><p class="meta">${[this.from(t),dur(t.min)].filter(Boolean).map(esc).join(" · ")}</p>${t.due!=null?`<p class="meta${t.due<0?" late":""}">${this.why(t)}</p>`:""}<div class="acts"><button class="go" data-do="start" data-id="${t.id}">Je commence</button><button class="alt" data-do="done" data-id="${t.id}">J'ai fini</button><button class="alt" data-do="later">Modifier</button></div><button class="del" data-do="del" data-id="${t.id}">Supprimer</button>`}
   if(s.k==="late")b=`<h2>En retard</h2><ul class="list">${this.open(t=>t.due<0&&!this.d.plan.some(p=>p.id===t.id)).map(t=>this.row(t)).join("")}</ul>`;
   if(s.k==="idea")b=`<h2>${esc(this.d.ideas[s.id])}</h2><div class="acts"><button class="go" data-do="promote" data-id="${s.id}">En faire un projet</button><button class="alt" data-do="dropidea" data-id="${s.id}">Archiver</button></div>`;
   if(s.k==="cal"){const c=this.d.cals.find(c=>c.id===s.id);b=`<h2>${esc(c.t)}</h2><p class="meta">${esc(c.h)}</p>${c.err?`<p class="meta late">L'adresse ne répond plus</p>`:""}<div class="acts"><button class="go" data-do="later">${c.err?"Changer l'adresse":"Mettre à jour"}</button></div><button class="del" data-do="delcal" data-id="${c.id}">Supprimer</button>`}
   return `<div class="veil" data-do="close"></div><div class="sheet" role="dialog" aria-modal="true"><i class="grab"></i><button class="x" data-do="close" aria-label="Fermer">${$ic("x")}</button>${b}</div>`}
- addSheet(){return{k:"add",type:ADD[this.at]?.[0]||"idée",fixed:!!ADD[this.at],due:2}}
+ addSheet(){return{k:"add",type:ADD[this.at]?.[0]||"idée",fixed:!!ADD[this.at]}}
  show(s){this.sheet=s;this.draw();if(s?.k==="add")this.host.querySelector(".sheet textarea,.sheet input")?.focus({preventScroll:true})}
  toast(t,undo){const e=this.host.querySelector(".toast");clearTimeout(this.tt);e.innerHTML=`<span>${esc(t)}</span>${undo?`<button data-do="undo">Annuler</button>`:""}`;e.classList.add("on");this.undo=undo;this.tt=setTimeout(()=>this.host.querySelector(".toast")?.classList.remove("on"),undo?5000:2500)}
 
@@ -175,6 +177,7 @@ class App{
   if(type==="devoir")D.tasks.push({id:"n"+Date.now(),t:v,c:s.c||"stat",due:s.due});else if(type==="projet")D.projects.unshift({id:"n"+Date.now(),t:v,col:0});else D.ideas.unshift(v);
   this.sheet=null;this.draw();this.toast({devoir:"Noté dans Cours",projet:"Noté dans Projets",idée:"Noté dans Idées"}[type],()=>{this.d=JSON.parse(copy);this.draw()})}
  submit(e){e.preventDefault();const f=e.target,k=f.dataset.form,i=f.querySelector("input,textarea"),v=i.value.trim();if(!v)return i.focus();
+  if(k==="add"&&this.sheet.type==="devoir"&&this.sheet.due==null){this.host.querySelector(".chips").classList.add("ask-date");return this.toast("Choisis pour quand.")}
   if(k==="add")this.save(this.sheet.type,v,this.sheet);
   if(k==="talk")this.say(v);
   if(k==="step"){this.d.tasks.push({id:"n"+Date.now(),t:v,p:f.dataset.id});this.draw()}
@@ -185,6 +188,7 @@ class App{
   if(!p)return;const H=this.host.clientHeight,top=Math.min(Math.max(p.y*H,70),H-(this.at==="quoi"?316:150));f.style.top=top+"px";f.style.bottom="auto";if(p.left){f.style.left="16px";f.style.right="auto"}}
  drag(){let f=null,t,x0,y0,box,lift=false;const h=this.host;
   h.addEventListener("submit",e=>this.submit(e));
+  h.addEventListener("input",e=>{const v=e.target.value.trim();if(e.target.id==="w-add")h.querySelector(".end .go").disabled=!v;if(e.target.id==="w-say")h.querySelector(".write .go").textContent=v.endsWith("?")?"Demander":"Noter"});
   h.addEventListener("contextmenu",e=>{if(e.target.closest(".fab"))e.preventDefault()});
   // Au doigt, on gere tout nous-memes : l'appui long du navigateur avalait le toucher suivant.
   h.addEventListener("touchstart",e=>{if(e.target.closest(".fab"))e.preventDefault()},{passive:false});

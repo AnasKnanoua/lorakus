@@ -40,3 +40,20 @@ Vrai frontend, faux backend, données inventées mais nombreuses (3 retards, 5 t
 ## Essai par un lecteur qui n'a rien lu
 
 Pour chaque écran : « Que regardes-tu en premier ? Que peux-tu faire ici ? Qu'est-ce qui te gêne ? » Une réponse qui ne nomme pas la chose voulue en premier est un échec, à corriger avant de publier.
+
+## Résultat, mesuré après le dessin
+
+Trois directions, 23 états chacune, clair à 412 × 870 px et sombre à 360 × 640 px, Chrome sans écran. Les seuils n'ont pas bougé.
+
+| N° | Résultat |
+| --- | --- |
+| 1 | Deux lecteurs neufs successifs, sur images. Listes : la chose voulue nommée en premier partout, sauf Calendriers (la panne attire l'œil, ce qui est voulu). Frise : encore « trop de blocs » pour le second lecteur |
+| 2 | Atteint en Frise. **En partie** ailleurs : « Je commence » est en haut sur l'accueil de Listes et sur Ma journée de Page ; l'onglet « Quoi faire » offre la même action au pouce |
+| 3 à 9 | Relus à l'œil, écran par écran ; pas de mesure automatique |
+| 10 | Aucun contraste sous 4,5:1 (axe, 138 états) ; le bouton inactif n'est pas compté |
+| 11 | Aucune cible sous 48 px |
+| 12 | Ma journée : 3,7 écrans avant ; 1,2 (Listes), 1,1 (Frise), 1,1 (Page) |
+| 13 | Atteint pour ce qui se touche |
+| 14 | Voir [recherche.md](recherche.md) |
+
+Notes de clarté des lecteurs neufs : Listes 7,5 puis 7,5 ; Frise 7 puis 6 ; Page 6,5 puis 6,5. Les défauts « à corriger avant de montrer » du second ont été corrigés, sauf la carte « À faire en premier » demandée sur la Frise. Ce sont des lecteurs artificiels : seul l'avis du propriétaire compte. Rien n'a été essayé sur un vrai téléphone.
