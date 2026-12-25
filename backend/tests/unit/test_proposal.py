@@ -365,9 +365,9 @@ def test_longer_hours_stay_within_what_a_card_can_keep() -> None:
         Wishes(not_before=time(6)),
         given=night,
     )
-    assert found.frame is not None and found.frame.start == at(6, 0)
-    assert found.frame.end is not None
-    assert found.frame.end - found.frame.start <= timedelta(hours=20)
+    assert found.frame is not None and found.frame.end is not None
+    assert found.frame.start == at(6, 0)
+    assert found.frame.end - at(6, 0) <= timedelta(hours=20)
 
 
 def test_nothing_fits_in_his_own_hours() -> None:
