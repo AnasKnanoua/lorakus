@@ -119,6 +119,21 @@ export function RowLink({
   );
 }
 
+/** Une ligne qui ouvre une feuille : le texte, coupé à trois lignes ; la feuille dit tout. */
+export function RowOpen({ onClick, children }: { onClick: () => void; children: string }) {
+  return (
+    <li className={ROW}>
+      <button
+        type="button"
+        className="flex min-h-15 w-full items-center px-4 py-2.5 text-left transition-colors hover:bg-hover focus-visible:-outline-offset-3"
+        onClick={onClick}
+      >
+        <span className="line-clamp-3 font-medium [overflow-wrap:anywhere]">{children}</span>
+      </button>
+    </li>
+  );
+}
+
 /** Une ligne qui est elle-même l'action : bleue, ou rouge si elle supprime. */
 export function RowButton({
   tone = "accent",

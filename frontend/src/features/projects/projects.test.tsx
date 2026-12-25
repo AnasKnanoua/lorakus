@@ -1,6 +1,6 @@
 /**
- * Page « Projets » (PR 51), contre le faux backend : activation, boîte d'idées (noter,
- * archiver, supprimer, en faire un projet), projets (création, refus lisibles, tâches,
+ * Pages « Projets », « Idées » et d'un projet (PR 51, D-AC), contre le faux backend : activation,
+ * idées (noter, archiver, supprimer, en faire un projet), projets (création, refus lisibles, étapes,
  * avancement, inactivité, fin, suppression), navigation, accessibilité.
  */
 import { screen, waitFor, within } from "@testing-library/react";
@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { describe, expect, it } from "vitest";
 
-import { installFakeApi, type FakeIdea, type FakeProject } from "@/test/fakeApi";
+import { emptyToday, installFakeApi, type FakeIdea, type FakeProject } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 type FakeTask = FakeProject["tasks"][number];
@@ -47,226 +47,259 @@ function project(overrides: Partial<FakeProject> = {}): FakeProject {
   };
 }
 
-describe("boîte d'idées", () => {
-  it("propose d'activer le module, puis note une idée et vide le champ", async () => {
+/** Le texte de chaque ligne, espaces réduits. */
+const texts = (list: HTMLElement) =>
+  within(list)
+    .getAllByRole("listitem", { hidden: true })
+    .map((li) => li.textContent.replace(/\s+/g, " ").trim());
+
+const DONE = task({ id: "t0", title: "Choisir le thème", status: "done", completed_at: "2026-11-01T09:00:00Z" });
+
+describe("idées", () => {
+  it("propose d'activer le module, puis note une idée avec le bouton de la page", async () => {
     const state = installFakeApi({ loggedIn: true, projectsEnabled: false });
-    renderApp("/projets");
+    renderApp("/idees");
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "Activer" }));
     expect(state.projectsEnabled).toBe(true);
+    expect(await screen.findByText(/^Aucune idée/)).toBeVisible();
 
-    const field = await screen.findByLabelText("Nouvelle idée");
-    await user.type(field, "  Apprendre Rust  ");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    await user.click(screen.getByRole("button", { name: "Idée" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Noter une idée" }));
+    expect(sheet.queryByRole("group", { name: "Quoi noter" })).toBeNull(); // la page le dit déjà
+    await user.type(sheet.getByLabelText("Quelle idée ?"), "Apprendre Rust");
+    await user.click(sheet.getByRole("button", { name: "Noter" }));
 
-    const box = await screen.findByRole("list", { name: "Boîte d'idées" });
-    expect(within(box).getByText("Apprendre Rust")).toBeVisible();
-    expect(field).toHaveValue("");
-    expect(state.requests.find((r) => r.method === "POST")?.body).toEqual({ text: "  Apprendre Rust  " });
-    expect(screen.getByText("Aucun projet en cours.")).toBeVisible();
+    expect(texts(await screen.findByRole("list", { name: "Idées" }))).toEqual(["Apprendre Rust"]);
   });
 
-  it("dit le refus du serveur pour une idée déjà notée", async () => {
-    installFakeApi({ loggedIn: true, ideas: [idea({ text: "Apprendre Rust" })] });
-    renderApp("/projets");
-    const user = userEvent.setup();
-
-    await user.type(await screen.findByLabelText("Nouvelle idée"), "apprendre rust");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
-
-    expect(await screen.findByText("Cette idée est déjà dans ta boîte.")).toBeVisible();
-    expect(screen.getByLabelText("Nouvelle idée")).toHaveValue("apprendre rust");
-  });
-
-  it("archive une idée d'un geste, et la garde dans les idées archivées", async () => {
+  it("archive une idée, et la garde repliée", async () => {
     const state = installFakeApi({ loggedIn: true, ideas: [idea()] });
-    renderApp("/projets");
+    renderApp("/idees");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: /^Archiver l'idée/ }));
+    await user.click(await screen.findByRole("button", { name: idea().text }));
+    await user.click(await screen.findByRole("button", { name: "Archiver" }));
 
-    expect(await screen.findByText(/Rien en attente/)).toBeVisible();
+    expect(await screen.findByText(/^Aucune idée/)).toBeVisible();
     expect(state.ideas[0]?.status).toBe("archived");
-    await user.click(await screen.findByRole("button", { name: /Idées archivées/ }));
-    expect(within(screen.getByRole("list", { name: "Idées archivées" })).getByText(idea().text)).toBeVisible();
+    await user.click(await screen.findByText("Archivées"));
+    expect(texts(screen.getByRole("list", { name: "Archivées" }))).toEqual([idea().text]);
   });
 
   it("ne supprime une idée qu'après confirmation", async () => {
     const state = installFakeApi({ loggedIn: true, ideas: [idea()] });
-    renderApp("/projets");
+    renderApp("/idees");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: /^Supprimer l'idée/ }));
+    await user.click(await screen.findByRole("button", { name: idea().text }));
+    await user.click(await screen.findByRole("button", { name: "Supprimer" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Supprimer cette idée ?" });
     expect(dialog).toHaveTextContent("archive-la");
     expect(state.ideas).toHaveLength(1); // rien avant la confirmation
     await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
 
-    expect(await screen.findByText(/Rien en attente/)).toBeVisible();
+    expect(await screen.findByText(/^Aucune idée/)).toBeVisible();
     expect(state.ideas).toEqual([]);
   });
 
-  it("fait d'une idée un projet : l'idée quitte la boîte et devient sa description", async () => {
+  it("fait d'une idée un projet et ouvre sa page : l'idée devient sa description", async () => {
     const state = installFakeApi({ loggedIn: true, ideas: [idea()] });
-    renderApp("/projets");
+    const { router } = renderApp("/idees");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: /^Faire un projet de l'idée/ }));
-    const form = within(screen.getByRole("form", { name: "En faire un projet" }));
-    expect(form.getByText(`« ${idea().text} »`)).toBeVisible();
-    expect(form.queryByLabelText(/Description/)).toBeNull(); // le texte de l'idée en tient lieu
-    await user.type(form.getByLabelText("Nom du projet"), "Échecs");
+    await user.click(await screen.findByRole("button", { name: idea().text }));
+    await user.click(await screen.findByRole("button", { name: "En faire un projet" }));
+    const form = within(await screen.findByRole("form", { name: "En faire un projet" }));
+    const name = form.getByLabelText("Nom du projet");
+    expect(name).toHaveValue(idea().text); // assez courte pour être déjà un nom
+    await user.clear(name);
+    await user.type(name, "Échecs");
     await user.click(form.getByRole("button", { name: "Créer le projet" }));
 
-    const card = await screen.findByRole("listitem", { name: "Échecs" });
-    expect(within(card).getByText(idea().text)).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "Échecs" })).toBeVisible();
+    expect(screen.getByText(idea().text)).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/projets/${state.projects[0]?.id ?? ""}`);
     expect(state.ideas).toEqual([]);
     expect(state.requests.find((r) => r.path === "/api/v1/projects/projects" && r.method === "POST")?.body).toEqual({
       name: "Échecs",
       description: null,
       idea_id: "i1",
     });
-    expect(screen.queryByRole("form", { name: "En faire un projet" })).toBeNull();
   });
 
-  it("annule la transformation sans rien envoyer", async () => {
-    const state = installFakeApi({ loggedIn: true, ideas: [idea()] });
-    renderApp("/projets");
+  it("une idée trop longue pour un nom laisse le champ vide", async () => {
+    installFakeApi({ loggedIn: true, ideas: [idea({ text: "Une idée ".repeat(12).trim() })] });
+    renderApp("/idees");
     const user = userEvent.setup();
-
-    await user.click(await screen.findByRole("button", { name: /^Faire un projet de l'idée/ }));
-    await user.click(screen.getByRole("button", { name: "Annuler" }));
-
-    expect(await screen.findByRole("button", { name: /^Faire un projet de l'idée/ })).toBeVisible();
-    expect(state.requests.some((r) => r.method === "POST")).toBe(false);
+    await user.click(await screen.findByRole("button", { name: /^Une idée/ }));
+    await user.click(await screen.findByRole("button", { name: "En faire un projet" }));
+    expect(await screen.findByLabelText("Nom du projet")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Créer le projet" })).toBeDisabled();
   });
 });
 
-describe("projets", () => {
-  it("crée un projet avec sa description, et refuse un nom déjà pris", async () => {
+describe("la liste des projets", () => {
+  it("crée un projet avec le bouton de la page, et refuse un nom déjà pris", async () => {
     const state = installFakeApi({ loggedIn: true, projects: [project()] });
     renderApp("/projets");
     const user = userEvent.setup();
 
-    const form = within(await screen.findByRole("form", { name: "Nouveau projet" }));
-    await user.type(form.getByLabelText("Nom du projet"), "portfolio");
-    await user.click(form.getByRole("button", { name: "Créer le projet" }));
-    expect(await screen.findByText("Tu as déjà un projet de ce nom.")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Projet" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Noter un projet" }));
+    const name = sheet.getByLabelText("Quel projet ?");
+    await user.type(name, "portfolio");
+    await user.click(sheet.getByRole("button", { name: "Noter" }));
+    expect(await sheet.findByRole("alert")).toHaveTextContent("Tu as déjà un projet de ce nom.");
 
-    await user.clear(form.getByLabelText("Nom du projet"));
-    await user.type(form.getByLabelText("Nom du projet"), "Lorakus");
-    await user.type(form.getByLabelText("Description (facultatif)"), "Mon assistant");
-    await user.click(form.getByRole("button", { name: "Créer le projet" }));
+    await user.clear(name);
+    await user.type(name, "Lorakus");
+    await user.type(sheet.getByLabelText("En une phrase, facultatif"), "Mon assistant");
+    await user.click(sheet.getByRole("button", { name: "Noter" }));
 
-    const card = await screen.findByRole("listitem", { name: "Lorakus" });
-    expect(within(card).getByText("Mon assistant")).toBeVisible();
-    expect(within(card).getByText("Aucune tâche")).toBeVisible();
-    expect(form.getByLabelText("Nom du projet")).toHaveValue("");
+    await user.click(await screen.findByRole("link", { name: "Lorakus Aucune étape" }));
+    expect(await screen.findByText("Mon assistant")).toBeVisible();
     expect(state.projects.map((p) => p.name)).toEqual(["Portfolio", "Lorakus"]);
   });
 
-  it("montre l'avancement, les retards et l'inactivité dits par le serveur", async () => {
+  it("dit la prochaine étape, l'avancement ou le retard, et met à part ce qui dort", async () => {
     installFakeApi({
       loggedIn: true,
       projects: [
         project({
-          idle_days: 16,
-          tasks: [
-            task({ id: "t0", title: "Choisir le thème", status: "done", completed_at: "2026-11-01T09:00:00Z" }),
-            task({ due_on: "2026-11-15", overdue: true, estimate_minutes: 90 }),
-            task({ id: "t2", title: "Mettre en ligne", due_on: "2026-11-20", estimate_minutes: 60 }),
-          ],
+          tasks: [DONE, task({ title: "Sans date" }), task({ id: "t2", title: "Mettre en ligne", due_on: "2026-11-20" })],
         }),
+        project({ id: "p2", name: "Site", tasks: [task({ id: "t3", due_on: "2026-11-15", overdue: true })] }),
+        project({ id: "p3", name: "Vidéo", idle_days: 16, tasks: [DONE] }),
       ],
     });
     renderApp("/projets");
 
-    const card = await screen.findByRole("listitem", { name: "Portfolio" });
-    expect(within(card).getByText("Sans activité depuis 16 jours")).toBeVisible();
-    const bar = within(card).getByRole("progressbar", { name: "Avancement de Portfolio" });
-    expect(bar).toHaveAttribute("aria-valuenow", "1");
-    expect(bar).toHaveAttribute("aria-valuemax", "3");
-    expect(within(card).getByText("1 / 3")).toBeVisible();
-    const open = within(within(card).getByRole("list", { name: "Tâches ouvertes de Portfolio" }));
-    expect(open.getAllByRole("listitem")).toHaveLength(2); // la tâche terminée n'est que comptée
-    expect(open.getByText(/^En retard · pour le dimanche 15 novembre · 1 h 30$/)).toHaveClass("text-danger");
-    expect(open.getByText(/^pour le vendredi 20 novembre · 1 h$/)).toHaveClass("text-ink-faint");
+    expect(texts(await screen.findByRole("list", { name: "En cours" }))).toEqual([
+      "Portfolio Mettre en ligne 1 sur 3", // la date la plus proche d'abord
+      "Site Écrire le README en retard",
+    ]);
+    expect(screen.getByText("en retard")).toHaveClass("text-danger");
+    expect(texts(screen.getByRole("list", { name: "En pause" }))).toEqual(["Vidéo Tout est fait 1 sur 1"]);
   });
 
-  it("ajoute une tâche avec échéance et durée, ou sans rien de plus", async () => {
+  it("s'ouvre depuis la barre latérale", async () => {
+    installFakeApi({ loggedIn: true });
+    renderApp("/");
+    await userEvent.setup().click(await screen.findByRole("link", { name: "Projets" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Projets" })).toBeVisible();
+    expect(await screen.findByText("Aucun projet en cours.")).toBeVisible();
+  });
+});
+
+describe("un projet", () => {
+  it("sépare la prochaine étape, la suite et ce qui est fait", async () => {
+    installFakeApi({
+      loggedIn: true,
+      today: emptyToday(),
+      projects: [
+        project({
+          idle_days: 16,
+          tasks: [
+            DONE,
+            task({ id: "t4", title: "Demander un avis" }),
+            task({ id: "t2", title: "Mettre en ligne", due_on: "2026-11-20", estimate_minutes: 60 }),
+            task({ due_on: "2026-11-15", overdue: true, estimate_minutes: 90 }),
+          ],
+        }),
+      ],
+    });
+    renderApp("/projets/p1");
+
+    expect(await screen.findByText("En pause : rien depuis 16 jours.")).toBeVisible();
+    await screen.findByText("dimanche"); // le jour du serveur est lu à part
+    expect(texts(screen.getByRole("list", { name: "Prochaine étape" }))).toEqual([
+      "Écrire le README 1 h 30 · en retard dimanche",
+    ]);
+    expect(texts(screen.getByRole("list", { name: "Ensuite" }))).toEqual([
+      "Mettre en ligne 1 h vendredi",
+      "Demander un avis",
+    ]);
+    expect(texts(screen.getByRole("list", { name: "Terminé", hidden: true }))).toEqual(["Choisir le thème"]);
+    expect(screen.getByRole("link", { name: "Retour à Projets" })).toHaveAttribute("href", "/projets");
+  });
+
+  it("coupe une longue description, et la donne en entier sur demande", async () => {
+    installFakeApi({ loggedIn: true, projects: [project({ description: "Une phrase. ".repeat(20).trim() })] });
+    renderApp("/projets/p1");
+    const text = await screen.findByText(/^Une phrase/);
+    expect(text).toHaveClass("line-clamp-3");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Tout lire" }));
+    expect(text).not.toHaveClass("line-clamp-3");
+  });
+
+  it("ajoute plusieurs étapes à la suite, avec date et durée ou sans rien de plus", async () => {
     const state = installFakeApi({ loggedIn: true, projects: [project()] });
-    renderApp("/projets");
+    renderApp("/projets/p1");
     const user = userEvent.setup();
 
-    expect(screen.queryByLabelText("Nouvelle tâche")).toBeNull(); // replié par défaut
-    await user.click(await screen.findByRole("button", { name: "Ajouter une tâche à Portfolio" }));
-    const form = within(await screen.findByRole("form", { name: "Ajouter une tâche à Portfolio" }));
-    expect(form.getByLabelText("Nouvelle tâche")).toHaveFocus();
-    await user.type(form.getByLabelText("Nouvelle tâche"), "Écrire le README");
-    await user.type(form.getByLabelText("Pour le (facultatif)"), "2026-11-25");
-    await user.type(form.getByLabelText("Durée, en heures"), "1,5");
+    await user.click(await screen.findByRole("button", { name: "Ajouter une étape" }));
+    const form = within(await screen.findByRole("form", { name: "Ajouter une étape" }));
+    const field = form.getByLabelText("Quelle étape ?");
+    expect(field).toHaveFocus();
+    await user.type(field, "Écrire le README");
+    await user.type(form.getByLabelText("Pour le"), "2026-11-25");
+    await user.click(form.getByRole("button", { name: "2 h" }));
     await user.click(form.getByRole("button", { name: "Ajouter" }));
 
-    expect(await screen.findByText("Écrire le README")).toBeVisible();
-    expect(form.getByLabelText("Nouvelle tâche")).toHaveValue("");
-    expect(form.getByLabelText("Durée, en heures")).toHaveValue("");
-
-    await user.type(form.getByLabelText("Nouvelle tâche"), "Acheter le domaine");
+    expect(await form.findByText("« Écrire le README » est ajoutée. Une autre ?")).toBeVisible();
+    expect(field).toHaveValue("");
+    expect(field).toHaveFocus();
+    await user.type(field, "Acheter le domaine");
     await user.click(form.getByRole("button", { name: "Ajouter" }));
-    expect(await screen.findByText("Acheter le domaine")).toBeVisible();
-
-    await user.click(form.getByRole("button", { name: "Fermer" }));
-    expect(screen.queryByRole("form", { name: "Ajouter une tâche à Portfolio" })).toBeNull();
+    await waitFor(() => {
+      expect(state.projects[0]?.tasks).toHaveLength(2);
+    });
 
     const sent = state.requests.filter((r) => r.path.endsWith("/tasks") && r.method === "POST").map((r) => r.body);
     expect(sent).toEqual([
-      { title: "Écrire le README", due_on: "2026-11-25", estimate_minutes: 90 },
+      { title: "Écrire le README", due_on: "2026-11-25", estimate_minutes: 120 },
       { title: "Acheter le domaine", due_on: null, estimate_minutes: null },
     ]);
   });
 
-  it("termine une tâche après confirmation, avec le temps passé s'il est donné", async () => {
-    const state = installFakeApi({ loggedIn: true, projects: [project({ tasks: [task()] })] });
-    renderApp("/projets");
+  it("termine une étape après la question, avec le temps passé s'il est donné", async () => {
+    const state = installFakeApi({
+      loggedIn: true,
+      projects: [project({ tasks: [task(), task({ id: "t2", title: "Mettre en ligne" })] })],
+    });
+    renderApp("/projets/p1");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Marquer « Écrire le README » comme terminée" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Terminer « Écrire le README » ?" });
-    expect(state.projects[0]?.tasks[0]?.status).toBe("open"); // rien avant la confirmation
-    await user.type(within(dialog).getByLabelText("Temps passé, en heures (facultatif)"), "2");
-    await user.click(within(dialog).getByRole("button", { name: "Terminer" }));
+    await user.click(await screen.findByRole("button", { name: "Terminer Écrire le README" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Terminer « Écrire le README » ?" }));
+    expect(state.projects[0]?.tasks[0]?.status).toBe("open"); // rien avant la réponse
+    await user.click(dialog.getByRole("button", { name: "2 h" }));
+    await user.click(dialog.getByRole("button", { name: "Terminer" }));
+    expect(texts(await screen.findByRole("list", { name: "Terminé", hidden: true }))).toEqual(["Écrire le README"]);
 
+    await user.click(await screen.findByRole("button", { name: "Terminer Mettre en ligne" }));
+    await user.click(await screen.findByRole("button", { name: "Terminer" }));
     await waitFor(() => {
-      expect(screen.queryByRole("list", { name: "Tâches ouvertes de Portfolio" })).toBeNull();
+      expect(screen.queryByRole("list", { name: "Prochaine étape" })).toBeNull();
     });
-    expect(screen.getByText("1 / 1")).toBeVisible();
-    expect(state.requests.find((r) => r.path.endsWith("/complete"))?.body).toEqual({ actual_minutes: 120 });
+    expect(state.requests.filter((r) => r.path.endsWith("/complete")).map((r) => r.body)).toEqual([
+      { actual_minutes: 120 },
+      null, // aucun temps inventé
+    ]);
   });
 
-  it("termine une tâche sans temps passé : le corps est vide", async () => {
-    const state = installFakeApi({ loggedIn: true, projects: [project({ tasks: [task()] })] });
-    renderApp("/projets");
+  it("supprime une étape après confirmation", async () => {
+    const state = installFakeApi({ loggedIn: true, projects: [project({ tasks: [task({ estimate_minutes: 60 })] })] });
+    renderApp("/projets/p1");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Marquer « Écrire le README » comme terminée" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Terminer « Écrire le README » ?" });
-    await user.click(within(dialog).getByRole("button", { name: "Terminer" }));
-
-    await waitFor(() => {
-      expect(state.projects[0]?.tasks[0]?.status).toBe("done");
-    });
-    expect(state.requests.find((r) => r.path.endsWith("/complete"))?.body).toBeNull();
-  });
-
-  it("supprime une tâche après confirmation", async () => {
-    const state = installFakeApi({ loggedIn: true, projects: [project({ tasks: [task()] })] });
-    renderApp("/projets");
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByRole("button", { name: "Supprimer la tâche « Écrire le README »" }));
+    await user.click(await screen.findByRole("button", { name: /^Écrire le README/ }));
+    await user.click(await screen.findByRole("button", { name: "Supprimer" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Supprimer « Écrire le README » ?" });
     expect(dialog).toHaveTextContent("Elle disparaît aussi de ta journée.");
+    expect(state.projects[0]?.tasks).toHaveLength(1);
     await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
 
     await waitFor(() => {
@@ -275,46 +308,44 @@ describe("projets", () => {
     expect(state.projects[0]?.tasks).toEqual([]);
   });
 
-  it("termine un projet après confirmation : ses tâches ouvertes avec lui", async () => {
+  it("termine le projet après confirmation, ses étapes avec lui, et revient à la liste", async () => {
     const state = installFakeApi({
       loggedIn: true,
       projects: [project({ tasks: [task(), task({ id: "t2", title: "Mettre en ligne" })] })],
     });
-    renderApp("/projets");
+    const { router } = renderApp("/projets/p1");
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "Terminer le projet" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Terminer « Portfolio » ?" });
-    expect(dialog).toHaveTextContent("2 tâches ouvertes seront terminées aussi");
+    expect(dialog).toHaveTextContent("Ses 2 étapes ouvertes seront terminées aussi");
     expect(state.projects[0]?.status).toBe("active");
     await user.click(within(dialog).getByRole("button", { name: "Terminer" }));
 
     expect(await screen.findByText("Aucun projet en cours.")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /Projets terminés/ }));
-    const done = within(await screen.findByRole("list", { name: "Projets terminés" }));
-    expect(done.getByText("Portfolio")).toBeVisible();
-    expect(done.getByText("2 tâches · terminé le mercredi 18 novembre")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/projets");
+    await user.click(await screen.findByText("Terminés"));
+    expect(texts(screen.getByRole("list", { name: "Terminés" }))).toEqual(["Portfolioterminé le 18 nov."]);
   });
 
-  it("dit qu'un projet sans tâche ouverte rejoint simplement les terminés", async () => {
-    installFakeApi({ loggedIn: true, projects: [project({ tasks: [task({ status: "done" })] })] });
-    renderApp("/projets");
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByRole("button", { name: "Terminer le projet" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Terminer « Portfolio » ?" });
-    expect(dialog).toHaveTextContent("Il rejoint tes projets terminés.");
+  it.each([
+    [[DONE], "Il rejoint tes projets terminés."],
+    [[task()], "Sa dernière étape sera terminée aussi"],
+  ])("dit ce que terminer entraîne (%#)", async (tasks, said) => {
+    installFakeApi({ loggedIn: true, projects: [project({ tasks })] });
+    renderApp("/projets/p1");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Terminer le projet" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(said);
   });
 
-  it("ne supprime un projet qu'après confirmation, tâches comprises", async () => {
+  it("ne supprime un projet qu'après confirmation, étapes comprises", async () => {
     const state = installFakeApi({ loggedIn: true, projects: [project({ tasks: [task()] })] });
-    renderApp("/projets");
+    renderApp("/projets/p1");
     const user = userEvent.setup();
 
-    const card = await screen.findByRole("listitem", { name: "Portfolio" });
-    await user.click(within(card).getByRole("button", { name: "Supprimer" }));
+    await user.click(await screen.findByRole("button", { name: "Supprimer le projet" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Supprimer « Portfolio » ?" });
-    expect(dialog).toHaveTextContent("Ses tâches sont supprimées aussi");
+    expect(dialog).toHaveTextContent("Ses étapes sont supprimées aussi");
     expect(state.projects).toHaveLength(1);
     await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
 
@@ -322,29 +353,30 @@ describe("projets", () => {
     expect(state.projects).toEqual([]);
   });
 
-  it("s'ouvre depuis la barre latérale", async () => {
+  it("dit qu'un projet n'est plus là", async () => {
     installFakeApi({ loggedIn: true });
-    renderApp("/");
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByRole("link", { name: "Projets" }));
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Projets" })).toBeVisible();
+    renderApp("/projets/inconnu");
+    expect(await screen.findByText("Ce projet est terminé, ou n'existe plus.")).toBeVisible();
   });
+});
 
-  it("n'a pas de défaut d'accessibilité détectable", async () => {
-    installFakeApi({
-      loggedIn: true,
-      ideas: [idea(), idea({ id: "i2", text: "Lire SICP" })],
-      projects: [project({ idle_days: 20, tasks: [task({ due_on: "2026-11-10", overdue: true })] })],
-    });
-    const { container } = renderApp("/projets");
+describe("accessibilité", () => {
+  const PROJECT = project({ idle_days: 20, tasks: [DONE, task({ due_on: "2026-11-10", overdue: true }), task({ id: "t2", title: "Suite" })] });
+  it.each([
+    ["/projets", null],
+    ["/projets/p1", "Ajouter une étape"],
+    ["/projets/p1", /^Suite/],
+    ["/idees", idea().text],
+  ])("%s, feuille %s : aucun défaut détectable", async (path, opens) => {
+    installFakeApi({ loggedIn: true, ideas: [idea()], projects: [PROJECT] });
+    renderApp(path);
     const user = userEvent.setup();
-    await screen.findByRole("listitem", { name: "Portfolio" });
-    await user.click(screen.getByRole("button", { name: "Ajouter une tâche à Portfolio" }));
-    await user.click(screen.getAllByRole("button", { name: /^Faire un projet de l'idée/ })[0] as HTMLElement);
-
-    const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+    await screen.findAllByRole("listitem");
+    if (opens !== null) {
+      await user.click(await screen.findByRole("button", { name: opens }));
+      await screen.findByRole("dialog");
+    }
+    const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.map((v) => `${v.id} : ${v.help}`)).toEqual([]);
   });
 });

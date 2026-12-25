@@ -36,6 +36,7 @@ export const PLACES: readonly Place[] = [
       "/resume",
       "/academic",
       "/projets",
+      "/idees",
       "/revisions",
       "/calendriers",
       "/reglages",
@@ -47,6 +48,13 @@ export const PLACES: readonly Place[] = [
   { label: "Discuter", to: "/discussions", icon: MessageCircle, pages: ["/discussions"] },
 ];
 
+const ONE_PROJECT = "/projets/";
+
+/** L'endroit où l'on est, page d'un projet comprise. */
+export function isAt(place: Place, path: string): boolean {
+  return place.pages.includes(path.startsWith(ONE_PROJECT) ? "/projets" : path);
+}
+
 /** Dans une conversation, la barre s'efface : la place est au champ, le retour est en haut. */
 export function inConversation(path: string): boolean {
   return path === "/nouvelle" || path.startsWith("/c/");
@@ -54,7 +62,7 @@ export function inConversation(path: string): boolean {
 
 export interface Parent {
   label: string;
-  to: "/" | "/reglages" | "/discussions";
+  to: "/" | "/reglages" | "/discussions" | "/projets";
 }
 
 const THINGS: Parent = { label: "Mes choses", to: "/" };
@@ -63,6 +71,7 @@ const PARENTS: Readonly<Record<string, Parent>> = {
   "/resume": THINGS,
   "/academic": THINGS,
   "/projets": THINGS,
+  "/idees": THINGS,
   "/revisions": THINGS,
   "/calendriers": THINGS,
   "/reglages": THINGS,
@@ -73,7 +82,9 @@ const PARENTS: Readonly<Record<string, Parent>> = {
 
 /** La page au-dessus de celle-ci : toujours la meme, d'ou qu'on vienne. Absente pour les quatre endroits. */
 export function parentOf(path: string): Parent | undefined {
-  return inConversation(path) ? { label: "Discuter", to: "/discussions" } : PARENTS[path];
+  if (inConversation(path)) return { label: "Discuter", to: "/discussions" };
+  if (path.startsWith(ONE_PROJECT)) return { label: "Projets", to: "/projets" };
+  return PARENTS[path];
 }
 
 /** Barre laterale de l'ordinateur, a plat ; Discuter n'y est pas : les conversations sont juste dessous. */

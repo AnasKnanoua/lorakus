@@ -17,6 +17,8 @@ const HEIGHT_PX = 58;
 /** Les pages qui disent déjà quoi noter : le bouton porte ce mot, et la feuille ne le demande plus. */
 const FIXED: Readonly<Record<string, { kind: Kind; label: string }>> = {
   "/academic": { kind: "homework", label: "Devoir" },
+  "/projets": { kind: "project", label: "Projet" },
+  "/idees": { kind: "idea", label: "Idée" },
 };
 
 /**

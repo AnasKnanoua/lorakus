@@ -36,7 +36,7 @@ const REPORT = {
 };
 
 describe("la barre à quatre mots", () => {
-  it.each(["/academic"])("sur %s, un seul retour, à côté du titre", async (path) => {
+  it.each(["/academic", "/projets", "/idees"])("sur %s, un seul retour, à côté du titre", async (path) => {
     installFakeApi({ loggedIn: true });
     renderApp(path);
     expect(await screen.findAllByRole("link", { name: "Retour à Mes choses" })).toHaveLength(1);
@@ -61,6 +61,8 @@ describe("la barre à quatre mots", () => {
     ["/discussions", "Discuter", "page"],
     ["/reglages", "Mes choses", "true"],
     ["/academic", "Mes choses", "true"],
+    ["/idees", "Mes choses", "true"],
+    ["/projets/p1", "Mes choses", "true"],
     ["/memoire", "Mes choses", "true"],
   ])("sur %s, dit qu'on est dans %s", async (path, name, current) => {
     installFakeApi({ loggedIn: true });
@@ -121,9 +123,9 @@ describe("mes choses", () => {
     api.revision = { ...api.revision, url: "https://example.com/r", done_today: true };
     renderApp("/");
 
-    expect(await link("Idées 2 notées")).toHaveAttribute("href", "/projets");
+    expect(await link("Idées 2 notées")).toHaveAttribute("href", "/idees");
     expect(await link("Révisions faites")).toHaveAttribute("href", "/revisions");
-    expect(await link(/^Projets /)).toHaveAttribute("href", "/projets#en-cours");
+    expect(await link(/^Projets /)).toHaveAttribute("href", "/projets");
     expect(await link(/^Cours /)).toHaveAttribute("href", "/academic");
     expect(await link("Calendriers")).toHaveAttribute("href", "/calendriers");
   });
@@ -143,7 +145,7 @@ describe("mes choses", () => {
     expect(await link("Révisions à activer")).toBeVisible();
     await user.click(await link("Idées à activer"));
     expect(await screen.findByRole("heading", { name: "Active les projets" })).toBeVisible();
-    expect(router.state.location.pathname).toBe("/projets");
+    expect(router.state.location.pathname).toBe("/idees");
   });
 
   it("commence la première chose à faire et fait taire son rappel", async () => {

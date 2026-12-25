@@ -9,7 +9,7 @@ import { parentOf } from "@/navigation";
  * au-dessus. Le bas laisse passer la dernière ligne au-dessus du bouton « Noter » : rien ne se
  * cache dessous.
  */
-export function Page({ title, lead, children }: { title: string; lead?: string; children: ReactNode }) {
+export function Page({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
   const parent = parentOf(useRouterState({ select: (state) => state.location.pathname }));
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -25,8 +25,8 @@ export function Page({ title, lead, children }: { title: string; lead?: string; 
             </Link>
           )}
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-bold text-balance">{title}</h1>
-            {lead && <p className="mt-1 text-ink-muted">{lead}</p>}
+            <h1 className="text-2xl font-bold text-balance [overflow-wrap:anywhere]">{title}</h1>
+            {lead && <div className="mt-1 text-ink-muted">{lead}</div>}
           </div>
         </header>
         {children}

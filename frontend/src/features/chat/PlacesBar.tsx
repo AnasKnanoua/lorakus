@@ -2,7 +2,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 
 import { cn } from "@/lib/cn";
 import { useKeyboardOpen } from "@/lib/useKeyboardOpen";
-import { PLACES, inConversation } from "@/navigation";
+import { PLACES, inConversation, isAt } from "@/navigation";
 
 /**
  * La barre du bas (D-AC, téléphone seulement) : quatre endroits, chacun avec son mot, toujours à
@@ -20,8 +20,9 @@ export function PlacesBar() {
         (typing || inConversation(path)) && "hidden",
       )}
     >
-      {PLACES.map(({ label, to, icon: Icon, pages }) => {
-        const here = pages.includes(path);
+      {PLACES.map((place) => {
+        const { label, to, icon: Icon } = place;
+        const here = isAt(place, path);
         return (
           <Link
             key={to}

@@ -12,6 +12,8 @@ import {
 
 import { AcademicScreen } from "@/features/academic/AcademicScreen";
 import { NowScreen } from "@/features/now/NowScreen";
+import { IdeasScreen } from "@/features/projects/IdeasScreen";
+import { ProjectScreen } from "@/features/projects/ProjectScreen";
 import { ProjectsScreen } from "@/features/projects/ProjectsScreen";
 import { TodayScreen } from "@/features/today/TodayScreen";
 import { LoginScreen } from "@/features/auth/LoginScreen";
@@ -138,11 +140,28 @@ const calendarsRoute = createRoute({
   component: CalendarsScreen,
 });
 
-// Projets (PR 51) : boite d'idees, projets et leurs taches, du module projects.
+// Projets, un projet et ses etapes, et les idees (PR 51, D-AC) : du module projects.
 const projectsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/projets",
   component: ProjectsScreen,
+});
+
+const projectRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/projets/$projectId",
+  component: ProjectRouteScreen,
+});
+
+function ProjectRouteScreen() {
+  const { projectId } = useParams({ from: "/app/projets/$projectId" });
+  return <ProjectScreen key={projectId} projectId={projectId} />;
+}
+
+const ideasRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/idees",
+  component: IdeasScreen,
 });
 
 // Cours (PR 46) : devoirs et examens du module academic.
@@ -184,7 +203,7 @@ const nowRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([homeRoute, morningRoute, settingsRoute, conversationsRoute, newConversationRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute, nowRoute]),
+  appRoute.addChildren([homeRoute, morningRoute, settingsRoute, conversationsRoute, newConversationRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, projectRoute, ideasRoute, todayRoute, nowRoute]),
 ]);
 
 /** history : barre d'adresse du navigateur par defaut ; historique en memoire dans les tests. */
