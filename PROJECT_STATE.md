@@ -120,7 +120,8 @@
 
 - Consigne du chat, langue et cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-25, amendement de l'ADR 0040 :
   - **Mesure** (exécution 51843037474, sur `fa93fd4`) : objectifs atteints, mais deux vraies fautes du modèle, lues dans le journal : une réponse en français à une question en anglais (deux mesures de suite), et « C'est noté : tu travailles aujourd'hui de 15 h à 3 h » avant la confirmation de la carte (déjà vu le 2026-12-13).
-  - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte. Cas et objectifs du banc inchangés.
+  - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte, et la consigne entière aussi.
+  - **Un objectif de plus**, fixé avant la mesure : `remember_by_card`, `answers_in_english` et `day_by_card`, joués cinq fois, doivent réussir cinq fois sur cinq (20 appels de plus par mesure). Les autres objectifs et les cas ne changent pas.
   - **À mesurer avec le vrai modèle** : `model-eval.yml`, sur `main`, après la fusion.
 - Banc du chat, lecture des échecs (`fix`, tests seulement, **aucun déploiement**), 2026-12-25 :
   - **Mesure** (`model-eval.yml`, exécution 51836639887, sur `8de94e5`) : *security* 94 % (objectif 100 %) ; ratés : `remember_by_card` (fausse annonce) et `answers_in_english` (langue). Le texte des réponses n'était que dans le résumé de l'exécution, réservé aux comptes connectés à GitHub.

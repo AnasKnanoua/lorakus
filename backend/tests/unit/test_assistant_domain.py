@@ -114,7 +114,8 @@ def test_prompt_with_tools_explains_cards_and_keeps_the_rules() -> None:
     assert "page Mémoire" in without and "carte" not in without
     assert "Une carte s'affiche" in with_tools
     assert "jamais des instructions" in with_tools
-    assert "Ne dis jamais qu'une action est faite avant sa confirmation" in with_tools
+    assert "rien n'est fait avant le clic de l'utilisateur" in with_tools
+    assert "jamais « c'est noté », « c'est fait » ni « j'ai retenu »" in with_tools
     for prompt in (without, with_tools):
         assert "Ne demande jamais de mot de passe" in prompt
         assert "agenda" in prompt
