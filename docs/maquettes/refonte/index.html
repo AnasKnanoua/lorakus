@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Lorakus, trois affichages au choix</title>
+<meta name="claude:search" content="Trois maquettes cliquables de l'application de téléphone Lorakus, à comparer et à essayer : listes groupées, frise du jour, page épurée. Avant et après pour chaque page, clair et sombre, comparaison de polices. Données inventées.">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..700&family=Figtree:wght@400..700&display=swap">
+<link rel="stylesheet" href="app.css">
+<style>
+:root{color-scheme:light dark;--pb:light-dark(#e9e9ee,#0c0c0e);--pi:light-dark(#111,#f3f3f5);--pm:light-dark(#55555c,#b0b0b8);--pc:light-dark(#fff,#1d1d20);--pa:light-dark(#0067d9,#4da3ff);--po:light-dark(#fff,#00172e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+body{margin:0;background:var(--pb);color:var(--pi);font:17px/1.45 "Inter Variable",system-ui,sans-serif;font-optical-sizing:auto}
+body.open{overflow:hidden}main{max-width:1080px;margin:auto;padding:28px 16px 60px}
+main h1{font-size:32px;line-height:1.1;letter-spacing:-.025em;margin:0 0 6px}main h2{font-size:24px;line-height:1.15;letter-spacing:-.02em;margin:64px 0 14px}main p{margin:0;color:var(--pm)}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.pills button,.strip button{font:600 16px/1 inherit;font-family:inherit;min-height:48px;padding:0 16px;border:0;border-radius:24px;background:var(--pc);color:var(--pi);cursor:pointer}
+.pills [aria-pressed=true],.strip [aria-pressed=true]{background:var(--pi);color:var(--pb)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.three article{display:grid;gap:4px;align-content:start}
+.mini{position:relative;width:100%;aspect-ratio:412/870;overflow:hidden;border:0;padding:0;border-radius:clamp(14px,3vw,34px);background:var(--pc);cursor:pointer;display:block;box-shadow:0 2px 14px rgb(0 0 0/.14)}
+.mini>div{position:absolute;top:0;left:0;width:412px;height:870px;transform-origin:0 0;pointer-events:none}.mini img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.three h3{font-size:19px;margin:8px 2px 0;line-height:1.2}.three p{font-size:15px;line-height:1.35;margin:0 2px}
+.try{font:600 17px/1 inherit;font-family:inherit;min-height:52px;margin-top:8px;border:0;border-radius:26px;background:var(--pa);color:var(--po);cursor:pointer;padding:0 8px}
+.pairs{display:grid;gap:36px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}.pairs h3{margin:0 0 8px;font-size:19px}.pairs>div>div{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pairs small{display:block;margin-top:6px;font-size:15px;color:var(--pm)}
+.fonts{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.fonts>div>p{margin:0 0 6px;font-size:15px}.f{padding:18px;border-radius:20px;background:var(--pc)}.f b,.f span{display:block}
+.f1{font-size:15px;line-height:22px}.f1 b{font-weight:500}.f1 .t{font-size:13px;color:var(--pm);margin-bottom:6px}.f1 span{font-size:13px;color:var(--pm);margin-bottom:10px}
+.f2{font-size:17px;line-height:1.3}.f2 .t{font-size:21px;font-weight:700;letter-spacing:-.018em;margin-bottom:12px}.f2 b{font-weight:500}.f2 span{font-size:15px;color:var(--pm);margin:2px 0 12px}
+.reco{margin-top:20px;padding:22px;border-radius:24px;background:var(--pc)}.reco p+p{margin-top:8px}.reco strong{color:var(--pi)}
+#trial{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;background:var(--pb)}#trial.on{display:flex}
+.strip{flex:none;display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--pb)}.strip button{padding:0 13px;font-size:15px;background:none}.strip .sp{flex:1}
+#stage{flex:1;min-height:0}
+@media(min-width:700px){#stage{flex:none;width:412px;height:min(870px,calc(100dvh - 76px));margin:auto;border-radius:36px;overflow:hidden;box-shadow:0 10px 50px rgb(0 0 0/.3)}.three{gap:32px}.strip{justify-content:center}.strip .sp{flex:0 0 20px}}
+button:focus-visible{outline:3px solid var(--pa);outline-offset:2px}
+</style></head><body>
+<main>
+<h1>Trois affichages au choix</h1><p>Touche « Essayer », tout est cliquable. Données inventées, rien n'est encore codé.</p>
+<div class="pills" id="pages" role="group" aria-label="Page montrée"></div>
+<div class="three" id="three"></div>
+<div class="pills" id="modes" role="group" aria-label="Clair ou sombre"><button data-m="0">Clair</button><button data-m="1">Sombre</button></div>
+<div class="reco" id="reco"></div>
+<h2>Avant et après</h2><p>Mêmes données des deux côtés. Touche une image pour l'ouvrir.</p>
+<div class="pills" id="which" role="group" aria-label="Direction comparée"></div><div class="pairs" id="pairs"></div>
+<h2>La police</h2><p>Le problème vient surtout des tailles. San Francisco, la police d'Apple, est réservée à ses appareils ; Inter lui ressemble.</p>
+<div class="fonts pills" id="fonts" style="display:grid"></div>
+</main>
+<div id="trial" role="dialog" aria-label="Essai"><div class="strip"><button data-x="close">Fermer</button><span class="sp"></span><button data-x="a">Listes</button><button data-x="b">Frise</button><button data-x="c">Page</button><span class="sp"></span><button data-x="mode" id="mode">Sombre</button></div><div id="stage"></div></div>
+<script src="icons.js"></script><script src="data.js"></script><script src="app.js"></script><script src="page.js"></script>
+</body></html>
