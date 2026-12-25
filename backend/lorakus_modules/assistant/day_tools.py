@@ -179,7 +179,7 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
         result["proposition"] = inert(view.note)
     if plan.frame is not None and plan.frame.proposed:
         result["cadre"] = "choisi par Lorakus, pas encore confirmé"
-        result["carte_a_proposer"] = _card_arguments(plan.frame, tz, args.day)
+        result["cadre_propose"] = _card_arguments(plan.frame, tz, args.day)
     elif plan.frame is not None:
         result["cadre"] = frame_lines(plan.frame, tz)
     result["agenda"] = [
@@ -213,7 +213,7 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
             ],
         }
         if tomorrow.proposed:
-            tomorrow_plan["carte_a_proposer"] = _card_arguments(tomorrow, tz, "demain")
+            tomorrow_plan["cadre_propose"] = _card_arguments(tomorrow, tz, "demain")
         result["demain"] = tomorrow_plan
     result["travail_propose"] = duration(plan.planned_minutes)
 
@@ -352,7 +352,7 @@ DAY_TOOLS: Final = [
         "Propose d'enregistrer le cadre d'une journée : les heures que l'utilisateur donne "
         "(« je bosse de 15 h à 3 h », « nuit blanche jusqu'à 6 h », « je mange vers 22 h », "
         "« rien aujourd'hui »), ou celles que l'outil du plan du jour a choisies "
-        "(carte_a_proposer, recopiée telle quelle). Ça ne vaut que pour ce jour. Une carte "
+        "(cadre_propose, recopiée telle quelle). Ça ne vaut que pour ce jour. Une carte "
         "s'affiche : rien n'est enregistré tant qu'il ne l'a pas confirmée.",
         "write",
         DayIn,

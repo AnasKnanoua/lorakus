@@ -18,7 +18,7 @@ dit. L'utilisateur corrige s'il le veut, au lieu de devoir choisir d'abord.
 """
 
 from collections.abc import Callable, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
@@ -26,6 +26,7 @@ from pydantic import ValidationError
 
 from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport
+from lorakus.core.planning.planner import BREAK_MINUTES, Block
 from lorakus.core.planning.service import AgendaView, TaskView
 from lorakus.core.planning.today import TodayView
 
@@ -62,7 +63,6 @@ def _due(task: TaskView, today: date) -> str:
 def _fit(
     summary: Callable[[int], str],
     facts: Sequence[Fact],
-    clarification: str | None,
     freshness: datetime,
 ) -> SpecialistReport:
     """Le rapport le plus complet qui respecte le contrat : les faits sont pris dans l'ordre
@@ -77,7 +77,6 @@ def _fit(
                 facts=list(facts[:kept]),
                 confidence=CONFIDENCE,
                 freshness=freshness,
-                clarification=clarification,
             )
         except ValidationError:
             continue
@@ -93,6 +92,23 @@ def _more(dropped: int) -> str:
 
 
 # ---------------------------------------------------------------- journee
+def _sittings(blocks: Sequence[Block]) -> list[tuple[datetime, datetime, Block]]:
+    """(debut, fin, premier bloc) : les blocs d'une meme tache que seule la pause separe ne
+    font qu'une ligne. Sinon, avec des blocs d'une heure, le plan ne tient pas dans le
+    rapport."""
+    found: list[tuple[datetime, datetime, Block]] = []
+    for block in blocks:
+        if found:
+            start, end, first = found[-1]
+            if first.task_id == block.task_id and block.start - end == timedelta(
+                minutes=BREAK_MINUTES
+            ):
+                found[-1] = (start, block.end, first)
+                continue
+        found.append((block.start, block.end, block))
+    return found
+
+
 def day_report(view: TodayView) -> SpecialistReport:
     """Ce qu'il y a a faire dans la journee en cours."""
     tz = ZoneInfo(view.timezone)
@@ -137,28 +153,18 @@ def day_report(view: TodayView) -> SpecialistReport:
             )
         )
 
-    # 2. Les retards : ce qui presse le plus.
-    for task in view.overdue[:3]:
-        facts.append(
-            Fact(
-                label="En retard",
-                value=_short(f"{task.title}, {_due(task, day)}", 200),
-                data_class="personal",
-                source=task_source(task),
-                measured=True,
-            )
-        )
-
-    # 3. Le plan, puis l'agenda horaire, dans l'ordre du temps.
+    # 2. Le plan et l'agenda horaire, dans l'ordre du temps : si le rapport deborde, les heures
+    # a annoncer restent.
     moments: list[tuple[datetime, Fact]] = []
-    for block in plan.blocks:
+    for start, end, block in _sittings(plan.blocks):
         task = view.tasks[str(block.task_id)]
+        rested = ", pauses comprises" if end != block.end else ""
         moments.append(
             (
-                block.start,
+                start,
                 Fact(
-                    label=f"{_hour(block.start, tz, day)} - {_hour(block.end, tz, day)}",
-                    value=_short(f"travailler sur {task.title}"),
+                    label=f"{_hour(start, tz, day)} - {_hour(end, tz, day)}",
+                    value=f"{_short(f'travailler sur {task.title}')}{rested}",
                     data_class="personal",
                     source=PLAN_SOURCE,
                     measured=False,  # une proposition, pas un fait
@@ -173,6 +179,18 @@ def day_report(view: TodayView) -> SpecialistReport:
         )
     moments.sort(key=lambda pair: pair[0])
     facts.extend(fact for _, fact in moments)
+
+    # 3. Les retards (le plan commence deja par eux, en general).
+    for task in view.overdue[:3]:
+        facts.append(
+            Fact(
+                label="En retard",
+                value=_short(f"{task.title}, {_due(task, day)}", 200),
+                data_class="personal",
+                source=task_source(task),
+                measured=True,
+            )
+        )
 
     # 4. Les durees supposees.
     for candidate in plan.unestimated[:2]:
@@ -208,7 +226,7 @@ def day_report(view: TodayView) -> SpecialistReport:
         middle = f" Tâches : {', '.join(counts)}." if counts else ""
         return f"{opening}{middle}{_more(dropped)}"
 
-    return _fit(summary, facts, None, view.now)
+    return _fit(summary, facts, view.now)
 
 
 def _agenda_fact(
@@ -264,4 +282,4 @@ def deadlines_report(view: TodayView) -> SpecialistReport:
             )
         return text + _more(dropped)
 
-    return _fit(summary, facts, None, view.now)
+    return _fit(summary, facts, view.now)

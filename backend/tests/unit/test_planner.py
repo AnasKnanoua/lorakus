@@ -1,8 +1,8 @@
-"""Planificateur de journee (PR 47 et 49) : des regles pures, testees une a une puis ensemble.
+"""Planificateur de journee (PR 47, 49 et D-AB) : des regles pures, une a une puis ensemble.
 
 Reperes : mercredi 18 novembre 2026 a Ankara (UTC+3, sans changement d'heure). Les heures
 des tests sont des heures locales, converties par `at`. Le cadre du jour (days.py) donne la
-plage de travail : sans cadre, rien n'est propose.
+plage de travail ; quand Lorakus la choisit, voir test_proposal.py.
 """
 
 import dataclasses
@@ -259,7 +259,7 @@ def test_steps_are_planned_instead_of_their_parent() -> None:
     done = task("Terminee", status="done")
     chosen = candidates([parent, step, dated, orphan, done])
     assert [(c.task.title, c.due_on, c.minutes) for c in chosen] == [
-        ("Etape 2", DAY, None),  # sa propre echeance ; aucune duree
+        ("Etape 2", DAY, 60),  # sa propre echeance ; duree supposee
         ("Etape 1", date(2026, 11, 20), 45),  # l'echeance de sa tache
         ("Etape d'une tache absente de la liste", None, 20),
     ]
@@ -307,17 +307,17 @@ def test_a_task_takes_the_first_free_time() -> None:
     assert left == []
 
 
-def test_a_long_task_is_cut_in_blocks_of_two_hours_with_breaks() -> None:
-    long = one(300)
+def test_a_long_task_is_cut_in_blocks_of_one_hour_with_breaks() -> None:
+    long = one(150)
     blocks, left = place([span((8, 0), (22, 0))], [long])
-    assert hours(blocks) == [("08:00", "10:00"), ("10:15", "12:15"), ("12:30", "13:30")]
-    assert [b.minutes for b in blocks] == [120, 120, 60]
+    assert hours(blocks) == [("08:00", "09:00"), ("09:15", "10:15"), ("10:30", "11:00")]
+    assert [b.minutes for b in blocks] == [60, 60, 30]
     assert left == []
 
 
 def test_a_task_continues_in_the_next_slot() -> None:
     blocks, left = place([span((9, 0), (10, 0)), span((14, 0), (18, 0))], [one(180)])
-    assert hours(blocks) == [("09:00", "10:00"), ("14:00", "16:00")]
+    assert hours(blocks) == [("09:00", "10:00"), ("14:00", "15:00"), ("15:15", "16:15")]
     assert left == []
 
 
@@ -338,14 +338,14 @@ def test_a_block_too_short_to_move_forward_is_not_proposed_unless_it_finishes() 
     assert hours(place([span((9, 0), (9, 30))], [one(60)])[0]) == [("09:00", "09:30")]
     assert place([span((9, 0), (9, 29))], [one(60)])[0] == []
     # La fin d'une tache peut etre plus courte que 30 minutes.
-    blocks, _ = place([span((9, 0), (12, 0))], [one(130)])
-    assert [b.minutes for b in blocks] == [120, 10]
+    blocks, _ = place([span((9, 0), (12, 0))], [one(70)])
+    assert [b.minutes for b in blocks] == [60, 10]
 
 
 def test_what_does_not_fit_is_returned_with_the_time_left() -> None:
-    first, second, third = one(90, "a"), one(120, "b"), one(30, "c")
-    blocks, left = place([span((9, 0), (11, 0))], [first, second, third])
-    assert hours(blocks) == [("09:00", "10:30")]  # il reste 15 minutes apres la pause
+    first, second, third = one(45, "a"), one(120, "b"), one(30, "c")
+    blocks, left = place([span((9, 0), (10, 15))], [first, second, third])
+    assert hours(blocks) == [("09:00", "09:45")]  # il reste 15 minutes apres la pause
     assert left == [Leftover(second.task.id, 120), Leftover(third.task.id, 30)]
     partial = one(200)
     blocks, left = place([span((9, 0), (10, 0))], [partial])
@@ -398,28 +398,48 @@ def test_a_day_is_planned_around_the_agenda() -> None:
     assert [c.task.title for c in plan.candidates] == ["Rapport", "ML : TP 2", "Courses"]
     assert [(b.task_id, *hours([b])[0]) for b in plan.blocks] == [
         (late.id, "08:00", "09:00"),  # le retard d'abord
-        (homework.id, "12:00", "13:30"),
-        (homework.id, "15:00", "16:30"),
-        (errand.id, "16:45", "17:15"),
+        (homework.id, "12:00", "13:00"),
+        (homework.id, "15:00", "16:00"),
+        (homework.id, "16:15", "17:15"),
+        (errand.id, "17:30", "18:00"),
     ]
     assert plan.leftovers == ()
     assert plan.unestimated == ()
     assert plan.planned_minutes == 60 + 180 + 30
 
 
-def test_a_task_without_duration_is_never_placed_but_listed_to_estimate() -> None:
+def test_a_task_without_duration_counts_for_one_hour_and_says_so() -> None:
     known = task("TP", due=date(2026, 11, 20), minutes=60)
     unknown = task("DM", due=DAY, minutes=None)
     later = task("Lecture", minutes=None)
     plan = plan_day(at(9, 0), FULL, [], [later, known, unknown])
-    assert [c.task.title for c in plan.candidates] == ["TP"]
+    assert [(c.task.title, c.minutes, c.assumed) for c in plan.candidates] == [
+        ("DM", 60, True),
+        ("TP", 60, False),
+        ("Lecture", 60, True),
+    ]
     assert [c.task.title for c in plan.unestimated] == ["DM", "Lecture"]  # meme ordre
-    assert {b.task_id for b in plan.blocks} == {known.id}
+    assert [(b.task_id, b.minutes) for b in plan.blocks] == [
+        (unknown.id, 60),
+        (known.id, 60),
+        (later.id, 60),
+    ]
     assert plan.leftovers == ()
-    # Sans cadre non plus, elles restent « a estimer », jamais « sans place ».
-    plan = plan_day(at(9, 0), None, [], [known, unknown])
-    assert [c.task.title for c in plan.unestimated] == ["DM"]
-    assert plan.leftovers == (Leftover(known.id, 60),)
+
+
+def test_work_still_on_time_goes_before_late_work_when_both_do_not_fit() -> None:
+    late = task("Vieux", due=date(2026, 11, 10), minutes=120)
+    tomorrow = task("Exo", due=DAY + timedelta(days=1), minutes=60)
+    after = task("TP", due=DAY + timedelta(days=2), minutes=60)
+
+    def order(end: tuple[int, int], *tasks: TaskView) -> list[str]:
+        titles = {t.id: t.title for t in tasks}
+        plan = plan_day(at(9, 0), frame((9, 0), end), [], tasks)
+        return [titles[b.task_id] for b in plan.blocks]
+
+    assert order((22, 0), late, tomorrow) == ["Vieux", "Vieux", "Exo"]  # tout tient
+    assert order((11, 15), late, tomorrow) == ["Exo", "Vieux"]
+    assert order((11, 15), late, after) == ["Vieux", "Vieux"]  # apres-demain attend
 
 
 def test_without_a_frame_nothing_is_planned_and_everything_is_left() -> None:
@@ -442,9 +462,9 @@ def test_the_plan_starts_now_and_skips_what_is_already_over() -> None:
     homework = task("TP", minutes=120)
     agenda = [event((9, 0), (10, 0)), event((14, 0), (16, 0))]
     plan = plan_day(at(14, 20), FULL, agenda, [homework])  # pendant un cours
-    assert hours(list(plan.blocks)) == [("16:00", "18:00")]
+    assert hours(list(plan.blocks)) == [("16:00", "17:00"), ("17:15", "18:15")]
     plan = plan_day(at(10, 7), FULL, agenda, [homework])
-    assert hours(list(plan.blocks)) == [("10:15", "12:15")]
+    assert hours(list(plan.blocks)) == [("10:15", "11:15"), ("11:30", "12:30")]
 
 
 def test_once_the_frame_is_over_nothing_is_planned() -> None:
@@ -457,7 +477,7 @@ def test_once_the_frame_is_over_nothing_is_planned() -> None:
 
 def test_breaks_are_kept_free() -> None:
     day = frame((10, 0), (22, 0), breaks=(((12, 30), (13, 30)), ((19, 0), (20, 0))))
-    homework = task("TP", minutes=360)
+    homework = task("TP", minutes=180)
     plan = plan_day(at(10, 0), day, [], [homework])
     assert list(plan.free) == [
         span((10, 0), (12, 30)),
@@ -465,17 +485,17 @@ def test_breaks_are_kept_free() -> None:
         span((20, 0), (22, 0)),
     ]
     assert hours(list(plan.blocks)) == [
-        ("10:00", "12:00"),
-        ("13:30", "15:30"),
-        ("15:45", "17:45"),
+        ("10:00", "11:00"),
+        ("11:15", "12:15"),
+        ("13:30", "14:30"),
     ]
     for block in plan.blocks:
         for pause in day.breaks:
             assert block.end <= pause.start or block.start >= pause.end
     # Sans la pause, le meme travail passerait sur l'heure du repas.
-    assert hours(list(plan_day(at(10, 0), frame((10, 0), (22, 0)), [], [homework]).blocks))[1] == (
-        "12:15",
-        "14:15",
+    assert hours(list(plan_day(at(10, 0), frame((10, 0), (22, 0)), [], [homework]).blocks))[2] == (
+        "12:30",
+        "13:30",
     )
 
 
@@ -491,13 +511,18 @@ def test_a_night_is_planned_past_midnight_around_a_late_meal() -> None:
     homework = task("Projet", minutes=240)
     plan = plan_day(at(21, 0), night, [], [homework])
     assert [(b.start, b.end) for b in plan.blocks] == [
-        (at(21, 0), at(23, 0)),
-        (at(0, 15, tomorrow), at(2, 15, tomorrow)),
+        (at(21, 0), at(22, 0)),
+        (at(22, 15), at(23, 15)),
+        (at(0, 15, tomorrow), at(1, 15, tomorrow)),
+        (at(1, 30, tomorrow), at(2, 30, tomorrow)),
     ]
     # Vu a 1 h du matin, la nuit continue : il reste la fin de la plage.
     plan = plan_day(at(1, 0, tomorrow), night, [], [homework])
-    assert [(b.start, b.end) for b in plan.blocks] == [(at(1, 0, tomorrow), at(3, 0, tomorrow))]
-    assert plan.leftovers == (Leftover(homework.id, 120),)
+    assert [(b.start, b.end) for b in plan.blocks] == [
+        (at(1, 0, tomorrow), at(2, 0, tomorrow)),
+        (at(2, 15, tomorrow), at(3, 0, tomorrow)),
+    ]
+    assert plan.leftovers == (Leftover(homework.id, 135),)
 
 
 def test_the_same_inputs_always_give_the_same_plan() -> None:
@@ -569,11 +594,11 @@ def test_every_plan_respects_the_rules(seed: int) -> None:
         for pause_time in day.breaks:  # ni pendant une pause
             assert block.end <= pause_time.start or block.start >= pause_time.end
     for task_id, minutes in wanted.items():
-        assert minutes is not None
         done = sum(b.minutes for b in blocks if b.task_id == task_id)
         assert done + left.get(task_id, 0) == minutes  # rien de perdu, rien d'invente
     assert set(left) <= set(wanted) and all(m > 0 for m in left.values())
     assert {b.task_id for b in blocks} <= set(wanted)
-    # Une tache sans duree n'est jamais placee.
-    assert {c.task.id for c in plan.unestimated}.isdisjoint({b.task_id for b in blocks})
-    assert all(c.minutes is None for c in plan.unestimated)
+    # Une duree absente est supposee, et le plan le dit.
+    unknown = {t.id for t in tasks if t.estimate_minutes is None}
+    assert {c.task.id for c in plan.unestimated} == unknown
+    assert all(c.minutes == planner.ASSUMED_MINUTES for c in plan.unestimated)

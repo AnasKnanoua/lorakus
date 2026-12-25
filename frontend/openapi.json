@@ -1113,7 +1113,7 @@
         "type": "object"
       },
       "FrameOut": {
-        "description": "Le cadre du jour donne par l'utilisateur. `off` : pas de travail ce jour-la ; sinon la\nplage de travail (elle peut finir le lendemain) et ses pauses.",
+        "description": "Le cadre du jour, donne par l'utilisateur ou propose par Lorakus (`proposed`). `off` :\npas de travail ce jour-la ; sinon la plage de travail (elle peut finir le lendemain) et\nses pauses.",
         "properties": {
           "breaks": {
             "items": {
@@ -1138,6 +1138,10 @@
             "title": "Off",
             "type": "boolean"
           },
+          "proposed": {
+            "title": "Proposed",
+            "type": "boolean"
+          },
           "starts_at": {
             "anyOf": [
               {
@@ -1153,6 +1157,7 @@
         },
         "required": [
           "off",
+          "proposed",
           "starts_at",
           "ends_at",
           "breaks"
@@ -3168,6 +3173,17 @@
             "title": "Generated At",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "overdue": {
             "items": {
               "$ref": "#/components/schemas/TaskOut"
@@ -3217,6 +3233,7 @@
           "timezone",
           "generated_at",
           "frame",
+          "note",
           "agenda",
           "plan",
           "planned_minutes",
@@ -5969,7 +5986,7 @@
     },
     "/api/v1/planning/days/{day}": {
       "delete": {
-        "description": "Efface le cadre d'un jour : plus aucun creneau propose ce jour-la.",
+        "description": "Efface le cadre d'un jour : Lorakus en propose un de nouveau.",
         "operationId": "remove_day_api_v1_planning_days__day__delete",
         "parameters": [
           {
