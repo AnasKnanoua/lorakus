@@ -271,7 +271,7 @@ def test_asked_reminders_leave_the_budget_and_the_promises_alone(
     owner: TestClient, vapid: VapidKeys
 ) -> None:
     """3 rappels demandes partis : « Plus tard » sur une echeance est promis le jour meme, a 15
-    minutes d'un quatrieme, et part."""
+    minutes d'un quatrieme, et part ; une echeance ignoree depuis un jour part aussi."""
     add_device(owner)
     pusher = FakePusher()
     for minute in range(DAILY_PUSH_BUDGET):
@@ -282,9 +282,10 @@ def test_asked_reminders_leave_the_budget_and_the_promises_alone(
         assert owner.post(f"/api/v1/notifications/cards/{seen['id']}/close").status_code == 204
     make(owner, SET, {"text": "Four", "hour": "09:10"}, at(7, 10))
     task("Rapport", THURSDAY, 60)
+    task("Ordinaire", THURSDAY, 60)
     watch(at(8))
     dispatch(at(8, 1), pusher)
-    [card] = [c for c in cards(owner, at(8, 2)) if c["module"] == "focus"]
+    [card] = [c for c in cards(owner, at(8, 2)) if "Rapport" in c["body"]]
     fix_now(owner, at(8, 10))
     found = owner.post(f"/api/v1/notifications/cards/{card['id']}/later").json()
     assert datetime.fromisoformat(found["notify_at"]) == at(9, 25)
@@ -292,6 +293,14 @@ def test_asked_reminders_leave_the_budget_and_the_promises_alone(
     dispatch(at(9, 10), pusher)
     dispatch(at(9, 25), pusher)
     assert [p["title"] for _, p, _ in pusher.sent] == ["Four", card["title"]]
+    asyncio.run(
+        migrator_sql(
+            "UPDATE lorakus.core_interventions SET created_at = :old WHERE level = 1",
+            {"old": at(8) - timedelta(days=2)},
+        )
+    )
+    dispatch(at(12), pusher)
+    assert len(pusher.sent) == 3 and "Ordinaire" in pusher.sent[2][1]["body"]
 
 
 @pytest.mark.parametrize(
