@@ -4,9 +4,20 @@ Le 2026-12-24, le propriétaire a choisi **La feuille** parmi trois maquettes (d
 
 **Statut : découpage et ajouts validés par le propriétaire le 2026-12-24. 65a et 65b sont faites (2026-12-25).**
 
-**Version 2 proposée le 2026-12-25, en attente du propriétaire.** Après essai de l'application, il la trouve trop chargée en texte et en petites icônes, terne, et s'y perd. Aucune PR de 65c à 65h ne commence avant sa réponse. La maquette est dans [v2.html](v2.html), les critères et les mesures dans [criteres-v2.md](criteres-v2.md). Si elle est acceptée, elle change trois points de la suite de ce document : trois destinations toujours visibles (Noter, Quoi faire, Mes choses) à côté de l'orbe ; l'orbe seul veut dire « Parler » et devient le bouton principal de chaque écran ; une couleur franche par type de chose à la place du jade partout.
+**Version 2 (2026-12-25).** Après essai de l'application, le propriétaire la trouve trop chargée en texte et en petites icônes, terne, et s'y perd. Une deuxième maquette répond à cela : [v2.html](v2.html), avec ses [critères et mesures](criteres-v2.md) et la [recherche](recherche-v2.md) qui les fonde.
 
-## Ce qui est décidé
+| Point de la version 2 | État |
+| --- | --- |
+| Couleurs **Lagon** (fond bleu-vert de nuit, action jaune, une couleur franche par type) | **choisi par le propriétaire le 2026-12-25** (D-Z) |
+| **Ciel** comme thème clair | proposition de Claude, pas encore choisie par le propriétaire |
+| Trois destinations toujours visibles : Noter, Quoi faire, Mes choses | **en attente du propriétaire** (résultat des cinq missions) |
+| L'orbe veut dire « Parler », et devient le bouton principal de chaque écran | **en attente du propriétaire** |
+
+Tant que la navigation attend, **aucune PR de 65c à 65h ne commence**. Seules les couleurs avancent.
+
+## Ce qui était décidé avec la version 1
+
+Les points en attente ci-dessus peuvent encore changer « L'orbe est le seul bouton » et « Le reste ».
 
 - **Accueil** : une page blanche où l'on écrit. La phrase est rangée en idée, projet ou devoir, et le rangement se voit et se corrige avant de valider.
 - **L'orbe est le seul bouton** : « Noter » s'il y a du texte, « Quoi faire ? » sinon.
@@ -30,6 +41,7 @@ Chacune est utile seule et laisse les écrans existants en état de marche. Un a
 | --- | --- | --- | --- | --- |
 | **65a** Arriver d'une notification | Toucher une notification ouvre un seul écran : « Commence maintenant », avec « Je commence », « Plus tard » et « J'ai fini » | 2 routes | PR du rappel de révision | Moyenne |
 | **65b** « Quoi faire ? » | Un bouton donne une seule chose à faire, et « Autre chose » passe à la suivante | 1 route | 65a | Petite |
+| **Couleurs** Lagon | Les écrans d'aujourd'hui prennent les nouvelles couleurs, sans changer de forme | Rien | D-Z | Petite |
 | **65c** Devoir sans cours, projet daté | Un devoir se note sans choisir de cours ; un projet peut avoir une date | 1 migration | PR du rappel de révision | Moyenne |
 | **65d** Tout noter depuis la bulle | La bulle « Noter une idée » range aussi les devoirs et les projets, avec « Annuler » | Rien | 65c | Moyenne |
 | **65e** La feuille | Le nouvel accueil | Rien | 65b, 65d | Moyenne |
@@ -39,7 +51,15 @@ Chacune est utile seule et laisse les écrans existants en état de marche. Un a
 
 Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs peuvent partir ensemble. Aucune ne demande de clé ni d'action sur le serveur.
 
-**Ordre conseillé** : de a à h. L'arrivée depuis une notification passe d'abord, parce que c'est ce que le propriétaire attend le plus de Lorakus. 65c ne touche ni `features/today` ni `core/signals` : elle peut passer devant si 65a attend.
+**Ce que la version 2 changerait dans ce tableau, si la navigation est acceptée** (en attente du propriétaire) :
+
+- 65c et 65d : rien.
+- 65e : la barre des trois destinations arrive avec le nouvel accueil ; l'orbe parle quand la page est vide.
+- 65f : « Mes choses » s'ouvre sur quatre blocs de couleur au lieu de trois onglets.
+- 65g : quatre entrées de réglages au lieu de onze, ouvertes depuis « Mes choses ».
+- 65h : les cibles passent de 44 à 48 px.
+
+**Ordre conseillé** : les couleurs, puis de c à h. L'arrivée depuis une notification passe d'abord, parce que c'est ce que le propriétaire attend le plus de Lorakus. 65c ne touche ni `features/today` ni `core/signals` : elle peut passer devant si 65a attend.
 
 ### 65a : arriver d'une notification
 
