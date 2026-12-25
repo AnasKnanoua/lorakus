@@ -33,6 +33,7 @@ from test_signals import (
     cards,
     dispatch,
     fix_now,
+    lesson,
     owner,
     run,
     sergent,
@@ -173,6 +174,23 @@ def test_owner_example_going_out_is_accepted_and_comes_back_at_his_hour(
     }
 
 
+def test_later_in_the_chat_announces_the_real_notification(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Sans heure dite : le meme calcul que le bouton, et une seule nouvelle notification."""
+    add_device(owner)
+    task("Rapport", THURSDAY, 60)
+    card_shown(at(8))
+    lesson(at(9), at(17, 30))
+    [listed] = reminders(owner, at(9, 5))
+    result = reply(owner, listed["id"], "reporter", at(9, 5))
+    assert result["effet"] == ("Nouvelle notification à 17:30, quand ton agenda se libère.")
+    pusher = FakePusher()
+    for moment in (at(17, 29), at(17, 30), at(17, 31), at(18, 0, TUESDAY)):
+        dispatch(moment, pusher)
+    assert [sent[1]["tag"] for sent in pusher.sent] == [listed["id"]]
+
+
 def test_no_time_left_insists_and_the_card_stays(owner: TestClient) -> None:
     # Lundi 18 h, 10 h de travail pour ce soir : plus le temps (critique).
     task("Exposé", MONDAY, 600)
@@ -217,7 +235,7 @@ def test_cannot_keeps_the_deadline(owner: TestClient) -> None:
     [listed] = reminders(owner, at(9))
     result = reply(owner, listed["id"], "pas_possible", at(9), hour="23:00")
     assert result["verdict"].startswith("report accepté, mais l'échéance ne change pas")
-    assert state()[0][1] == at(12)  # 3 h, l'heure dite est ignoree
+    assert state()[0][1] == at(10)  # agenda vide : dans 1 h ; l'heure dite est ignoree
     assert tasks() == [("Rapport", "open", THURSDAY, 60)]
 
 
@@ -395,7 +413,9 @@ def test_owner_example_on_telegram(projects: TestClient, available: None) -> Non
     sent = "\n".join(request.model_dump_json() for _, request in model.calls)
     assert "CSEC507" not in sent and "secret" not in sent and "26 novembre" not in sent
     assert "urgence normal" in model.calls[0][1].messages[0].content
-    assert "Verdict : report accepté" in model.calls[1][1].messages[0].content
+    asked = model.calls[1][1].messages[0].content
+    assert "Verdict : report accepté" in asked
+    assert "Suite : Nouvelle notification à 21:00, rien dans ton agenda à ce moment." in asked
     assert [request.reasoning for _, request in model.calls] == ["off", "off"]
     assert tasks() == [("CSEC507 : rapport secret", "open", THURSDAY, 180)]
     [audited] = replies_audited()

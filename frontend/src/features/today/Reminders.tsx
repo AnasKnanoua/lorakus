@@ -2,8 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { answerReminder, reminderPage, type CardAction } from "@/api/notifications";
+import { answerReminder, postponeReminder, reminderPage } from "@/api/notifications";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { comebackText } from "@/features/now/comeback";
 import { remindersQuery } from "@/lib/queries";
 
 import { WhyDialog } from "./WhyDialog";
@@ -11,13 +12,14 @@ import { WhyDialog } from "./WhyDialog";
 /**
  * « À noter » (P5, ADR 0042) : les rappels de niveau 1, en tête de Ma journée. Une carte
  * affichée compte comme vue : aucune notification ne la suivra. « OK » la ferme, « Plus tard »
- * la cache trois heures. Trois au plus, choisies par le serveur.
+ * la cache et en demande une nouvelle, à l'heure dite sous la liste. Trois au plus, choisies par le serveur.
  */
 export function Reminders({ timeZone }: { timeZone: string }) {
   const reminders = useQuery(remindersQuery);
   const queryClient = useQueryClient();
   const marked = useRef(new Set<string>());
   const [failed, setFailed] = useState(false);
+  const [later, setLater] = useState<string | null>(null);
   const titleId = useId();
 
   useEffect(() => {
@@ -30,12 +32,19 @@ export function Reminders({ timeZone }: { timeZone: string }) {
     }
   }, [reminders.data]);
 
-  if (!reminders.data || reminders.data.length === 0) return null;
+  const note = later !== null && (
+    <p role="status" className="px-3 pt-2 text-sm text-ink-muted">
+      {later}
+    </p>
+  );
+  if (!reminders.data || reminders.data.length === 0) return note || null;
 
-  async function answer(id: string, action: CardAction) {
+  async function answer(id: string, action: "close" | "later") {
     setFailed(false);
+    setLater(null);
     try {
-      await answerReminder(id, action);
+      if (action === "later") setLater(comebackText(await postponeReminder(id), timeZone));
+      else await answerReminder(id, action);
       await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
     } catch {
       setFailed(true);
@@ -73,6 +82,7 @@ export function Reminders({ timeZone }: { timeZone: string }) {
           </li>
         ))}
       </ul>
+      {note}
       {failed && (
         <p role="alert" className="px-3 pt-2 text-sm text-danger">
           Ta réponse n'a pas pu être enregistrée. Réessaie.

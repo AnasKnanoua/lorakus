@@ -11,7 +11,9 @@ export type ReminderTask = Schemas["ReminderTaskOut"];
 export type ReminderWhy = Schemas["ReminderWhyOut"];
 export type PushInfo = Schemas["PushInfoOut"];
 export type PushDevice = Schemas["PushDeviceOut"];
-export type CardAction = "seen" | "close" | "later";
+export type CardAction = "seen" | "close";
+/** Ce qui suit un « Plus tard » : retour de la carte, raison de l'heure, vraie notification. */
+export type Comeback = Schemas["LaterOut"];
 
 export async function listReminders(): Promise<Reminder[]> {
   const { data, response, error } = await api.GET("/api/v1/notifications/cards");
@@ -37,8 +39,7 @@ export async function getReminder(id: string): Promise<ReminderDetail> {
   return data;
 }
 
-/** « seen » : affichée ; « close » : OK ; « later » : cachée 3 heures. Toute réponse met fin
- * aux rappels pour cette cause : aucune notification ne suivra. */
+/** « seen » : affichée ; « close » : OK. Aucune notification ne suivra. */
 export async function answerReminder(id: string, action: CardAction): Promise<void> {
   const { response, error } = await api.POST("/api/v1/notifications/cards/{card_id}/{action}", {
     params: { path: { card_id: id, action } },
@@ -46,6 +47,18 @@ export async function answerReminder(id: string, action: CardAction): Promise<vo
   if (!response.ok) {
     throw new ApiError(response.status, error);
   }
+}
+
+/** « Plus tard » : une nouvelle notification, à l'heure que Lorakus choisit ou à `hour`. */
+export async function postponeReminder(id: string, hour?: string): Promise<Comeback> {
+  const { data, response, error } = await api.POST("/api/v1/notifications/cards/{card_id}/later", {
+    params: { path: { card_id: id } },
+    ...(hour === undefined ? {} : { body: { hour } }),
+  });
+  if (data === undefined) {
+    throw new ApiError(response.status, error);
+  }
+  return data;
 }
 
 export async function explainReminder(id: string): Promise<ReminderWhy> {
