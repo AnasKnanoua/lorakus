@@ -89,6 +89,8 @@ export interface FakeState {
   academicToday: string;
   /** Ma journee (PR 47) : ce que rend GET /planning/today, tel quel ; null : refus definitif (403, sans nouvel essai). */
   today: FakeToday | null;
+  /** « Quoi faire ? » (PR 65b) : ce que rend GET /planning/next ; null : panne du reseau. */
+  next: FakeNextTask[] | null;
   /** Jours dont le cadre a ete efface par DELETE /planning/days/{day} (PR 49). */
   clearedDays: string[];
   /** Module projects (PR 51) : idees et projets (taches comprises), tels que l'API les rend. */
@@ -129,6 +131,7 @@ export interface FakeState {
   focusEnableStatus: number;
 }
 
+export type FakeNextTask = Schemas["NextTaskOut"];
 export type FakeReminder = Schemas["ReminderOut"];
 export type FakeReminderDetail = Schemas["ReminderDetailOut"];
 export type FakeReminderWhy = Schemas["ReminderWhyOut"];
@@ -285,6 +288,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     assessments: [],
     academicToday: "2026-11-18",
     today: emptyToday(),
+    next: [],
     clearedDays: [],
     projectsEnabled: true,
     revisionEnabled: false,
@@ -627,6 +631,10 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (path === "/api/v1/planning/today" && request.method === "GET") {
       return state.today ? json(200, state.today) : json(403, { detail: "Refusé." });
     }
+    if (path === "/api/v1/planning/next" && request.method === "GET") {
+      if (state.next === null) throw new TypeError("Failed to fetch");
+      return json(200, state.next);
+    }
     if (path === "/api/v1/modules/projects" && request.method === "PUT") {
       state.projectsEnabled = true;
       return json(200, { id: "projects", enabled: true, config: {} });
@@ -716,7 +724,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         return why ? json(200, why) : json(404, { detail: "Carte inconnue." });
       }
       const detail = state.reminderDetails.get(id);
-      if (!detail && !state.reminders.some((r) => r.id === id)) {
+      const suggested = state.next?.some((t) => t.signal_id === id) ?? false;
+      if (!detail && !suggested && !state.reminders.some((r) => r.id === id)) {
         return json(404, { detail: "Carte inconnue." });
       }
       if (detail && action === "close") {
@@ -736,6 +745,10 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     }
     const finished = /^\/api\/v1\/planning\/tasks\/([^/]+)\/complete$/.exec(path);
     if (finished && request.method === "POST") {
+      if (state.next?.some((t) => t.id === finished[1])) {
+        state.next = state.next.filter((t) => t.id !== finished[1]);
+        return new Response(null, { status: 204 });
+      }
       const detail = [...state.reminderDetails.values()].find((d) => d.task?.id === finished[1]);
       if (!detail) return json(404, { detail: "Tâche inconnue." });
       state.reminderDetails.set(detail.id, { ...detail, state: "done" });

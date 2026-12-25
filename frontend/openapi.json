@@ -1544,6 +1544,78 @@
         "title": "ModuleUpdateRequest",
         "type": "object"
       },
+      "NextTaskOut": {
+        "description": "Une tache a commencer maintenant, ou l'etape suivante d'une tache decoupee.",
+        "properties": {
+          "estimate_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate Minutes"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "open_steps": {
+            "title": "Open Steps",
+            "type": "integer"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "part_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Of"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "signal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "part_of",
+          "reason",
+          "overdue",
+          "estimate_minutes",
+          "open_steps",
+          "signal_id"
+        ],
+        "title": "NextTaskOut",
+        "type": "object"
+      },
       "PasswordChangeRequest": {
         "properties": {
           "current_password": {
@@ -5801,6 +5873,31 @@
           }
         },
         "summary": "Remove Day",
+        "tags": [
+          "planning"
+        ]
+      }
+    },
+    "/api/v1/planning/next": {
+      "get": {
+        "operationId": "next_tasks_api_v1_planning_next_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NextTaskOut"
+                  },
+                  "title": "Response Next Tasks Api V1 Planning Next Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Next Tasks",
         "tags": [
           "planning"
         ]

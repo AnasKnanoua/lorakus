@@ -142,18 +142,12 @@ const todayRoute = createRoute({
   component: TodayScreen,
 });
 
-// Commence maintenant (PR 65a) : une seule chose, celle de la notification touchee. Chargee avec
-// l'application : c'est la page qu'on attend le moins longtemps.
+// Commence maintenant (PR 65a) : une seule chose, celle de la notification touchee ; sans
+// rappel, « Quoi faire ? » (PR 65b). Chargee avec l'application : c'est la page qu'on attend le moins longtemps.
 const nowRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/maintenant",
   validateSearch: signalSearch,
-  beforeLoad: ({ search }) => {
-    if (search.signal === undefined) {
-      // eslint-disable-next-line @typescript-eslint/only-throw-error -- API du routeur
-      throw redirect({ to: "/today", replace: true });
-    }
-  },
   component: NowScreen,
 });
 

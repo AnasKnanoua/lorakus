@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision (dernier amendement)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision (amendement du même jour). **Complété le 2026-12-25 (PR 65b)** : « Quoi faire ? » utilise la même urgence (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -136,3 +136,13 @@ La liste est figée par un test, comme les délais de `LEVEL1_IGNORED_AFTER` : a
 **Écarté** : un champ « urgent » donné par le module (tout module pourrait s'en servir) ; baisser le délai du niveau `normal` (toucherait tous les rappels) ; émettre 24 h à l'avance (« Session faite » et un changement d'heure ne compteraient plus).
 
 **Répondre « c'est fait » à un rappel sans tâche** (aujourd'hui, celui de révision) : le verdict `confirm` demandait de cocher une tâche qui n'existe pas. Il devient `noted` (raison `done_closed`) et ferme la carte, l'effet exact de son bouton « OK ». Un rappel lié à une tâche ne change pas : rien n'est coché par le modèle. Sur Telegram, la réponse vise toujours le dernier rappel notifié, sans dire lequel : le texte rappelle donc qu'une tâche se coche dans Ma journée. **Limite** : la page Révisions n'affiche pas « Session faite » dans ce cas ; aucun autre rappel ne part pour autant, puisqu'il n'y en a qu'un par jour.
+
+## Amendement du 2026-12-25 (PR 65b) : « Quoi faire ? » suit la même urgence
+
+Le bouton « Quoi faire ? » propose une tâche à commencer. S'il avait sa propre règle, il pourrait dire autre chose qu'une notification reçue une minute plus tôt. `core/signals/suggestions.py` appelle donc `urgency.assess` avec les mêmes entrées que les rappels (échéance et durée de la tâche entière, agenda jusqu'à l'échéance) ; un test compare les deux résultats sur la base.
+
+**Ordre** : urgence (un retard est toujours critique, et son jour est passé : il vient en premier), puis échéance, puis les tâches sans date ; à égalité, l'ordre du planificateur. Cinq propositions au plus, une par tâche : d'une tâche découpée, sa prochaine étape. Aucun modèle de langage.
+
+**« Je commence »** ferme le rappel encore ouvert de la tâche, carte affichée, repoussée ou à venir : sinon une notification partirait pour une tâche déjà commencée. Les règles de rappel ne changent pas. Le retard, lui, sera toujours signalé. **Limite** : sans rappel en cours, rien n'est enregistré. Une tâche commencée plus de 3 jours avant son échéance aura donc son rappel à J-3, et une tâche notée depuis moins de 10 minutes le sien au passage suivant du Sergent, sauf si une de ses étapes est terminée.
+
+**Écarté** : le plan de Ma journée (vide tant qu'aucune plage de travail n'est donnée) ; un modèle de langage (plus lent, non reproductible, et le nom des tâches partirait chez un fournisseur pour un simple tri).

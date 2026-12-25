@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-25 (PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -118,10 +118,16 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- PR 65b, « Quoi faire ? » (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0044 :
+  - Un bouton sur l'accueil et dans Ma journée ouvre une seule tâche à commencer, avec sa raison ; « Autre chose » passe à la suivante ; « Je commence » fait taire le rappel de la tâche ; « J'ai fini » demande la même seconde réponse que 65a. Rien d'ouvert : l'écran propose de noter quelque chose.
+  - Une route en lecture seule, `GET /api/v1/planning/next` (`core/signals/suggestions.py`) : même urgence que les rappels, sans IA ; ajoutée au plan ZAP.
+  - **Limite** : sans rappel en cours, « Je commence » n'enregistre rien ; le rappel viendra quand même (à J-3, ou au passage suivant du Sergent pour une tâche tout juste notée).
+  - **Non vérifié** : sur le vrai téléphone ; le scan ZAP avec la nouvelle route.
+
 - PR 65a, arriver d'une notification (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0042 :
   - Toucher une notification ouvre « Commence maintenant » (`/maintenant`) : une tâche, « Je commence », « Plus tard », « J'ai fini » (seconde réponse exigée, le temps passé, car terminer ne se défait pas). Les notifications déjà reçues marchent ; Révisions garde sa page ; Telegram ne change pas.
   - Deux routes : `GET /api/v1/notifications/cards/{id}` et `POST /api/v1/planning/tasks/{id}/complete` (rejouable sans effet, isolation testée).
-  - **Limite** : « Plus tard » ramène la carte dans Ma journée 3 heures après, **sans** nouvelle notification (règle « une notification par cause », ADR 0042).
+  - **Choisi** : « Plus tard » ramène la carte dans Ma journée 3 heures après, **sans** nouvelle notification (règle « une notification par cause », ADR 0042 ; D-W, qui sera remplacée : le propriétaire veut maintenant une nouvelle notification, dans une PR à part).
   - **Limite** (déjà là avant) : session expirée, la connexion mène à l'accueil et le rappel touché est oublié ; il reste dans Ma journée.
   - **Non vérifié** : sur le vrai téléphone, avec une vraie notification.
 
@@ -132,6 +138,7 @@
   - **« C'est fait »** à un rappel sans tâche (la révision) ferme la carte au lieu de demander de cocher une tâche. Limite : la page Révisions n'affiche pas « Session faite » dans ce cas.
   - **Cartes de Ma journée** : bouton « Ouvrir » quand le rappel vise une autre page.
   - **À faire par le propriétaire après le déploiement** : ouvrir Révisions, « Activer », saisir le lien, l'heure et les jours, cocher « Me rappeler ma session », « Enregistrer ».
+  - **Vérifié par le propriétaire en production le 2026-12-25** : notification reçue dans l'application et sur Telegram. Constat pour la décision sur Telegram en fin de recette : il voit un doublon, et le lien de Telegram ouvre le navigateur au lieu de l'application installée. Il ne veut rien changer pour l'instant.
   - **Non mesuré** : la formulation par le vrai modèle du nouveau verdict `done_closed` (aucun cas de banc ajouté ; sur Telegram, une réponse invalide est remplacée par un texte fixe).
 
 - Rappels la nuit (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-24, D-T, amendements des ADR 0044 et 0040. **Remplace ce que la PR 60 dit de l'éveil** :
@@ -359,7 +366,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
-3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a faite (à déployer), puis 65b.
+3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer), puis 65c.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).
