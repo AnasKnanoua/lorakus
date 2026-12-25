@@ -68,7 +68,7 @@ describe("une seule chose à la fois", () => {
     expect(screen.getByText("Sans date limite.")).not.toHaveClass("text-danger");
     expect(screen.queryByText(/Environ|Étape de/)).toBeNull();
     await user.click(button("Autre chose"));
-    expect(await heading("C'est tout ce que j'ai à te proposer.")).toHaveFocus();
+    expect(await heading("Rien de plus pressé pour l'instant.")).toHaveFocus();
     await user.click(button("Revoir depuis le début"));
     expect(await heading("Écrire le plan")).toHaveFocus();
     expect(posts(state)).toEqual([]);
@@ -81,8 +81,27 @@ describe("commencer", () => {
     await heading("Écrire le plan");
     await user.click(button("Je commence"));
     expect(await heading("C'est parti.")).toHaveFocus();
-    expect(screen.getByText(/Son rappel ne sonnera plus/)).toBeVisible();
+    expect(screen.getByText(/Ce rappel ne sonnera plus/)).toBeVisible();
     expect(posts(state)).toEqual([`/api/v1/notifications/cards/${SIGNAL}/close`]);
+  });
+
+  it("ferme aussi un rappel né pendant que l'écran était ouvert", async () => {
+    const { state, user } = ask([{ ...REPORT, signal_id: null }]);
+    await heading("Écrire le plan");
+    state.next = [REPORT];
+    await user.click(button("Je commence"));
+    await heading("C'est parti.");
+    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${SIGNAL}/close`]);
+  });
+
+  it("revenir de « J'ai fini » ne redemande pas de commencer", async () => {
+    const { user } = ask();
+    await heading("Écrire le plan");
+    await user.click(button("Je commence"));
+    await heading("C'est parti.");
+    await user.click(button("J'ai fini"));
+    await user.click(button("Pas encore fini"));
+    expect(await heading("C'est parti.")).toHaveFocus();
   });
 
   it("sans rappel, n'enregistre rien et ne parle pas de rappel", async () => {
@@ -94,21 +113,25 @@ describe("commencer", () => {
     expect(posts(state)).toEqual([]);
   });
 
-  it("la tâche commencée reste à l'écran même si la liste change", async () => {
+  it("la tâche affichée se met à jour, sans jamais être remplacée sous le doigt", async () => {
     const { state, user, queryClient } = ask();
     await heading("Écrire le plan");
-    await user.click(button("Je commence"));
-    await heading("C'est parti.");
+    const reread = () => act(() => queryClient.invalidateQueries({ queryKey: ["planning"] }));
+    state.next = [PROJECT, { ...REPORT, reason: "À rendre aujourd'hui." }];
+    await reread();
+    expect(await screen.findByText("À rendre aujourd'hui.")).toBeVisible();
+    expect(await heading("Écrire le plan")).toBeVisible();
     state.next = [PROJECT];
-    await act(() => queryClient.invalidateQueries({ queryKey: ["planning"] }));
-    expect(await heading("C'est parti.")).toBeVisible();
-    expect(screen.getByText(/^Écrire le plan\./)).toBeVisible();
+    await reread();
+    expect(await heading("Écrire le plan")).toBeVisible();
+    await user.click(button("Autre chose"));
+    expect(await heading(PROJECT.title)).toBeVisible();
   });
 
   it("un échec le dit, et ne prétend pas que c'est parti", async () => {
     const { state, user } = ask();
     await heading("Écrire le plan");
-    state.next = []; // le faux backend refuse alors ce rappel (404)
+    state.next = null; // panne du réseau
     await user.click(button("Je commence"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Le serveur n'a pas confirmé ta réponse.");
     expect(await heading("Écrire le plan")).toBeVisible();

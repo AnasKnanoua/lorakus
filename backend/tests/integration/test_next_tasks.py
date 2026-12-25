@@ -14,7 +14,8 @@ import test_notification_arrival
 import test_signals
 from conftest import migrator_sql
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError
 from test_notification_arrival import finish, reminded, set_now
 from test_signals import (
     BASE,
@@ -31,6 +32,7 @@ from test_signals import (
 )
 from test_task_tools import seed
 
+from lorakus.api.routes import planning as planning_route
 from lorakus.core.planning.service import NewTask, add_task
 from lorakus.core.signals.models import SignalRow
 from lorakus.core.signals.replies import task_urgency
@@ -151,8 +153,23 @@ def test_another_account_sees_nothing(owner: TestClient, other: TestClient) -> N
     assert suggested(other) == []
 
 
-def test_reading_writes_nothing(owner: TestClient) -> None:
+def test_a_withdrawn_reminder_is_not_returned(owner: TestClient) -> None:
+    """Echeance repoussee de dix jours : le Sergent retire le rappel."""
     reminded(owner)
-    before = asyncio.run(migrator_sql("SELECT * FROM lorakus.core_signals"))
-    suggested(owner)
-    assert asyncio.run(migrator_sql("SELECT * FROM lorakus.core_signals")) == before
+    asyncio.run(migrator_sql("UPDATE lorakus.core_tasks SET due_on = due_on + 10", {}))
+    assert watch(at(8, 10))["withdrawn"] == 1
+    assert suggested(owner)[0]["signal_id"] is None
+
+
+def test_the_route_cannot_write_even_if_the_code_tried(
+    owner: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La transaction est en lecture seule : PostgreSQL refuse l'ecriture."""
+    reminded(owner)
+
+    async def _writes(session: Any, now: Any) -> Any:
+        await session.execute(update(SignalRow).values(closed_at=now))
+
+    monkeypatch.setattr(planning_route, "suggest", _writes)
+    with pytest.raises(DBAPIError, match="read-only transaction"):
+        owner.get(NEXT)

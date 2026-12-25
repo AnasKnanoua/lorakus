@@ -107,7 +107,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
           setStep("finished");
         }}
         // Tâche supprimée entre-temps, par exemple : la relire le dira.
-        onFailed={() => void queryClient.invalidateQueries({ queryKey: reminderQuery(reminder.id).queryKey })}
+        onFailed={() => queryClient.invalidateQueries({ queryKey: reminderQuery(reminder.id).queryKey })}
       />
     );
   }

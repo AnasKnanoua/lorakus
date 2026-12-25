@@ -86,7 +86,7 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
           open={open}
           onOpenChange={(next) => {
             onOpenChange(next);
-            if (next) setError(null);
+            setError(null);
           }}
         >
           <Dialog.Trigger asChild>

@@ -143,6 +143,6 @@ Le bouton « Quoi faire ? » propose une tâche à commencer. S'il avait sa prop
 
 **Ordre** : urgence (un retard est toujours critique, et son jour est passé : il vient en premier), puis échéance, puis les tâches sans date ; à égalité, l'ordre du planificateur. Cinq propositions au plus, une par tâche : d'une tâche découpée, sa prochaine étape. Aucun modèle de langage.
 
-**« Je commence »** ferme le rappel encore ouvert de la tâche, carte affichée, repoussée ou à venir : sinon une notification partirait pour une tâche déjà commencée. Les règles de rappel ne changent pas. **Limite** : sans rappel en cours, rien n'est enregistré ; une tâche commencée plus de 3 jours avant son échéance aura donc son rappel à J-3, sauf si une de ses étapes est terminée.
+**« Je commence »** ferme le rappel encore ouvert de la tâche, carte affichée, repoussée ou à venir : sinon une notification partirait pour une tâche déjà commencée. Les règles de rappel ne changent pas. Le retard, lui, sera toujours signalé. **Limite** : sans rappel en cours, rien n'est enregistré. Une tâche commencée plus de 3 jours avant son échéance aura donc son rappel à J-3, et une tâche notée depuis moins de 10 minutes le sien au passage suivant du Sergent, sauf si une de ses étapes est terminée.
 
 **Écarté** : le plan de Ma journée (vide tant qu'aucune plage de travail n'est donnée) ; un modèle de langage (plus lent, non reproductible, et le nom des tâches partirait chez un fournisseur pour un simple tri).

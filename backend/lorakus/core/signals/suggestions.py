@@ -11,8 +11,8 @@ bouton et les notifications ne se contredisent jamais. Des regles pures, dans l'
 
 Une seule proposition par tache : d'une tache decoupee, sa prochaine etape, sinon « Autre
 chose » montrerait cinq fois le meme travail. Son urgence reste celle de la tache entiere,
-comme pour son rappel. Une tache dont toutes les etapes sont faites est proposee elle-meme :
-son retard serait rappele, il reste a la terminer.
+comme pour son rappel. Une tache dont toutes les etapes sont faites est proposee elle-meme,
+apres celles de meme urgence et de meme date : son retard serait rappele, il reste a la finir.
 
 Lecture seule : rien n'est ecrit, et proposer une tache ne repond pas a son rappel.
 """

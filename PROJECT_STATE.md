@@ -121,7 +121,7 @@
 - PR 65b, « Quoi faire ? » (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0044 :
   - Un bouton sur l'accueil et dans Ma journée ouvre une seule tâche à commencer, avec sa raison ; « Autre chose » passe à la suivante ; « Je commence » fait taire le rappel de la tâche ; « J'ai fini » demande la même seconde réponse que 65a. Rien d'ouvert : l'écran propose de noter quelque chose.
   - Une route en lecture seule, `GET /api/v1/planning/next` (`core/signals/suggestions.py`) : même urgence que les rappels, sans IA ; ajoutée au plan ZAP.
-  - **Limite** : sans rappel en cours, « Je commence » n'enregistre rien ; le rappel à J-3 viendra quand même.
+  - **Limite** : sans rappel en cours, « Je commence » n'enregistre rien ; le rappel viendra quand même (à J-3, ou au passage suivant du Sergent pour une tâche tout juste notée).
   - **Non vérifié** : sur le vrai téléphone ; le scan ZAP avec la nouvelle route.
 
 - PR 65a, arriver d'une notification (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0042 :
@@ -138,6 +138,7 @@
   - **« C'est fait »** à un rappel sans tâche (la révision) ferme la carte au lieu de demander de cocher une tâche. Limite : la page Révisions n'affiche pas « Session faite » dans ce cas.
   - **Cartes de Ma journée** : bouton « Ouvrir » quand le rappel vise une autre page.
   - **À faire par le propriétaire après le déploiement** : ouvrir Révisions, « Activer », saisir le lien, l'heure et les jours, cocher « Me rappeler ma session », « Enregistrer ».
+  - **Vérifié par le propriétaire en production le 2026-12-25** : notification reçue dans l'application et sur Telegram. Constat pour la décision sur Telegram en fin de recette : il voit un doublon, et le lien de Telegram ouvre le navigateur au lieu de l'application installée. Il ne veut rien changer pour l'instant.
   - **Non mesuré** : la formulation par le vrai modèle du nouveau verdict `done_closed` (aucun cas de banc ajouté ; sur Telegram, une réponse invalide est remplacée par un texte fixe).
 
 - Rappels la nuit (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-24, D-T, amendements des ADR 0044 et 0040. **Remplace ce que la PR 60 dit de l'éveil** :

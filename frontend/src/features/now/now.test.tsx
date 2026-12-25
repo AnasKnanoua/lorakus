@@ -5,7 +5,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { installFakeApi, type FakeReminderDetail, type FakeState } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
@@ -160,6 +160,27 @@ describe("j'ai fini", () => {
     state.reminderDetails.set(ID, { ...REMINDER, state: "gone", task: null });
     await user.click(await screen.findByRole("button", { name: "1 h" }));
     expect(await heading("Cette tâche n'existe plus.")).toBeVisible();
+  });
+
+  it("un échec attend la relecture du rappel avant de proposer de réessayer", async () => {
+    const { state, user, queryClient } = arrive();
+    await heading(/Commence maintenant/);
+    await user.click(button("J'ai fini"));
+    state.reminderDetails = new Map();
+    let reread = () => {};
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries").mockReturnValue(
+      new Promise((resolve) => {
+        reread = resolve;
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "1 h" }));
+    await waitFor(() => {
+      expect(invalidate).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button("1 h")).toBeDisabled();
+    reread();
+    expect(await screen.findByRole("alert")).toBeVisible();
   });
 });
 

@@ -20,19 +20,21 @@ import { DayLink, Failure, Finishing, MAIN, Panel, SIDE } from "./parts";
 export function WhatNext() {
   const next = useQuery(nextQuery);
   const [skipped, setSkipped] = useState<readonly string[]>([]);
-  // La tâche à laquelle il a répondu : une relecture de la liste ne la remplace pas à l'écran.
-  const [held, setHeld] = useState<NextTask | null>(null);
+  // La tâche affichée : une relecture de la liste la met à jour, sans jamais la remplacer.
+  const [shown, setShown] = useState<NextTask | null>(null);
   // Le bouton touché a disparu : le focus va au nouveau titre.
   const [moved, setMoved] = useState(false);
 
-  if (held === null && next.isPending) {
+  const fresh = shown === null ? undefined : next.data?.find((t) => t.id === shown.id);
+  const task = fresh ?? shown;
+  if (task === null && next.isFetching) {
     return (
       <p className="text-ink-faint" aria-busy="true">
         Chargement…
       </p>
     );
   }
-  if (held === null && next.data === undefined) {
+  if (task === null && next.data === undefined) {
     return (
       <div className="flex flex-col gap-5">
         <p role="alert" className="text-md text-danger">
@@ -44,18 +46,21 @@ export function WhatNext() {
       </div>
     );
   }
-  const task = held ?? next.data?.find((t) => !skipped.includes(t.id));
+  if (task === null) {
+    const first = next.data?.find((t) => !skipped.includes(t.id));
+    if (first) {
+      setShown(first);
+      return null;
+    }
+  }
   if (task) {
     return (
       <Suggestion
         key={task.id}
         task={task}
         moved={moved}
-        onHold={() => {
-          setHeld(task);
-        }}
         onOther={() => {
-          setHeld(null);
+          setShown(null);
           setMoved(true);
           setSkipped((ids) => [...ids, task.id]);
         }}
@@ -64,7 +69,7 @@ export function WhatNext() {
   }
   if (next.data?.length) {
     return (
-      <Panel title="C'est tout ce que j'ai à te proposer." moved>
+      <Panel title="Rien de plus pressé pour l'instant." moved>
         <Button
           className={MAIN}
           onClick={() => {
@@ -83,23 +88,28 @@ export function WhatNext() {
 function Suggestion({
   task,
   moved,
-  onHold,
   onOther,
 }: {
   task: NextTask;
   moved: boolean;
-  onHold: () => void;
   onOther: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [step, setStep] = useState<"asked" | "started" | "finishing" | "finished" | "gone">("asked");
+  const [step, setStep] = useState<"asked" | "started" | "finished" | "gone">("asked");
+  const [finishing, setFinishing] = useState(false);
+  const [silenced, setSilenced] = useState(false);
   const [back, setBack] = useState(false);
   const start = useMutation({
-    // Commencer fait taire le rappel de cette tâche ; sans rappel, rien à enregistrer.
+    // Commencer fait taire le rappel de cette tâche ; sans rappel, rien à enregistrer. La liste
+    // est relue d'abord : le rappel a pu naître pendant que l'écran restait ouvert.
     mutationFn: async () => {
-      if (task.signal_id !== null) await answerReminder(task.signal_id, "close");
+      const now = await queryClient.query({ ...nextQuery, staleTime: 0, retry: false });
+      const signal = (now.find((t) => t.id === task.id) ?? task).signal_id;
+      if (signal !== null) await answerReminder(signal, "close");
+      return signal !== null;
     },
-    onSuccess: async () => {
+    onSuccess: async (closed) => {
+      setSilenced(closed);
       setStep("started");
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
@@ -110,20 +120,19 @@ function Suggestion({
       className={className}
       disabled={start.isPending}
       onClick={() => {
-        onHold();
-        setStep("finishing");
+        setFinishing(true);
       }}
     >
       J'ai fini
     </Button>
   );
 
-  if (step === "finishing") {
+  if (finishing && step !== "finished" && step !== "gone") {
     return (
       <Finishing
         task={task}
         onBack={() => {
-          setStep("asked");
+          setFinishing(false);
           setBack(true);
         }}
         onFinished={() => {
@@ -150,7 +159,7 @@ function Suggestion({
     return (
       <Panel title="C'est parti." moved>
         <p className="text-md text-ink-muted [overflow-wrap:anywhere]">
-          {task.title}. {task.signal_id !== null && "Son rappel ne sonnera plus. "}Tu peux fermer Lorakus.
+          {task.title}. {silenced && "Ce rappel ne sonnera plus. "}Tu peux fermer Lorakus.
         </p>
         {finishButton(MAIN, "primary")}
         <DayLink />
@@ -171,7 +180,6 @@ function Suggestion({
           className={MAIN}
           disabled={start.isPending}
           onClick={() => {
-            onHold();
             start.mutate();
           }}
         >

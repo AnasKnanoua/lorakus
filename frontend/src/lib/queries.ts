@@ -95,12 +95,13 @@ export const todayQuery = queryOptions({
   refetchInterval: 60_000,
 });
 
-/** « Quoi faire ? » (PR 65b) : jamais gardée après la page. Une ancienne liste s'afficherait, puis
- * changerait sous le doigt. */
+/** « Quoi faire ? » (PR 65b) : jamais gardée après la page, et relue au retour sur l'application
+ * (« demain » devient « aujourd'hui »). L'écran, lui, garde la tâche déjà affichée. */
 export const nextQuery = queryOptions({
   queryKey: ["planning", "next"],
   queryFn: getNext,
   gcTime: 0,
+  refetchOnWindowFocus: true,
 });
 
 /** Projets (PR 51) : actifs (le moins avancé d'abord) ou terminés ; relus chaque minute : une

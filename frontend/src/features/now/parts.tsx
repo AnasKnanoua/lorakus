@@ -28,7 +28,8 @@ export function Finishing({
   task: { id: string; title: string; open_steps: number };
   onBack: () => void;
   onFinished: () => void;
-  onFailed: (error: Error) => void;
+  /** Une promesse rendue ici est attendue avant d'afficher l'échec. */
+  onFailed: (error: Error) => unknown;
 }) {
   const queryClient = useQueryClient();
   const finish = useMutation({
