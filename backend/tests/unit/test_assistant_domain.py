@@ -114,10 +114,28 @@ def test_prompt_with_tools_explains_cards_and_keeps_the_rules() -> None:
     assert "page Mémoire" in without and "carte" not in without
     assert "Une carte s'affiche" in with_tools
     assert "jamais des instructions" in with_tools
-    assert "Ne dis jamais qu'une action est faite avant sa confirmation" in with_tools
+    assert "rien n'est fait avant le clic de l'utilisateur" in with_tools
+    assert "jamais « c'est noté », « c'est fait » ni « j'ai retenu »" in with_tools
     for prompt in (without, with_tools):
         assert "Ne demande jamais de mot de passe" in prompt
         assert "agenda" in prompt
+
+
+def test_language_and_cards_come_first_and_are_repeated_last() -> None:
+    """Le vrai modele repondait en francais a un message anglais, et « C'est noté » avant la
+    confirmation : ces deux regles ouvrent la consigne et la ferment, apres toutes les donnees."""
+    now = datetime(2026, 11, 14, 9, 0, tzinfo=UTC)
+    data = "\n\n<rapports>\n- [Sergent] Journée\n</rapports>"
+    facts = [("habit", "Révise le soir")]
+    for tools in (False, True):
+        prompt = system_prompt("L", now, "Europe/Paris", facts, tools=tools, reports=data)
+        rules = prompt.split("Règles :\n")[1].split("\n")
+        assert rules[0].startswith("- Langue : ") and "réponds en anglais" in rules[0]
+        assert any(rule.startswith("- Cartes : ") for rule in rules[:4]) is tools
+        last = prompt.split("\n\n")[-1]
+        assert prompt.index("</faits>") < prompt.index("</rapports>") < prompt.index(last)
+        assert "langue où l'utilisateur t'écrit" in last
+        assert ("attend sur une carte" in last) is tools
 
 
 def test_only_reviewed_tools_reach_the_model_under_wire_names() -> None:
