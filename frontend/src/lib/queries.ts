@@ -4,7 +4,7 @@ import { listAssessments, listCourses } from "@/api/academic";
 import { listIdeas, listProjects } from "@/api/projects";
 import { getAccountSettings } from "@/api/account";
 import { listModules } from "@/api/modules";
-import { getToday } from "@/api/planning";
+import { getNext, getToday } from "@/api/planning";
 import { getPushInfo, getReminder, listReminders } from "@/api/notifications";
 import { listPreparations } from "@/api/preparations";
 import { getRevision } from "@/api/revision";
@@ -93,6 +93,14 @@ export const todayQuery = queryOptions({
   queryKey: ["planning", "today"],
   queryFn: getToday,
   refetchInterval: 60_000,
+});
+
+/** « Quoi faire ? » (PR 65b) : jamais gardée après la page. Une ancienne liste s'afficherait, puis
+ * changerait sous le doigt. */
+export const nextQuery = queryOptions({
+  queryKey: ["planning", "next"],
+  queryFn: getNext,
+  gcTime: 0,
 });
 
 /** Projets (PR 51) : actifs (le moins avancé d'abord) ou terminés ; relus chaque minute : une

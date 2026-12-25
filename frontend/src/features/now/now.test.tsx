@@ -59,9 +59,9 @@ describe("arriver d'une notification", () => {
     expect((await axe.run(document.body)).violations).toEqual([]);
   });
 
-  it("Ma journée reste Ma journée, et /maintenant sans rappel y mène", async () => {
+  it("Ma journée sans rappel reste Ma journée", async () => {
     installFakeApi({ loggedIn: true });
-    const { router } = renderApp("/maintenant");
+    const { router } = renderApp("/today");
     expect(await heading("Ma journée")).toBeVisible();
     expect(router.state.location.pathname).toBe("/today");
   });

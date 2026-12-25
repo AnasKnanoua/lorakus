@@ -1,4 +1,8 @@
+import { Link } from "@tanstack/react-router";
+
 import { Orb } from "@/components/Orb";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
 
 import { Composer } from "./Composer";
 import { TopBar } from "./layout";
@@ -22,7 +26,7 @@ export function NewConversationScreen() {
           <h1 className="mb-8 text-center text-[1.75rem] leading-tight font-medium tracking-[-0.025em] text-balance sm:text-[2.125rem]">
             Que puis-je faire pour toi aujourd'hui&nbsp;?
           </h1>
-          {/* Rien sous le champ hors erreur : l'accueil se limite a la question et au champ. */}
+          {/* Sous le champ : « Quoi faire ? » (PR 65b), et l'erreur s'il y en a une. */}
           <Composer
             variant="hero"
             onSend={(text) => void start(text)}
@@ -36,6 +40,12 @@ export function NewConversationScreen() {
               ) : null
             }
           />
+          <Link
+            to="/maintenant"
+            className={cn(buttonVariants({ variant: "secondary" }), "mt-5 h-12 rounded-2xl px-5 text-md")}
+          >
+            Quoi faire ?
+          </Link>
         </div>
       </div>
     </div>

@@ -1,40 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Navigate, useSearch } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { ApiError } from "@/api/client";
 import { answerReminder, reminderPage, type ReminderDetail, type ReminderTask } from "@/api/notifications";
-import { completeTask } from "@/api/planning";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { TopBar } from "@/features/chat/layout";
 import { WhyDialog } from "@/features/today/WhyDialog";
-import { cn } from "@/lib/cn";
 import { clockTime, duration, longDate, relativeDay } from "@/lib/format";
 import { accountSettingsQuery, reminderQuery } from "@/lib/queries";
 
-/** Temps passé proposé quand on termine ; au-delà, « Sans préciser ». */
-const SPENT = [30, 60, 90, 120, 180] as const;
-
-// Écran pour le pouce : l'action principale fait 56 px de haut, les autres 48 ou 44.
-const MAIN = "h-14 w-full rounded-2xl text-md";
-const SIDE = "h-12 flex-1 rounded-2xl";
-const SMALL = "h-11 px-3";
+import { DayLink, Failure, Finishing, MAIN, Message, Panel, SIDE, SMALL } from "./parts";
+import { WhatNext } from "./WhatNext";
 
 /**
  * « Commence maintenant » (PR 65a) : ce qu'ouvre une notification. Une seule chose, sa date,
  * et trois réponses : « Je commence » (le rappel se tait), « Plus tard » (3 heures), « J'ai
  * fini ». Terminer ne se défait pas : rien n'est enregistré avant une seconde réponse, le
  * temps passé, qui sert de confirmation.
+ *
+ * Sans rappel, le même écran répond à « Quoi faire ? » (PR 65b, WhatNext).
  */
 export function NowScreen() {
-  const { signal = "" } = useSearch({ from: "/app/maintenant" });
+  const { signal } = useSearch({ from: "/app/maintenant" });
   return (
     <>
       <TopBar />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="page-enter mx-auto flex min-h-full max-w-md flex-col justify-center px-5 pt-5 pb-24">
           {/* Un écran neuf par rappel : aucune réponse au précédent ne le suit. */}
-          <Arrival key={signal} id={signal} />
+          {signal === undefined ? <WhatNext /> : <Arrival key={signal} id={signal} />}
         </div>
       </div>
     </>
@@ -94,20 +89,6 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
     },
     onSuccess: setStep,
   });
-  const finish = useMutation({
-    mutationFn: ({ taskId, minutes }: { taskId: string; minutes: number | null }) => completeTask(taskId, minutes),
-    onSuccess: async () => {
-      setStep("finished");
-      // Le devoir ou l'étape de projet suit dans son module, quelques secondes plus tard.
-      await Promise.all(
-        ["planning", "notifications", "academic", "projects"].map((key) =>
-          queryClient.invalidateQueries({ queryKey: [key] }),
-        ),
-      );
-    },
-    // Tâche supprimée entre-temps, par exemple : la relire le dira.
-    onError: () => queryClient.invalidateQueries({ queryKey: reminderQuery(reminder.id).queryKey }),
-  });
 
   if (step === "finished") return <Message title="C'est terminé. Bravo." />;
   if (state === "gone") return <Message title="Cette tâche n'existe plus.">Elle a été supprimée depuis ce rappel.</Message>;
@@ -116,40 +97,18 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
 
   if (finishing) {
     return (
-      <Panel title={`Terminer « ${task.title} » ?`} moved>
-        <p className="text-md text-ink-muted">
-          Ça t'a pris combien de temps ? Ta réponse termine la tâche pour de bon
-          {task.open_steps > 0 && `, avec ${steps(task.open_steps)}`}.
-        </p>
-        <div role="group" aria-label="Temps passé" className="grid grid-cols-3 gap-2">
-          {[...SPENT, null].map((minutes) => (
-            <Button
-              key={minutes ?? "none"}
-              variant="secondary"
-              className="h-12 rounded-2xl px-2"
-              disabled={finish.isPending}
-              onClick={() => {
-                finish.mutate({ taskId: task.id, minutes });
-              }}
-            >
-              {minutes === null ? "Sans préciser" : duration(minutes)}
-            </Button>
-          ))}
-        </div>
-        <Button
-          variant="quiet"
-          className={SMALL}
-          disabled={finish.isPending}
-          onClick={() => {
-            finish.reset();
-            setFinishing(false);
-            setBack(true);
-          }}
-        >
-          Pas encore fini
-        </Button>
-        {finish.isError && <Failure />}
-      </Panel>
+      <Finishing
+        task={task}
+        onBack={() => {
+          setFinishing(false);
+          setBack(true);
+        }}
+        onFinished={() => {
+          setStep("finished");
+        }}
+        // Tâche supprimée entre-temps, par exemple : la relire le dira.
+        onFailed={() => void queryClient.invalidateQueries({ queryKey: reminderQuery(reminder.id).queryKey })}
+      />
     );
   }
 
@@ -228,10 +187,6 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
   );
 }
 
-function steps(count: number): string {
-  return count === 1 ? "sa dernière étape" : `ses ${String(count)} étapes restantes`;
-}
-
 /** « Pour jeudi 26 novembre, dans 3 jours. Environ 3 h. » : jours comptés par le serveur. */
 function Due({ task }: { task: ReminderTask }) {
   const late = task.days_left !== null && task.days_left < 0;
@@ -244,67 +199,5 @@ function Due({ task }: { task: ReminderTask }) {
       )}{" "}
       {task.estimate_minutes !== null && `Environ ${duration(task.estimate_minutes)}.`}
     </p>
-  );
-}
-
-function Failure() {
-  return (
-    <p role="alert" className="text-sm text-danger">
-      Le serveur n'a pas confirmé ta réponse. Réessaie.
-    </p>
-  );
-}
-
-function DayLink() {
-  return (
-    <Link to="/today" className={cn(buttonVariants({ variant: "quiet", size: "sm" }), SMALL)}>
-      Voir ma journée
-    </Link>
-  );
-}
-
-/**
- * Titre puis contenu. `moved` : on y arrive en touchant un bouton qui vient de disparaître ; le
- * focus va au titre, sinon un lecteur d'écran se retrouve en haut de page sans rien entendre.
- */
-function Panel({
-  title,
-  lead,
-  moved = false,
-  children,
-}: {
-  title: string;
-  lead?: string;
-  moved?: boolean;
-  children?: ReactNode;
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (moved) heading.current?.focus();
-  }, [moved, title]);
-  return (
-    <div className={cn("flex flex-col gap-5", moved && "animate-fade-up")}>
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold text-balance outline-none [overflow-wrap:anywhere]">
-        {lead && (
-          <>
-            <span className="mb-1 block text-md font-medium tracking-normal text-accent">{lead}</span>{" "}
-          </>
-        )}
-        {title}
-      </h1>
-      {children}
-    </div>
-  );
-}
-
-/** Plus rien à répondre : une phrase, et la sortie. */
-function Message({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <Panel title={title} moved>
-      {children && <p className="text-md text-ink-muted [overflow-wrap:anywhere]">{children}</p>}
-      <Link to="/today" className={cn(buttonVariants({ variant: "secondary" }), MAIN)}>
-        Voir ma journée
-      </Link>
-    </Panel>
   );
 }
