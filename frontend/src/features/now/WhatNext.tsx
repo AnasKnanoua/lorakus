@@ -14,8 +14,8 @@ import { nextQuery } from "@/lib/queries";
 import { DayLink, Failure, Finishing, MAIN, Panel, SIDE } from "./parts";
 
 /**
- * « Quoi faire ? » (PR 65b) : une seule chose à la fois, choisie par le serveur avec la règle
- * des rappels. « Autre chose » passe à la suivante sans rien enregistrer.
+ * « Quoi faire ? » (PR 65b) : une seule chose à la fois, choisie par le serveur : d'abord le plan
+ * de Ma journée, puis la règle des rappels. « Autre chose » passe à la suivante sans rien enregistrer.
  */
 export function WhatNext() {
   const next = useQuery(nextQuery);
@@ -169,6 +169,8 @@ function Suggestion({
   return (
     <Panel title={task.title} moved={moved || back}>
       <div className="flex flex-col gap-1 text-md text-ink-muted [overflow-wrap:anywhere]">
+        {/* Pas pour maintenant : l'heure du plan, écrite par le serveur. */}
+        {task.planned !== null && <p>{task.planned}</p>}
         {task.part_of !== null && <p>Étape de « {task.part_of} ».</p>}
         <p>
           <span className={task.overdue ? "text-danger" : undefined}>{task.reason}</span>

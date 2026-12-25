@@ -258,3 +258,11 @@ Deux défauts vus en production, après deux « Plus tard » à la suite (un rap
 - **Dans le chat**, tout rappel repoussé donne sa prochaine notification, quel que soit son module, à la place de « notifié ». S'il n'y en aura pas, la raison est dite : le rappel s'arrête avant, aucun appareil, notifications du jour prises, donnée sensible, ou réponse donnée depuis. Elle est enregistrée au moment du report (`outcome`), donc « Pourquoi ? » la donne aussi. La liste est coupée, et le dit, plutôt que de dépasser la limite des outils.
 
 **Limites** : la raison est celle du moment du report ; un appareil ajouté ou retiré ensuite ne la change pas. La réponse affichée dans Ma journée vaut jusqu'à l'heure dite ou jusqu'à ce qu'on quitte la page.
+
+## Amendement du 2026-12-25 (suite de D-AD) : « Quoi faire ? » suit le plan
+
+Depuis que Lorakus propose les heures de travail (ADR 0018), « Ma journée » et « Quoi faire ? » pouvaient nommer deux tâches différentes : le plan fait passer une échéance proche devant une pile de retards, la règle de l'urgence non. Deux écrans qui se contredisent, c'est ce qui perd le propriétaire.
+
+La PR 65b écartait le plan parce qu'il était vide sans horaires donnés ; ce n'est plus le cas. « Quoi faire ? » lit donc le même plan que la page (`read_today`) : d'abord ses tâches, dans l'ordre de leurs heures (celles de demain si rien n'est prévu aujourd'hui), puis les autres par urgence, comme avant. L'API rend l'heure du premier bloc (`starts_at`) et une phrase quand ce n'est pas pour tout de suite (`planned` : « Prévu à 15 h 45, après « Machine Learning ». »). À moins d'une demi-heure, c'est maintenant : aucune heure. L'urgence affichée reste celle des rappels.
+
+**Limite** : une notification peut nommer une tâche qui n'est pas la première du plan. Elle parle d'une seule tâche, au moment où sa propre échéance l'exige ; le plan, lui, en ordonne plusieurs.

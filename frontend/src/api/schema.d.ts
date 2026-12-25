@@ -2104,10 +2104,14 @@ export interface components {
             overdue: boolean;
             /** Part Of */
             part_of: string | null;
+            /** Planned */
+            planned: string | null;
             /** Reason */
             reason: string;
             /** Signal Id */
             signal_id: string | null;
+            /** Starts At */
+            starts_at: string | null;
             /** Title */
             title: string;
         };
