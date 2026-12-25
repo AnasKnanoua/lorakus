@@ -64,6 +64,12 @@ class Suggestion:
     planned: str | None = None  # quand, en une phrase ; None : maintenant, ou pas de place
 
 
+def _group(task: TaskView) -> uuid.UUID:
+    """Le travail dont fait partie cette tache : la tache entiere, meme si elle n'est pas dans la
+    liste lue (MAX_LIST), ou `whole` est alors l'etape elle-meme."""
+    return task.parent_id or task.id
+
+
 def _reason(task: TaskView, due: date | None, today: date, urgency: Urgency) -> str:
     if due is None:
         text = "Sans date limite."
@@ -87,7 +93,7 @@ def rank(
     # Par tache entiere : sa premiere etape a faire, ou elle-meme si elle n'en a plus.
     chosen: dict[uuid.UUID, TaskView] = {}
     for candidate in candidates(tasks):
-        chosen.setdefault(candidate.task.parent_id or candidate.task.id, candidate.task)
+        chosen.setdefault(_group(candidate.task), candidate.task)
     for task in tasks:
         if task.status == "open" and task.parent_id is None:
             chosen.setdefault(task.id, task)
@@ -134,18 +140,18 @@ def follow(
     """Les taches du plan, dans l'ordre de leurs heures, puis les autres dans le leur."""
     first: dict[uuid.UUID, Block] = {}
     for block in blocks:  # deja dans l'ordre du temps
-        first.setdefault(tasks[str(block.task_id)].parent_id or block.task_id, block)
-    by_whole = {s.whole.id: s for s in ranked}
+        first.setdefault(_group(tasks[str(block.task_id)]), block)
+    by_group = {_group(s.task): s for s in ranked}
     planned = [
         replace(
-            by_whole[whole],
+            by_group[group],
             task=tasks[str(block.task_id)],
             starts_at=block.start,
             planned=_planned(now, block.start, agenda, tz),
         )
-        for whole, block in first.items()
+        for group, block in first.items()
     ]
-    return [*planned, *(s for s in ranked if s.whole.id not in first)]
+    return [*planned, *(s for s in ranked if _group(s.task) not in first)]
 
 
 async def _reminders(

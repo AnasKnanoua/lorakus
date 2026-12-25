@@ -33,7 +33,7 @@ from test_signals import (
 from test_task_tools import seed
 
 from lorakus.api.routes import planning as planning_route
-from lorakus.core.planning.service import NewTask, add_task
+from lorakus.core.planning.service import MAX_LIST, NewTask, add_task
 from lorakus.core.signals.models import SignalRow
 from lorakus.core.signals.replies import task_urgency
 from lorakus.core.signals.suggestions import MAX_SUGGESTIONS, suggest
@@ -109,6 +109,27 @@ def test_it_follows_my_day_even_with_twenty_late_tasks(owner: TestClient) -> Non
     set_now(owner, at(15, 20))
     first = same_as_my_day(owner)[0]
     assert (first["title"], first["planned"]) == ("Exposé", None)
+
+
+def test_dated_steps_of_an_undated_task_beyond_the_list_limit(owner: TestClient) -> None:
+    """200 taches lues : la tache sans date est coupee, ses deux etapes datees restent."""
+
+    async def fill(session: Any, user: uuid.UUID) -> None:
+        whole = await add_task(session, user, NewTask("Mémoire", None, 300))
+        for n in (1, 2):
+            step = NewTask(f"Étape {n}", TUESDAY, 60, parent_id=whole.id, step_number=n)
+            await add_task(session, user, step)
+        for n in range(MAX_LIST - 2):
+            await add_task(session, user, NewTask(f"T{n}", MONDAY + timedelta(days=30), 60))
+
+    seed(fill)
+    set_now(owner, at(8))
+    found = suggested(owner)
+    plan = owner.get("/api/v1/planning/today").json()["plan"]
+    assert [b["task"]["title"] for b in plan][:2] == ["Étape 1", "Étape 2"]
+    assert (found[0]["title"], found[0]["starts_at"]) == ("Étape 1", plan[0]["starts_at"])
+    assert len(found) == MAX_SUGGESTIONS
+    assert "Étape 2" not in [t["title"] for t in found]  # une seule proposition par tache
 
 
 def test_late_in_the_evening_it_gives_the_plan_of_tomorrow(owner: TestClient) -> None:

@@ -186,6 +186,23 @@ def test_a_planned_step_stands_for_its_task() -> None:
     assert found == [("Étape 2", None), ("Retard", None)]  # celle que montre Ma journee
 
 
+def test_steps_whose_task_is_not_in_the_list_come_once() -> None:
+    """La liste s'arrete a 200 taches : une tache sans date peut manquer, pas ses etapes datees."""
+    missing = uuid.uuid4()
+    steps = [task(f"Étape {n}", n, parent_id=missing, step_number=n) for n in (1, 2)]
+    late = task("Retard", -1)
+    assert followed([*steps, late], (steps[0], 0), (steps[1], 45)) == [
+        ("Étape 1", None),
+        ("Retard", None),
+    ]
+    # Le plan peut commencer par l'autre etape : c'est elle, et elle seule.
+    assert followed([*steps, late], (steps[1], 60)) == [
+        ("Étape 2", "Prévu à 15 h."),
+        ("Retard", None),
+    ]
+    assert followed([*steps, late]) == [("Retard", None), ("Étape 1", None)]
+
+
 def test_the_hour_says_the_day_and_what_comes_before() -> None:
     def lesson(title: str, start: int, end: int) -> AgendaView:
         a, b = NOW + timedelta(minutes=start), NOW + timedelta(minutes=end)
