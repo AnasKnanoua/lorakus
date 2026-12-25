@@ -8,6 +8,9 @@ Le plan est une PROPOSITION recalculee a chaque lecture : rien n'est ecrit, ni d
 ni ailleurs. La transaction est mise en lecture seule : meme un defaut futur du code ne
 pourrait pas ecrire depuis cette route.
 
+`GET /next` : « Quoi faire ? » (PR 65b), cinq taches au plus, la premiere a commencer d'abord,
+avec la raison ecrite par le code. Lecture seule, comme `GET /today`.
+
 `POST /tasks/{id}/complete` : « J'ai fini » (PR 65a), pour toute tache, d'un module ou non ;
 son module est prevenu comme depuis le chat. Rejouer l'appel ne change rien.
 """
@@ -32,6 +35,7 @@ from lorakus.core.planning.service import (
     complete_task,
 )
 from lorakus.core.planning.today import TodayView, read_today
+from lorakus.core.signals.suggestions import suggest
 from lorakus.db.database import Database
 
 router = APIRouter(prefix="/v1/planning", tags=["planning"])
@@ -79,6 +83,19 @@ class TaskDoneIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     actual_minutes: int | None = Field(default=None, ge=1, le=MAX_ESTIMATE_MINUTES)
+
+
+class NextTaskOut(BaseModel):
+    """Une tache a commencer maintenant, ou l'etape suivante d'une tache decoupee."""
+
+    id: uuid.UUID
+    title: str
+    part_of: str | None  # titre de la tache dont c'est une etape
+    reason: str
+    overdue: bool
+    estimate_minutes: int | None
+    open_steps: int
+    signal_id: uuid.UUID | None  # rappel encore ouvert, a fermer avec « Je commence »
 
 
 class PlanBlockOut(BaseModel):
@@ -202,6 +219,26 @@ async def today(user: User, database: Db, now: Now) -> TodayOut:
     async with database.transaction(user.id) as session:
         await session.execute(text("SET TRANSACTION READ ONLY"))
         return _out(await read_today(session, now))
+
+
+@router.get("/next")
+async def next_tasks(user: User, database: Db, now: Now) -> list[NextTaskOut]:
+    async with database.transaction(user.id) as session:
+        await session.execute(text("SET TRANSACTION READ ONLY"))
+        found = await suggest(session, now)
+    return [
+        NextTaskOut(
+            id=s.task.id,
+            title=s.task.title,
+            part_of=None if s.whole.id == s.task.id else s.whole.title,
+            reason=s.reason,
+            overdue=s.urgency.overdue,
+            estimate_minutes=s.task.estimate_minutes,
+            open_steps=s.task.open_subtasks,
+            signal_id=signal,
+        )
+        for s, signal in found
+    ]
 
 
 @router.delete("/days/{day}", status_code=status.HTTP_204_NO_CONTENT)

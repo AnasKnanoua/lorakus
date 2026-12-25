@@ -53,6 +53,7 @@ export function ChatLayout() {
     }
   }, []);
 
+  const [captureOpen, setCaptureOpen] = useState(false);
   const layout = useMemo(
     () => ({
       openDrawer: () => {
@@ -61,6 +62,9 @@ export function ChatLayout() {
       sidebarCollapsed: collapsed,
       expandSidebar: () => {
         setSidebar(false);
+      },
+      openCapture: () => {
+        setCaptureOpen(true);
       },
     }),
     [collapsed, setSidebar],
@@ -115,7 +119,7 @@ export function ChatLayout() {
               {/* Au-dessus de tout, ecran d'activation de l'assistant compris (PR 59). */}
               <EssentialModulesBanner />
               {/* Noter une idée depuis n'importe quelle page, assistant désactivé compris (PR 62). */}
-              <CaptureButton />
+              <CaptureButton open={captureOpen} onOpenChange={setCaptureOpen} />
               {disabled ? (
                 <EnableAssistant />
               ) : (

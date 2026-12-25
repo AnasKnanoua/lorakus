@@ -20,9 +20,8 @@ const NOTED_MS = 2500;
  * Dans une conversation, il se pose au-dessus du champ de saisie (COMPOSER_CLEARANCE_VAR) ;
  * ailleurs, le bas des pages qui défilent (pb-24) laisse passer leur dernière ligne au-dessus.
  */
-export function CaptureButton() {
+export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +46,7 @@ export function CaptureButton() {
     try {
       await captureText(text);
       setText("");
-      setOpen(false);
+      onOpenChange(false);
       setNoted(true);
       await queryClient.invalidateQueries({ queryKey: ["projects", "ideas"] });
     } catch (failure) {
@@ -86,8 +85,8 @@ export function CaptureButton() {
         <Dialog.Root
           open={open}
           onOpenChange={(next) => {
-            setOpen(next);
-            if (next) setError(null);
+            onOpenChange(next);
+            setError(null);
           }}
         >
           <Dialog.Trigger asChild>

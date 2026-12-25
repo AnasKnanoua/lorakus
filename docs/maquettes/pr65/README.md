@@ -2,7 +2,7 @@
 
 Le 2026-12-24, le propriétaire a choisi **La feuille** parmi trois maquettes (décision D-U). Les trois restent dans [index.html](index.html), à ouvrir dans un navigateur ; `index.html#feuille` ouvre directement la maquette retenue. Tout ce qu'on y voit est inventé. L'inventaire des 46 blocs actuels (où va chacun, et pourquoi) est en bas de la même page.
 
-**Statut : découpage et ajouts validés par le propriétaire le 2026-12-24. 65a est faite (2026-12-25).**
+**Statut : découpage et ajouts validés par le propriétaire le 2026-12-24. 65a et 65b sont faites (2026-12-25).**
 
 ## Ce qui est décidé
 
@@ -47,7 +47,7 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
   - `POST /api/v1/planning/tasks/{id}/complete`, avec le temps passé facultatif : `complete_task` existe et prévient déjà le module, il manque la route.
   - « Je commence » n'a besoin de rien : c'est l'action `close` d'aujourd'hui (le bouton « OK »). Le rappel se tait ; le retard, lui, sera toujours signalé.
   - `focus/watch.py` : la notification finit par « Ouvre Ma journée pour… » ; cette phrase est retirée, puisque la toucher ouvre le nouvel écran. Ce texte est écrit par le code : aucun banc à refaire.
-- **Fait autrement que prévu** : « J'ai fini » demande une seconde réponse (le temps passé) avant d'enregistrer quoi que ce soit, car terminer ne se défait pas ; la maquette disait « Bravo » d'abord. « Plus tard » ne promet pas de nouvelle notification : la carte revient dans Ma journée, c'est la règle actuelle. Le plan ZAP ne change pas : il ne demande que les routes GET sans paramètre.
+- **Fait autrement que prévu** : « J'ai fini » demande une seconde réponse (le temps passé) avant d'enregistrer quoi que ce soit, car terminer ne se défait pas ; la maquette disait « Bravo » d'abord. « Plus tard » ne promet pas de nouvelle notification : la carte revient dans Ma journée, c'est la règle, confirmée par le propriétaire (D-W). Le plan ZAP ne change pas : il ne demande que les routes GET sans paramètre.
 - **Cas à couvrir** : tâche déjà finie ou supprimée, rappel expiré, rappel sans tâche (révisions : sa propre page).
 - **Fichiers du serveur** : `api/routes/notifications.py`, `api/routes/planning.py`, `core/signals/service.py`, `lorakus_modules/focus/watch.py`, contrat OpenAPI.
 
@@ -55,7 +55,8 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
 
 - **Frontend** : `NowScreen` sert aussi sans rappel ; bouton « Quoi faire ? » sur l'accueil actuel et dans Ma journée ; lien « Voir ma journée ».
 - **Serveur** : `GET /api/v1/planning/next`, cinq tâches ouvertes au plus, chacune avec sa raison écrite par le code. Ordre : retards, puis urgence (`core/signals/urgency.py`, la règle des rappels), puis échéance, puis étapes de projet sans date. Ainsi le bouton et les notifications ne se contredisent jamais. Si une tâche a une carte de rappel en cours, la route rend aussi son identifiant : « Je commence » ferme alors la carte, sinon une notification partirait pour une tâche déjà commencée. Le plan de Ma journée ne suffit pas : il est vide tant qu'aucune plage de travail n'est donnée.
-- **Fichiers du serveur** : `api/routes/planning.py`, une fonction pure et ses tests dans `core/signals/`, `infra/zap/baseline.yaml`, contrat OpenAPI.
+- **Fait autrement que prévu** : une seule proposition par tâche ; d'une tâche découpée, c'est la prochaine étape, sinon « Autre chose » montrerait cinq étapes du même devoir. Les tâches personnelles sans date passent à la fin, comme les étapes de projet. La raison est affichée sous le titre : le bouton « Pourquoi ? » de la maquette n'a plus d'objet. Aucune tâche ouverte : l'écran propose de noter une idée, un devoir ou un projet.
+- **Fichiers du serveur** : `api/routes/planning.py`, `core/signals/suggestions.py` (fonction pure et ses tests), `infra/zap/baseline.yaml`, contrat OpenAPI.
 
 ### 65c : devoir sans cours, projet daté
 
