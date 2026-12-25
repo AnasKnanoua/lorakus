@@ -758,6 +758,9 @@ class AssistantService:
                             cost += event.cost_usd
                             calls += 1
                             budget_warning = budget_warning or event.budget_warning
+                    # Limite de sortie atteinte, avant meme une demande d'outil peut-etre.
+                    truncated = result is not None and result.stop_reason == "max_tokens"
+                    cut = cut or truncated
                     if not uses or last:
                         break
                     messages.append(
@@ -766,10 +769,8 @@ class AssistantService:
                         )
                     )
                     results: list[ToolResult] = []
-                    # Limite de sortie atteinte : la derniere demande peut etre incomplete (ses
+                    # La derniere demande d'une reponse coupee peut etre incomplete (ses
                     # arguments illisibles deviennent {}). Elle n'est pas executee.
-                    truncated = result is not None and result.stop_reason == "max_tokens"
-                    cut = cut or truncated
                     for index, use in enumerate(uses, start=1):
                         if truncated and index == len(uses):
                             results.append(

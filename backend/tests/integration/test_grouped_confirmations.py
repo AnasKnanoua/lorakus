@@ -395,3 +395,13 @@ def test_a_reply_cut_in_the_middle_never_runs_its_last_request(
     whole, cut = requests(provider)[1].messages[-1].tool_results
     assert not whole.is_error and cut.is_error and "coupée" in cut.content
     assert text_of(events) == f"Valide.\n\n{CUT_SHORT}"
+
+
+@pytest.mark.parametrize("before", [(), (FakeReply("", tool_calls=_adds(2)),)], ids=["0", "2"])
+def test_a_reply_cut_before_any_request_is_told_too(
+    owner: TestClient, conversation: str, before: tuple[FakeReply, ...]
+) -> None:
+    use_model(owner, *before, FakeReply("Je propose aussi", stop_reason="max_tokens"))
+    events = send(owner, conversation, "Plusieurs choses")
+    assert len(of(events, "card")) == 2 * len(before)
+    assert text_of(events) == f"Je propose aussi\n\n{CUT_SHORT}"
