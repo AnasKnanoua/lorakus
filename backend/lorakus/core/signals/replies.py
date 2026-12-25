@@ -28,7 +28,9 @@ from lorakus.core.signals.models import InterventionRow, SignalRow
 from lorakus.core.signals.policy import TEST_SIGNAL
 from lorakus.core.signals.postpone import (
     Comeback,
+    LaterOn,
     TaskUrgency,
+    later_on,
     lock_budget,
     postpone,
     propose,
@@ -67,6 +69,7 @@ class ReminderView:
     body: str
     notified: bool  # une notification est partie
     context: TaskUrgency
+    later: LaterOn | None  # repousse : quand il revient
 
 
 async def answerable(session: AsyncSession, now: datetime) -> list[ReminderView]:
@@ -98,7 +101,11 @@ async def answerable(session: AsyncSession, now: datetime) -> list[ReminderView]
             continue  # tache supprimee entre-temps : plus de rappel
         if context.task is not None and context.task.status != "open":
             continue
-        views.append(ReminderView(row.id, row.title, row.body, row.id in notified, context))
+        views.append(
+            ReminderView(
+                row.id, row.title, row.body, row.id in notified, context, later_on(row, now)
+            )
+        )
     return views
 
 

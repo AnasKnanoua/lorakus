@@ -118,6 +118,10 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- « Plus tard » : la réponse se voit et se redit (`fix`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, amendement de l'ADR 0044. Deux défauts vus par Anas en production :
+  - La réponse remplace la carte touchée (heure en grand, raison, « Autre heure »), et chaque rappel garde la sienne. La notification d'un rappel sans tâche ouvre un écran avec « C'est fait » et « Plus tard ».
+  - Le chat donne la prochaine notification de tout rappel repoussé, ou pourquoi il n'y en aura pas.
+  - **À mesurer avec le vrai modèle** : 2 nouveaux cas du chat (48 au total, 15 de sécurité et 33 de qualité).
 - PR 64a, « rappelle-moi de… » (`feat`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, D-AA, amendements des ADR 0044 et 0040 :
   - **Un signal du Core** `core.reminder` (`lorakus/core/reminders/`) : ni table, ni route, ni écran de plus. Carte dans Ma journée et notification à l'heure dite, une seule fois, nuit comprise ; « Plus tard » en donne une nouvelle (D-Y).
   - **Le modèle rend des mots, le code calcule** (`when.py`) ; heure absente, floue ou passée : une question. Chat : carte de confirmation, date figée avant la carte (`ToolSpec.freeze`). Telegram : pas de carte, la réponse redit la date, « annule » retire le dernier.

@@ -84,7 +84,7 @@ describe("à noter", () => {
     },
   );
 
-  it("OK ferme la carte, Plus tard la cache", async () => {
+  it("OK ferme la carte, Plus tard la remplace", async () => {
     const at = "2026-11-23T14:30:00Z";
     const state = installFakeApi({
       loggedIn: true,
@@ -103,16 +103,76 @@ describe("à noter", () => {
     });
     const second = within(screen.getByRole("list", { name: "À noter" }));
     await user.click(second.getByRole("button", { name: "Plus tard" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("list", { name: "À noter" })).toBeNull();
-    });
-    // La liste est vide, l'heure choisie reste dite.
-    expect(screen.getByText(/^Nouvelle notification .*quand ton agenda se libère\.$/)).toBeVisible();
+    expect(await second.findByRole("status")).toHaveTextContent(/^Nouvelle notification .* Quand ton agenda se libère\.$/);
+    expect(second.queryByText(EXAM.body)).toBeNull(); // la réponse a pris la place de la carte
     expect(state.requests.map((r) => r.path)).toEqual(
       expect.arrayContaining(["/api/v1/notifications/cards/r1/close", "/api/v1/notifications/cards/r2/later"]),
     );
     // Une carte n'est marquée vue qu'une fois, même relue après chaque réponse.
     expect(state.requests.filter((r) => r.path.endsWith("/seen"))).toHaveLength(2);
+  });
+
+  it("deux « Plus tard » à la suite : chaque rappel garde sa réponse, à sa place", async () => {
+    // Le cas d'Anas : « boire de l'eau » puis la révision. La première réponse s'effaçait.
+    const WATER = { ...HOMEWORK, id: "r1", module: "core", title: "Boire de l'eau", body: "Demandé à 15:00." };
+    const REVISION = { ...HOMEWORK, id: "r3", module: "revision", title: "Session de révision", url: "/revisions" };
+    const hours = ["2026-11-23T13:05:00Z", "2026-11-23T13:20:00Z"]; // 16 h 05 et 16 h 20 à Ankara
+    const state = installFakeApi({
+      loggedIn: true,
+      reminders: [WATER, REVISION, EXAM],
+      later: (hour) => {
+        const at = hour === null ? (hours.shift() ?? "") : "2026-11-23T18:00:00Z";
+        return { returns_at: at, why: hour === null ? "rien dans ton agenda à ce moment" : null, notify_at: at };
+      },
+    });
+    const { queryClient } = renderApp("/today");
+    const user = userEvent.setup();
+    const list = within(await screen.findByRole("list", { name: "À noter" }));
+    const item = (index: number) => list.getAllByRole("listitem")[index] as HTMLElement;
+    const reads = () => state.requests.filter((r) => r.path === "/api/v1/notifications/cards").length;
+
+    await user.click(within(item(0)).getByRole("button", { name: "Plus tard" }));
+    await within(item(0)).findByRole("status");
+    expect(within(item(0)).getByText("Boire de l'eau")).toHaveFocus();
+    await user.click(within(item(1)).getByRole("button", { name: "Plus tard" }));
+    await within(item(1)).findByRole("status");
+    await waitFor(() => {
+      expect(reads()).toBeGreaterThan(2);
+    });
+    expect(list.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/^Boire de l'eauNouvelle notification .*à 16:05 Rien dans ton agenda à ce moment\.Autre heure$/),
+      expect.stringMatching(/^Session de révisionNouvelle notification .*à 16:20 Rien dans ton agenda à ce moment\.Autre heure$/),
+      expect.stringContaining("Partiel"),
+    ]);
+    expect((await axe.run(document.body)).violations).toEqual([]);
+
+    // Une autre heure ne change que sa carte.
+    await user.click(within(item(0)).getByRole("button", { name: "Autre heure" }));
+    await user.type(within(item(0)).getByLabelText("Autre heure"), "21:00");
+    await user.click(within(item(0)).getByRole("button", { name: "Choisir" }));
+    await waitFor(() => {
+      expect(within(item(0)).getByRole("status")).toHaveTextContent(/à 21:00$/);
+    });
+    expect(within(item(1)).getByRole("status")).toHaveTextContent(/à 16:20/);
+
+    // Revenue à son heure, la carte reprend sa place et ses boutons.
+    state.reminders = [REVISION, EXAM];
+    await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
+    await waitFor(() => {
+      expect(list.getByRole("link", { name: "Ouvrir : Session de révision" })).toBeVisible();
+    });
+    expect(list.getAllByRole("status")).toHaveLength(1);
+  });
+
+  it("un « Plus tard » perdu laisse la carte et le dit", async () => {
+    const state = installFakeApi({ loggedIn: true, reminders: [HOMEWORK] });
+    renderApp("/today");
+    const user = userEvent.setup();
+    const list = within(await screen.findByRole("list", { name: "À noter" }));
+    state.reminders = [];
+    await user.click(list.getByRole("button", { name: "Plus tard" }));
+    expect(await screen.findByText("Ta réponse n'a pas pu être enregistrée. Réessaie.")).toBeVisible();
+    expect(list.getByText(HOMEWORK.body)).toBeVisible();
   });
 
   it("explique un rappel : règle, faits, décisions, sans modèle de langage", async () => {

@@ -238,3 +238,11 @@ Si aucun canal n'est actif, la carte du chat et la réponse Telegram préviennen
 **Un rappel repoussé** se liste, se déplace et s'annule comme les autres, à l'heure de sa prochaine notification.
 
 **Limites connues** : au-delà de 10 notifications prévues le même jour, un rappel est créé sans avertissement et part à minuit ; changer le fuseau du compte ne déplace pas un rappel déjà créé ; un redémarrage du worker oublie la question en attente, et un « annule » relu juste après pourrait retirer aussi le rappel précédent (la réponse dit lequel) ; un rappel créé sur Telegram puis déplacé dans le chat ne s'annule plus par « annule » ; pas de rappel répété (« tous les lundis »).
+
+## Amendement du 2026-12-25 : la réponse à « Plus tard » se voit et se redit
+
+Deux défauts vus en production, après deux « Plus tard » à la suite (un rappel demandé, puis la révision). Les deux notifications étaient bien prévues ; Lorakus le disait mal.
+
+- **Dans Ma journée**, la réponse prend la place de la carte touchée : l'heure en grand, la raison dessous, « Autre heure ». Chaque rappel garde la sienne jusqu'à ce que la carte revienne. Avant, une seule ligne grise sous la liste, effacée par le « Plus tard » suivant. En quittant la page, ces réponses disparaissent : le chat les redit.
+- **La notification d'un rappel sans tâche** ouvre le même écran que les autres, avec « C'est fait » (ferme le rappel) et « Plus tard ». Avant, l'écran n'avait aucun bouton. La révision ouvre toujours sa page.
+- **Dans le chat**, tout rappel repoussé donne sa prochaine notification, quel que soit son module, à la place de « notifié ». S'il n'y en aura pas, la raison est dite : le rappel s'arrête avant, aucun appareil, notifications du jour prises, donnée sensible, ou réponse donnée depuis. Elle est enregistrée au moment du report (`outcome`), donc « Pourquoi ? » la donne aussi. La liste est coupée, et le dit, plutôt que de dépasser la limite des outils.
