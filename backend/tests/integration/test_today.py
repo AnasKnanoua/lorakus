@@ -130,7 +130,8 @@ def test_an_empty_day(owner: TestClient) -> None:
     body = today(owner)
     assert (body["day"], body["timezone"]) == ("2026-11-18", "Europe/Istanbul")
     assert datetime.fromisoformat(body["generated_at"]) == NOW
-    assert body["frame"] is None  # rien de dit : aucune heure supposee
+    # Rien de dit, rien a faire : aucune plage, et la page dit pourquoi.
+    assert (body["frame"], body["note"]) == (None, "Aucune tâche à faire : rien à proposer.")
     assert (body["agenda"], body["plan"], body["unplanned"], body["unestimated"]) == (
         [],
         [],
@@ -195,22 +196,26 @@ def test_the_day_shows_agenda_plan_overdue_and_upcoming(owner: TestClient) -> No
         (ids["late"], "08:00", "09:00", 60),
         (ids["tonight"], "12:00", "12:30", 30),
         (ids["homework"], "12:45", "13:30", 45),
-        (ids["homework"], "15:00", "17:00", 120),
-        (ids["homework"], "17:15", "17:30", 15),
-        (ids["week"], "17:45", "18:30", 45),
-        (ids["far"], "18:45", "19:30", 45),
+        (ids["homework"], "15:00", "16:00", 60),
+        (ids["homework"], "16:15", "17:15", 60),
+        (ids["homework"], "17:30", "17:45", 15),
+        (ids["week"], "18:00", "18:45", 45),
+        (ids["far"], "19:00", "19:45", 45),
+        (ids["errand"], "20:00", "21:00", 60),
     ]
-    assert body["planned_minutes"] == 60 + 30 + 180 + 45 + 45 == 360
+    assert body["planned_minutes"] == 60 + 30 + 180 + 45 + 45 + 60 == 420
     assert body["unplanned"] == []
-    # La tache sans duree n'est pas placee : elle est « a estimer ».
+    # La tache sans duree compte pour 1 h, et la page le dit.
     [waiting] = body["unestimated"]
     assert (waiting["id"], waiting["title"], waiting["estimate_minutes"]) == (
         ids["errand"],
         "Courses",
         None,
     )
+    assert body["note"] is None  # il a donne sa journee : Lorakus n'a rien a proposer
     assert body["frame"] == {
         "off": False,
+        "proposed": False,
         "starts_at": at(8).isoformat().replace("+00:00", "Z"),
         "ends_at": at(22).isoformat().replace("+00:00", "Z"),
         "breaks": [],
@@ -236,7 +241,7 @@ def test_the_day_shows_agenda_plan_overdue_and_upcoming(owner: TestClient) -> No
     ]
 
 
-def test_a_task_without_duration_is_listed_to_estimate_never_placed(owner: TestClient) -> None:
+def test_a_task_without_duration_counts_for_one_hour(owner: TestClient) -> None:
     ankara(owner)
 
     async def _seed(session: Any, user: uuid.UUID) -> None:
@@ -246,11 +251,14 @@ def test_a_task_without_duration_is_listed_to_estimate_never_placed(owner: TestC
 
     seed(_seed)
     body = today(owner)
-    assert [(b["task"]["title"], b["minutes"]) for b in body["plan"]] == [("Lecture", 45)]
+    assert [(b["task"]["title"], b["minutes"]) for b in body["plan"]] == [
+        ("Lecture", 45),
+        ("Courses", 60),
+    ]
     assert [t["title"] for t in body["unestimated"]] == ["Courses"]
 
 
-def test_without_a_frame_the_day_proposes_nothing_but_keeps_deadlines(owner: TestClient) -> None:
+def test_without_a_frame_lorakus_proposes_one_and_records_nothing(owner: TestClient) -> None:
     ankara(owner)
 
     async def _seed(session: Any, user: uuid.UUID) -> None:
@@ -258,9 +266,18 @@ def test_without_a_frame_the_day_proposes_nothing_but_keeps_deadlines(owner: Tes
         await add_task(session, user, NewTask("Lecture", DAY, 45))
 
     seed(_seed)
+    before = asyncio.run(migrator_sql(SNAPSHOT))
     body = today(owner)
-    assert (body["frame"], body["plan"], body["planned_minutes"]) == (None, [], 0)
-    assert [(u["task"]["title"], u["minutes"]) for u in body["unplanned"]] == [("Lecture", 45)]
+    assert asyncio.run(migrator_sql(SNAPSHOT)) == before
+    # Cours de 9 h a 12 h et de 13 h 30 a 15 h : une demi-heure apres le second.
+    assert (body["frame"]["proposed"], body["frame"]["off"]) == (True, False)
+    assert (local(body["frame"]["starts_at"]), local(body["frame"]["ends_at"])) == (
+        "15:30",
+        "16:15",
+    )
+    assert body["note"] == "Lorakus te propose de 15 h 30 à 16 h 15, en commençant par « Lecture »."
+    assert [(b["task"]["title"], b["minutes"]) for b in body["plan"]] == [("Lecture", 45)]
+    assert body["unplanned"] == []
     assert [t["title"] for t in body["upcoming"]] == ["Lecture"]
     assert len(body["agenda"]) == 3  # l'agenda reste visible
 
@@ -276,9 +293,14 @@ def test_a_day_off_proposes_nothing(owner: TestClient) -> None:
 
     seed(_seed)
     body = today(owner)
-    assert body["frame"] == {"off": True, "starts_at": None, "ends_at": None, "breaks": []}
-    assert body["plan"] == []
-    assert [u["minutes"] for u in body["unplanned"]] == [45]
+    assert body["frame"] == {
+        "off": True,
+        "proposed": False,
+        "starts_at": None,
+        "ends_at": None,
+        "breaks": [],
+    }
+    assert (body["plan"], body["unplanned"], body["note"]) == ([], [], None)  # sa decision
 
 
 def test_breaks_show_in_the_frame_and_are_kept_free(owner: TestClient) -> None:
@@ -297,9 +319,11 @@ def test_breaks_show_in_the_frame_and_are_kept_free(owner: TestClient) -> None:
         for b in body["frame"]["breaks"]
     ] == [("meal", "Repas", "12:30", "13:15"), ("sport", "Sport", "18:00", "19:00")]
     assert [(local(b["starts_at"]), local(b["ends_at"])) for b in body["plan"]] == [
-        ("10:00", "12:00"),
-        ("13:15", "15:15"),
-        ("15:30", "16:30"),
+        ("10:00", "11:00"),
+        ("11:15", "12:15"),
+        ("13:15", "14:15"),
+        ("14:30", "15:30"),
+        ("15:45", "16:45"),
     ]
 
 
@@ -328,13 +352,14 @@ def test_a_night_of_work_is_still_the_same_day_after_midnight(owner: TestClient)
     assert [e["title"] for e in body["agenda"]] == ["Garde"]  # dans la nuit, pas le cours de 9 h
     assert [(local(b["starts_at"]), local(b["ends_at"])) for b in body["plan"]] == [
         ("02:00", "03:00"),
-        ("03:30", "05:00"),
+        ("03:30", "04:30"),
     ]
-    assert [u["minutes"] for u in body["unplanned"]] == [300 - 60 - 90]
-    # La nuit finie, on passe au jour suivant : sans cadre, rien n'est propose.
+    assert [u["minutes"] for u in body["unplanned"]] == [300 - 60 - 60]
+    # La nuit finie, on passe au jour suivant : Lorakus propose, apres le cours et le repos.
     fix_now(owner, at(5, 0, tomorrow))
     body = today(owner)
-    assert (body["day"], body["frame"], body["plan"]) == ("2026-11-19", None, [])
+    assert (body["day"], body["frame"]["proposed"]) == ("2026-11-19", True)
+    assert local(body["plan"][0]["starts_at"]) == "10:30"
 
 
 def test_what_does_not_fit_is_listed_with_the_time_left(owner: TestClient) -> None:
@@ -357,14 +382,24 @@ def test_what_does_not_fit_is_listed_with_the_time_left(owner: TestClient) -> No
         (str(small), 40),
     ]
 
-    fix_now(owner, at(22, 30))  # plage de travail finie : plus de plan, tout reste
+    # Plage de travail finie, mais un devoir est a rendre ce soir : lui seul revient.
+    fix_now(owner, at(22, 30))
     body = today(owner)
-    assert body["frame"] is not None
-    assert (body["plan"], body["planned_minutes"]) == ([], 0)
-    assert [(u["task"]["id"], u["minutes"]) for u in body["unplanned"]] == [
-        (str(big), 180),
-        (str(small), 40),
-    ]
+    assert body["frame"]["proposed"] is True
+    assert body["note"] == (
+        "Lorakus te propose de 22 h 45 à 23 h 45, en commençant par « Gros devoir ». "
+        "Une échéance est trop proche pour attendre."
+    )
+    assert [(b["task"]["id"], local(b["starts_at"])) for b in body["plan"]] == [(str(big), "22:45")]
+    assert body["unplanned"] == []
+    # Minuit passe trop vite pour un bloc : sa plage reste affichee, et demain est propose.
+    fix_now(owner, at(23, 40))
+    body = today(owner)
+    assert (body["frame"]["proposed"], body["plan"], body["unplanned"]) == (False, [], [])
+    # Demain, la lecture est a rendre et le gros devoir en retard ne laisserait pas sa place.
+    assert body["note"] == (
+        "Ta plage de travail est finie. Demain, commence à 10 h par « Lecture »."
+    )
     assert body["day"] == "2026-11-18"
 
 
@@ -519,8 +554,8 @@ def test_scenario_2_the_homework_added_in_the_chat_shows_in_courses_and_today(
         (b["task"]["id"], local(b["starts_at"]), local(b["ends_at"])) for b in body["plan"]
     ] == [
         (due["id"], "08:00", "09:00"),
-        (due["id"], "12:00", "13:30"),
-        (due["id"], "15:00", "15:30"),
+        (due["id"], "12:00", "13:00"),
+        (due["id"], "15:00", "16:00"),
     ]
     assert body["planned_minutes"] == 180
     # Rien n'a ete ecrit dans l'agenda : il ne contient que les creneaux de sa source.

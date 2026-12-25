@@ -30,9 +30,9 @@ export const ORGANISE_MESSAGE = "Organise ma journée.";
  * Page « Ma journée » (PR 47 et 49, docs/frontend.md) : le cadre du jour, l'agenda et le plan
  * proposé sur une seule ligne de temps, puis ce qu'il faut estimer, ce qui ne tient pas, les
  * retards et les échéances de la semaine. Le plan est une proposition du serveur, recalculée
- * à chaque lecture et jamais écrite dans l'agenda. Aucune heure n'est supposée : sans cadre,
- * rien n'est placé, et la page propose d'en parler à Lorakus. Jour, heures et retards viennent
- * du serveur (fuseau du compte).
+ * à chaque lecture et jamais écrite dans l'agenda. Sans horaires donnés, le serveur choisit une
+ * plage (`frame.proposed`, D-AD) et sa phrase (`note`) le dit ; on en discute avec Lorakus.
+ * Jour, heures et retards viennent du serveur (fuseau du compte).
  */
 export function TodayScreen() {
   const today = useQuery(todayQuery);
@@ -88,7 +88,6 @@ function Day({ data }: { data: Today }) {
   ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 
   const frame = data.frame;
-  const over = frame?.ends_at != null && new Date(frame.ends_at).getTime() <= new Date(data.generated_at).getTime();
   return (
     <div className="flex flex-col gap-7">
       <Reminders timeZone={data.timezone} />
@@ -108,11 +107,7 @@ function Day({ data }: { data: Today }) {
           <p className="px-3 text-base text-ink-muted">
             {frame?.off
               ? "Pas de travail aujourd'hui : rien n'est proposé."
-              : over
-                ? "Ta plage de travail est finie."
-                : frame === null
-                  ? "Rien dans ton agenda aujourd'hui."
-                  : "Rien de prévu aujourd'hui."}
+              : "Rien de prévu aujourd'hui."}
           </p>
         ) : (
           <ol aria-label="Déroulé de la journée" className="flex flex-col gap-0.5">
@@ -143,31 +138,44 @@ function Day({ data }: { data: Today }) {
         )}
       </Section>
 
+      {data.tomorrow && data.tomorrow.plan.length > 0 && (
+        <Section title="Demain">
+          <ol aria-label="Déroulé de demain" className="flex flex-col gap-0.5">
+            {data.tomorrow.plan.map((block) => (
+              <BlockLine key={block.starts_at} block={block} timeZone={data.timezone} />
+            ))}
+          </ol>
+        </Section>
+      )}
+
       {data.unestimated.length > 0 && (
-        <Section title="À estimer">
+        <Section title="Durées supposées">
           <TaskList
-            label="À estimer"
+            label="Durées supposées"
             items={data.unestimated.map((task) => ({
               task,
-              detail: ["durée inconnue", dueText(task)].filter(Boolean).join(" · pour "),
+              detail: ["je compte 1 h", dueText(task)].filter(Boolean).join(" · pour "),
             }))}
           />
           <p className="px-3 pt-2 text-sm text-ink-faint">
-            Sans durée, une tâche n'est jamais placée. Dis à Lorakus combien de temps elle te prendra, ou
-            demande-lui de l'estimer.
+            Si c'est plus long ou plus court, dis-le à Lorakus : il refait le plan.
           </p>
         </Section>
       )}
 
       {data.unplanned.length > 0 && (
-        <Section title="Pas de place aujourd'hui">
+        <Section title="À finir un autre jour">
           <TaskList
-            label="Pas de place aujourd'hui"
+            label="À finir un autre jour"
             items={data.unplanned.map((left) => ({
               task: left.task,
               detail: `reste ${duration(left.minutes)}`,
             }))}
           />
+          <p className="px-3 pt-2 text-sm text-ink-faint">
+            Ça ne tient pas dans tes horaires d'aujourd'hui. Tu n'as rien à faire : Lorakus le reproposera les
+            prochains jours. Pour le finir aujourd'hui, dis-lui que tu travailles plus longtemps.
+          </p>
         </Section>
       )}
 
@@ -195,22 +203,26 @@ function Day({ data }: { data: Today }) {
 }
 
 /**
- * Le cadre du jour (PR 49) : ce que tu as dit à Lorakus de ta journée. Il se donne en
- * conversation (une carte demande confirmation) ; ici on le lit, on peut l'effacer, et
- * « Organiser ma journée avec Lorakus » ouvre une conversation qui commence par là.
+ * Le cadre du jour (PR 49) : ce que tu as dit à Lorakus de ta journée, sinon ce qu'il te
+ * propose (D-AD). Il se donne ou se confirme en conversation (une carte demande confirmation) ;
+ * ici on le lit, on peut effacer ses propres horaires, et « Organiser ma journée avec Lorakus »
+ * ouvre une conversation qui commence par là.
  */
 function FrameBar({ data }: { data: Today }) {
   const queryClient = useQueryClient();
   const conversation = useStartConversation();
   const [clearing, setClearing] = useState(false);
   const frame = data.frame;
+  // Une plage proposée n'est enregistrée nulle part : rien à effacer.
+  const given = frame !== null && !frame.proposed;
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-raised px-4 py-3.5">
       <div className="flex items-start gap-2">
         <p className={cn("min-w-0 flex-1 pt-1 text-base", frame ? "text-ink" : "text-ink-muted")}>
-          {frameText(frame, data)}
+          {data.note ?? frameText(frame, data)}
+          {data.warning && <span className="mt-2 block text-sm text-danger">{data.warning}</span>}
         </p>
-        {frame && (
+        {given && (
           <Button
             variant="quiet"
             size="sm"
@@ -225,7 +237,7 @@ function FrameBar({ data }: { data: Today }) {
       </div>
       <div>
         <Button
-          variant={frame ? "outline" : "primary"}
+          variant={given ? "outline" : "primary"}
           size="sm"
           disabled={conversation.busy}
           onClick={() => void conversation.start(ORGANISE_MESSAGE)}
@@ -243,7 +255,7 @@ function FrameBar({ data }: { data: Today }) {
         onOpenChange={setClearing}
         tone="plain"
         title="Effacer le cadre d'aujourd'hui ?"
-        description="Plus aucun créneau ne sera proposé aujourd'hui, tant que tu n'auras pas redit à Lorakus quand tu travailles."
+        description="Tes horaires d'aujourd'hui seront oubliés : Lorakus t'en proposera d'autres."
         confirmLabel="Effacer"
         failure="Impossible d'effacer le cadre du jour. Réessaie."
         onConfirm={async () => {
@@ -257,7 +269,7 @@ function FrameBar({ data }: { data: Today }) {
 
 function frameText(frame: DayFrame | null, data: Today): string {
   if (frame === null) {
-    return "Tu n'as pas encore dit quand tu travailles aujourd'hui : rien n'est placé, aucune heure n'est supposée.";
+    return "Rien n'est proposé aujourd'hui.";
   }
   // Un jour sans travail n'a pas d'horaires (contrainte du serveur).
   if (frame.starts_at == null || frame.ends_at == null) return "Pas de travail aujourd'hui.";
@@ -328,6 +340,7 @@ function BlockLine({ block, timeZone }: { block: PlanBlock; timeZone: string }) 
         {/* Sur deux lignes au besoin : l'echeance ne doit pas etre coupee sur un telephone. */}
         <span className={cn("block text-sm", block.task.overdue ? "text-danger" : "text-ink-muted")}>
           Proposé · {duration(block.minutes)}
+          {block.task.estimate_minutes == null ? " (durée supposée)" : ""}
           {due ? ` · pour ${due}` : ""}
         </span>
       </span>

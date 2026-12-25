@@ -5,8 +5,8 @@ Les actions suggerees ne sont JAMAIS executees par le specialiste : elles passen
 outils, donc par la confirmation de l'utilisateur.
 
 Question de clarification (PR 50, ADR 0026 amende) : un rapport peut porter UNE question a
-poser a l'utilisateur, seulement si sa reponse change le resultat (« quand travailles-tu
-aujourd'hui ? » quand rien ne peut etre place sans elle). Le Majordome la pose telle quelle ;
+poser a l'utilisateur, seulement si sa reponse change le resultat. Personne n'en pose
+aujourd'hui : le Sergent propose au lieu de demander (D-AD). Le Majordome la pose telle quelle ;
 le specialiste ne la pose jamais lui-meme.
 """
 

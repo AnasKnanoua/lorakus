@@ -4,6 +4,7 @@
 par une carte du chat.
 
 `GET /today` rend la journee : agenda, plan propose par le planificateur, retards, echeances.
+Sans cadre donne, Lorakus en propose un (`frame.proposed`, D-AD), jamais enregistre.
 Le plan est une PROPOSITION recalculee a chaque lecture : rien n'est ecrit, ni dans l'agenda
 ni ailleurs. La transaction est mise en lecture seule : meme un defaut futur du code ne
 pourrait pas ecrire depuis cette route.
@@ -26,6 +27,7 @@ from sqlalchemy import text
 from lorakus.api.auth import client_ip, current_user
 from lorakus.core.identity.service import CurrentUser
 from lorakus.core.planning.days import BREAK_LABEL, BreakKind, DayFrame, clear_frame
+from lorakus.core.planning.planner import DayPlan
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
     AgendaView,
@@ -124,26 +126,44 @@ class BreakOut(BaseModel):
 
 
 class FrameOut(BaseModel):
-    """Le cadre du jour donne par l'utilisateur. `off` : pas de travail ce jour-la ; sinon la
-    plage de travail (elle peut finir le lendemain) et ses pauses."""
+    """Le cadre du jour, donne par l'utilisateur ou propose par Lorakus (`proposed`). `off` :
+    pas de travail ce jour-la ; sinon la plage de travail (elle peut finir le lendemain) et
+    ses pauses."""
 
     off: bool
+    proposed: bool
     starts_at: datetime | None
     ends_at: datetime | None
     breaks: list[BreakOut]
+
+
+class TomorrowOut(BaseModel):
+    """Le lendemain : son cadre (donne ou propose) et ses blocs."""
+
+    day: date
+    frame: FrameOut
+    plan: list[PlanBlockOut]
 
 
 class TodayOut(BaseModel):
     day: date
     timezone: str
     generated_at: datetime
-    # None : l'utilisateur n'a pas dit quand il travaille ce jour-la ; aucun creneau propose.
+    # None : ni donne, ni propose (`note` dit pourquoi).
     frame: FrameOut | None
+    # Ce que Lorakus propose, en une phrase ; None quand l'utilisateur a donne sa journee.
+    note: str | None
+    # Travail a rendre aujourd'hui ou demain qui ne tient plus, et quoi faire ; None : tout va.
+    warning: str | None
     agenda: list[AgendaEntryOut]
     plan: list[PlanBlockOut]
     planned_minutes: int
+    # Le plan de demain, seulement quand rien n'est propose aujourd'hui.
+    tomorrow: TomorrowOut | None
+    # Ce qui ne tient pas dans la plage DONNEE ; vide si elle est proposee : le reste
+    # attend son jour, et `warning` dit ce qui ne peut pas attendre.
     unplanned: list[LeftoverOut]
-    # Taches sans duree : jamais placees, Lorakus demande combien de temps elles prendront.
+    # Taches sans duree : 1 h est comptee.
     unestimated: list[TaskOut]
     overdue: list[TaskOut]
     upcoming: list[TaskOut]
@@ -178,6 +198,7 @@ def _frame(frame: DayFrame | None) -> FrameOut | None:
         return None
     return FrameOut(
         off=frame.off,
+        proposed=frame.proposed,
         starts_at=frame.start,
         ends_at=frame.end,
         breaks=[
@@ -187,26 +208,43 @@ def _frame(frame: DayFrame | None) -> FrameOut | None:
     )
 
 
+def _blocks(view: TodayView, plan: DayPlan) -> list[PlanBlockOut]:
+    return [
+        PlanBlockOut(
+            task=_task(view.tasks[str(b.task_id)], view.day),
+            starts_at=b.start,
+            ends_at=b.end,
+            minutes=b.minutes,
+        )
+        for b in plan.blocks
+    ]
+
+
+def _tomorrow(view: TodayView) -> TomorrowOut | None:
+    plan = view.following
+    frame = None if plan is None else _frame(plan.frame)
+    if plan is None or plan.frame is None or frame is None:
+        return None
+    return TomorrowOut(day=plan.frame.day, frame=frame, plan=_blocks(view, plan))
+
+
 def _out(view: TodayView) -> TodayOut:
+    frame = view.plan.frame
     return TodayOut(
         day=view.day,
         timezone=view.timezone,
         generated_at=view.now,
         frame=_frame(view.plan.frame),
+        note=view.note,
+        warning=view.warning,
         agenda=[_entry(e) for e in view.agenda],
-        plan=[
-            PlanBlockOut(
-                task=_task(view.tasks[str(b.task_id)], view.day),
-                starts_at=b.start,
-                ends_at=b.end,
-                minutes=b.minutes,
-            )
-            for b in view.plan.blocks
-        ],
+        plan=_blocks(view, view.plan),
         planned_minutes=view.plan.planned_minutes,
+        tomorrow=_tomorrow(view),
         unplanned=[
             LeftoverOut(task=_task(view.tasks[str(left.task_id)], view.day), minutes=left.minutes)
             for left in view.plan.leftovers
+            if view.plan.window is not None and not (frame is None or frame.proposed)
         ],
         unestimated=[_task(c.task, view.day) for c in view.plan.unestimated],
         overdue=[_task(t, view.day) for t in view.overdue],
@@ -243,7 +281,7 @@ async def next_tasks(user: User, database: Db, now: Now) -> list[NextTaskOut]:
 
 @router.delete("/days/{day}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_day(day: date, request: Request, user: User, database: Db) -> Response:
-    """Efface le cadre d'un jour : plus aucun creneau propose ce jour-la."""
+    """Efface le cadre d'un jour : Lorakus en propose un de nouveau."""
     async with database.transaction(user.id) as session:
         removed = await clear_frame(session, user.id, day, client_ip(request))
     if not removed:

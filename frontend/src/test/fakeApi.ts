@@ -155,9 +155,12 @@ export function emptyToday(overrides: Partial<FakeToday> = {}): FakeToday {
     timezone: "Europe/Istanbul",
     generated_at: "2026-11-18T04:30:00Z",
     frame: null,
+    note: "Aucune tâche à faire : rien à proposer.",
+    warning: null,
     agenda: [],
     plan: [],
     planned_minutes: 0,
+    tomorrow: null,
     unplanned: [],
     unestimated: [],
     overdue: [],
@@ -628,7 +631,21 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       if (today === null || today.day !== wanted || today.frame === null) {
         return json(404, { detail: "Aucun cadre pour ce jour." });
       }
-      state.today = { ...today, frame: null, plan: [], planned_minutes: 0 };
+      // Sans horaires donnés, le serveur propose les siens (D-AD).
+      state.today = {
+        ...today,
+        frame: {
+          off: false,
+          proposed: true,
+          starts_at: "2026-11-18T07:00:00Z",
+          ends_at: "2026-11-18T09:15:00Z",
+          breaks: [],
+        },
+        note: "Lorakus te propose de 10 h à 12 h 15.",
+        plan: [],
+        planned_minutes: 0,
+        unplanned: [],
+      };
       state.clearedDays.push(wanted);
       return new Response(null, { status: 204 });
     }
