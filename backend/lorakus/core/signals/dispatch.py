@@ -198,13 +198,14 @@ async def _surroundings(
     tz = await user_timezone(session)
     today = local_today(now, tz)
     start, next_day = day_bounds(today, tz)
-    others = await promised(session, row.id)
+    others = await promised(session, row.id, budget=True)
     # Urgence : seulement pour un signal lie a une tache qui a une echeance (meme calcul que
     # pour juger une reponse a un rappel : postpone.task_urgency).
     context = await task_urgency(session, row, now)
     return Surroundings(
         next_day_start=next_day,
-        pushes_today=await pushes_between(session, start, next_day),
+        pushes_today=await pushes_between(session, start, next_day, budget=False),
+        budget_used=await pushes_between(session, start, next_day, budget=True),
         reserved_today=sum(start <= moment < next_day for moment in others),
         devices=devices,
         urgency=context.urgency,
@@ -231,6 +232,7 @@ def _record(decision: Decision, around: Surroundings) -> dict[str, Any]:
     return {
         "reason": decision.reason,
         "pushes_today": around.pushes_today,
+        "budget_used": around.budget_used,
         "reserved_today": around.reserved_today,
         "devices": around.devices,
         "urgency": {

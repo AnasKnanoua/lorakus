@@ -7,11 +7,13 @@ le Core (lorakus.core.signals.verdict, des regles, aucun modele) ; le modele le 
 ensuite, sans pouvoir le changer.
 
 - `assistant.list_reminders` (read) : les rappels ouverts, leur urgence et l'heure limite
-  pour commencer. Titres passes par inert() : ce sont des donnees.
+  pour commencer ; et ceux que l'utilisateur a demandes et qui partiront plus tard (PR 64a,
+  remind_me_tools.py). Titres passes par inert() : ce sont des donnees.
 - `assistant.answer_reminder` (button) : la reponse de l'utilisateur. Effet limite au
   rappel, comme les boutons de sa carte (vu, repousse) ; jamais la tache.
 """
 
+import json
 import uuid
 from datetime import date, datetime
 from typing import Any, Final, Literal
@@ -22,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from lorakus.core.account.clock import local_instant
 from lorakus.core.account.dates import day_and_time, duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
+from lorakus.core.reminders.service import spoken, upcoming
 from lorakus.core.signals.postpone import TaskUrgency, describe
 from lorakus.core.signals.replies import (
     ReminderNotFoundError,
@@ -29,9 +32,13 @@ from lorakus.core.signals.replies import (
     answerable,
 )
 from lorakus.core.signals.verdict import Intent, latest_start
-from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
+from lorakus.core.tools.spec import MAX_RESULT_CHARS, ToolCall, ToolError, ToolSpec
 from lorakus_modules.assistant.prompts import inert
 
+# Rappels a venir montres au modele : 10 au plus, et tant que le resultat reste sous la limite
+# des outils (une lettre accentuee y compte pour six) ; le compte des autres est donne.
+MAX_UPCOMING: Final = 10
+REMARK_CHARS: Final = 200  # place gardee pour la remarque
 HOUR: Final = r"^([01]\d|2[0-3]):[0-5]\d$"
 INTENTS: Final[dict[str, Intent]] = {
     "reporter": "postpone",
@@ -111,12 +118,32 @@ def _facts(context: TaskUrgency, now: datetime) -> dict[str, Any]:
     return line
 
 
+async def _with_upcoming(call: ToolCall, now: datetime, found: dict[str, Any]) -> dict[str, Any]:
+    """Ajoute les rappels demandes encore a venir, le plus proche d'abord. Un rappel repousse
+    n'est montre qu'ici, avec l'heure de sa prochaine notification."""
+    pending = await upcoming(call.session, now)
+    if not pending:
+        return found
+    ids = {str(r.id) for r in pending}
+    found = {**found, "rappels": [r for r in found["rappels"] if r["id"] not in ids]}
+    tz = await user_timezone(call.session)
+    lines: list[dict[str, str]] = []
+    for r in pending[:MAX_UPCOMING]:
+        line = {"id": str(r.id), "texte": inert(r.text), "quand": spoken(r.at, now, tz)}
+        size = len(json.dumps({**found, "à venir": [*lines, line]}, default=str))
+        if size > MAX_RESULT_CHARS - REMARK_CHARS:
+            break
+        lines.append(line)
+    result = {**found, "à venir": lines}
+    if len(pending) > len(lines):
+        result["remarque"] = f"{len(pending)} à venir, seuls les {len(lines)} premiers sont listés."
+    return result
+
+
 async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
     now = call.ports.clock()
     reminders = await answerable(call.session, now)
-    if not reminders:
-        return {"rappels": [], "remarque": "Aucun rappel ouvert."}
-    return {
+    found: dict[str, Any] = {
         "rappels": [
             {
                 "id": str(view.id),
@@ -128,6 +155,10 @@ async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
             for view in reminders
         ]
     }
+    found = await _with_upcoming(call, now, found)
+    if not reminders and "à venir" not in found:
+        found["remarque"] = "Aucun rappel ouvert."
+    return found
 
 
 async def _answer(call: ToolCall, args: AnswerIn) -> dict[str, Any]:
@@ -171,8 +202,9 @@ REMINDER_TOOLS: Final = [
     ToolSpec(
         "assistant.list_reminders",
         "Lit les rappels ouverts (cartes « À noter » : échéances proches, retards), avec leur "
-        "urgence calculée et l'heure limite pour commencer. À lire avant de répondre quand "
-        "l'utilisateur parle d'un rappel ou y répond.",
+        "urgence calculée et l'heure limite pour commencer, et ceux qu'il a demandés et qui "
+        "viendront plus tard (« à venir »). À lire avant de répondre quand l'utilisateur parle "
+        "d'un rappel ou y répond, et avant d'en déplacer ou d'en annuler un.",
         "read",
         NoArgs,
         _list,

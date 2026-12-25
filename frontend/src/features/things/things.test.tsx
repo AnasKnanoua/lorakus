@@ -44,6 +44,13 @@ describe("la barre des trois endroits", () => {
     expect([...here].map((e) => [e.textContent, e.getAttribute("aria-current")])).toEqual([[name, current]]);
   });
 
+  it.each(["/", "/today"])("sur %s, un seul chemin mène à Quoi faire", async (path) => {
+    installFakeApi({ loggedIn: true });
+    renderApp(path);
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getAllByRole("link", { name: /Quoi faire/ })).toHaveLength(1);
+  });
+
   it("ne désigne aucun endroit sur l'accueil", async () => {
     installFakeApi({ loggedIn: true });
     renderApp("/");
