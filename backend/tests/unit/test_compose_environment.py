@@ -56,3 +56,19 @@ def test_a_variant_never_gives_a_secret_to_another_service(variant: Path) -> Non
     for name, service in (yaml.safe_load(text).get("services") or {}).items():
         for secret in (service or {}).get("environment") or {}:
             assert name in ALLOWED.get(secret, {name}), f"{secret} donne a {name}"
+
+
+def test_the_backup_image_uses_the_same_postgres_as_the_database() -> None:
+    """pg_dump vient de l'image de sauvegarde : meme empreinte que la base.
+
+    Dependabot ne met a jour que compose.yml : sans ce test, la sauvegarde resterait en silence
+    sur l'ancienne version (PR 102, PostgreSQL 18.7).
+    """
+    dockerfile = (COMPOSE.parent / "infra" / "backup" / "Dockerfile").read_text("utf-8")
+    pinned = [
+        line.removeprefix("ARG PG_IMAGE=")
+        for line in dockerfile.splitlines()
+        if line.startswith("ARG PG_IMAGE=")
+    ]
+    assert pinned == [_services()["postgres"]["image"]]
+    assert "@sha256:" in pinned[0]
