@@ -26,9 +26,11 @@ from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.account.clock import day_bounds
+from lorakus.core.account.dates import french_date
 from lorakus.core.events.bus import publish
 from lorakus.core.identity.service import audit
 from lorakus.core.planning.models import AgendaEntry, Task
+from lorakus.core.signals.deadline import retire_task_reminders
 
 TaskStatus = Literal["open", "done"]
 SourceKind = Literal["user", "conversation", "module"]
@@ -50,6 +52,9 @@ TASK_COMPLETED: Final = "planning.task_completed"
 # Evenement : l'UTILISATEUR a donne la duree estimee d'une tache d'un module (PR 49), pour
 # que le module garde la meme. Charge utile : task_id, owner_module, owner_ref.
 TASK_ESTIMATED: Final = "planning.task_estimated"
+# Evenement : l'UTILISATEUR a change l'echeance d'une tache d'un module (PR 64b), pour que le
+# module garde la meme. Charge utile : task_id, owner_module, owner_ref.
+TASK_MOVED: Final = "planning.task_moved"
 
 
 class InvalidTaskError(ValueError):
@@ -70,6 +75,11 @@ class TaskStateError(Exception):
 
 class DuplicateTaskError(Exception):
     """Une tache personnelle ouverte porte deja ce titre (casse ignoree) et cette echeance."""
+
+
+class MoveRefusedError(Exception):
+    """Echeance refusee (la meme, un doublon, une etape apres sa tache) : message en francais,
+    montre tel quel a l'utilisateur."""
 
 
 class InvalidAgendaEntryError(ValueError):
@@ -408,6 +418,102 @@ async def set_estimate(
     return await get_task(session, task_id)
 
 
+async def open_steps(session: AsyncSession, task_id: uuid.UUID) -> list[TaskView]:
+    """Etapes encore ouvertes d'une tache, dans l'ordre de travail."""
+    rows = await session.scalars(
+        select(Task)
+        .where(Task.parent_id == task_id, Task.status == "open")
+        .order_by(Task.step_number.asc().nulls_last(), Task.created_at, Task.id)
+    )
+    return [_view(step) for step in rows]
+
+
+async def check_move(session: AsyncSession, task: Task | TaskView, due_on: date) -> None:
+    """Refuse une nouvelle echeance impossible ; le meme controle avant la carte et au clic."""
+    if task.due_on == due_on:
+        raise MoveRefusedError("C'est déjà son échéance.")
+    if task.parent_id is not None:
+        parent = await session.get(Task, task.parent_id)
+        if parent is not None and parent.due_on is not None and due_on > parent.due_on:
+            raise MoveRefusedError(
+                "Cette étape finirait après sa tâche, à rendre le "
+                f"{french_date(parent.due_on)} : décale d'abord la tâche."
+            )
+    # Comme a l'ajout : jamais deux taches ouvertes identiques, celles d'un module comprises
+    # (deux « TP 2 » du meme cours pour le meme jour).
+    twin = await session.scalar(
+        select(Task.id)
+        .where(
+            Task.id != task.id,
+            Task.status == "open",
+            Task.owner_module.is_not_distinct_from(task.owner_module),
+            Task.parent_id.is_not_distinct_from(task.parent_id),
+            Task.due_on == due_on,
+            func.lower(Task.title) == func.lower(task.title),
+        )
+        .limit(1)
+    )
+    if twin is not None:
+        raise MoveRefusedError("Tu as déjà la même tâche pour cette date.")
+
+
+async def move_task(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    task_id: uuid.UUID,
+    due_on: date,
+    ip: str | None = None,
+) -> TaskView:
+    """Change l'echeance d'une tache ouverte (PR 64b), confirmee par l'utilisateur.
+
+    Ses rappels de l'ancienne date sont retires dans la meme transaction. Ses etapes ne
+    changent jamais ici : sans date elles suivent la tache, avec une date elles la gardent (la
+    carte l'a dit). Le module de la tache est prevenu par `planning.task_moved` (outbox).
+    """
+    task = await session.get(Task, task_id, with_for_update=True, populate_existing=True)
+    if task is None:
+        raise TaskNotFoundError(task_id)
+    if task.status != "open":
+        raise TaskStateError("tache deja terminee")
+    await check_move(session, task, due_on)
+    task.due_on = due_on
+    task.updated_at = datetime.now(UTC)
+    await session.flush()
+    await retire_task_reminders(session, task_id)
+    if task.owner_module is not None:
+        await publish(
+            session,
+            TASK_MOVED,
+            {
+                "task_id": str(task_id),
+                "owner_module": task.owner_module,
+                "owner_ref": task.owner_ref,
+            },
+            user_id=user_id,
+        )
+    await audit(session, user_id, "planning.task_move", "success", ip, {"task_id": str(task_id)})
+    return await get_task(session, task_id)
+
+
+async def hold_due_dates(
+    session: AsyncSession, ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, date | None]:
+    """Echeances actuelles de ces taches ouvertes, figees jusqu'a la fin de la transaction.
+
+    Pour qui va emettre un rappel d'apres une date : une tache en train d'etre modifiee est
+    absente (SKIP LOCKED, aucune attente), et sera revue au passage suivant.
+    """
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(Task.id, Task.due_on)
+        .where(Task.id.in_(ids), Task.status == "open")
+        .order_by(Task.id)
+        .with_for_update(read=True, skip_locked=True)
+    )
+    return {task_id: due_on for task_id, due_on in rows}
+
+
 async def delete_task(
     session: AsyncSession, user_id: uuid.UUID, task_id: uuid.UUID, ip: str | None = None
 ) -> None:
@@ -490,6 +596,9 @@ class ModuleTasks:
                 source_ref=self.module_id,
             )
             session.add(task)
+        elif task.due_on != due_on:
+            # Corrigee dans la page du module : les rappels de l'ancienne date ne partent plus.
+            await retire_task_reminders(session, task.id)
         task.title = title
         task.notes = notes
         task.due_on = due_on
