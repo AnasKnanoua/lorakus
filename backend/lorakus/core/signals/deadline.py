@@ -23,8 +23,8 @@ DEADLINE_MOVED = "deadline_moved"
 async def retire_task_reminders(session: AsyncSession, task_id: uuid.UUID) -> int:
     """Retire tout rappel encore vivant de cette tache, promesse de « Plus tard » comprise.
 
-    La cle de la cause est liberee : si l'utilisateur revient un jour a l'ancienne date, elle
-    donnera de nouveau un rappel (sinon `emit` la croirait deja traitee, et il n'aurait rien).
+    La cle de la cause est liberee : si l'utilisateur revient ensuite a l'ancienne date,
+    elle donnera de nouveau un rappel (sinon `emit` la croirait deja traitee, et il n'aurait rien).
     """
     retired = await session.execute(
         update(SignalRow)

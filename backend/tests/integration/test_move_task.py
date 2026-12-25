@@ -48,7 +48,9 @@ from lorakus.core.planning.service import (
     TaskStateError,
     add_task,
     complete_task,
+    get_task,
     hold_due_dates,
+    list_tasks,
     move_task,
 )
 from lorakus.core.signals.webpush import VapidKeys
@@ -265,9 +267,20 @@ def test_a_step_never_goes_past_its_task(owner: TestClient, conversation: str) -
     assert found == []
     assert "à rendre le jeudi 26 novembre 2026 : décale d'abord la tâche" in told
     [card], _ = ask(owner, conversation, ident, THURSDAY)  # le meme jour va
-    assert "Avant : celle de sa tâche" in card["summary"]
+    assert "Avant : celle de sa tâche, jeudi 26 novembre 2026" in card["summary"]
     assert confirm(owner, card) == 200
     assert due_dates() == {"Rapport": THURSDAY, "Relire": THURSDAY}
+
+
+def test_a_step_of_a_task_without_a_date(owner: TestClient, conversation: str) -> None:
+    fix_clock(owner, at(9))
+
+    async def make(session: Any, user: uuid.UUID) -> uuid.UUID:
+        return (await add_task(session, user, NewTask("Ranger"))).id
+
+    ident = step(seed(make), "Trier", 1)
+    [card], _ = ask(owner, conversation, ident, THURSDAY)
+    assert "Avant : aucune échéance" in card["summary"].split("\n")
 
 
 # --------------------------------------------------------------- les rappels
@@ -370,6 +383,49 @@ def test_the_watch_never_revives_the_old_date_during_a_move(owner: TestClient) -
 
     run(overlap)
     assert signals() == []
+
+
+@pytest.mark.parametrize("asked", [WEDNESDAY, NEXT_MONDAY])
+def test_the_watch_ignores_a_date_changed_since_its_reading(
+    owner: TestClient, monkeypatch: pytest.MonkeyPatch, asked: date
+) -> None:
+    """Decalage valide juste entre la lecture des taches et l'emission : ni l'ancienne date, ni
+    une echeance qu'elle n'a pas encore lue ; le passage suivant s'en occupe."""
+    ident = task("Exposé", THURSDAY)
+    user = owner_id()
+
+    async def overlap(db: Database) -> None:
+        async def read_then_moved(*args: Any) -> Any:
+            found = await list_tasks(*args)
+            async with db.transaction(user) as moving:
+                await move_task(moving, user, ident, asked)
+            return found
+
+        monkeypatch.setattr("lorakus_modules.focus.watch.list_tasks", read_then_moved)
+        async with db.transaction(user) as watching:
+            counts = await reconcile(watching, user, at(9))
+            assert counts == {"emitted": 0, "withdrawn": 0}
+
+    run(overlap)
+    monkeypatch.undo()
+    assert signals() == []
+    assert watch(at(9, 10))["emitted"] == (1 if asked == WEDNESDAY else 0)
+
+
+def test_the_date_is_read_again_under_the_lock(owner: TestClient) -> None:
+    """Changee ailleurs apres la premiere lecture : la date du moment fait foi."""
+    ident = task("Exposé", THURSDAY)
+    user = owner_id()
+
+    async def twice(db: Database) -> None:
+        async with db.transaction(user) as session:
+            assert (await get_task(session, ident)).due_on == THURSDAY
+            async with db.transaction(user) as other:
+                await move_task(other, user, ident, NEXT_MONDAY)
+            with pytest.raises(MoveRefusedError, match="déjà son échéance"):
+                await move_task(session, user, ident, NEXT_MONDAY)
+
+    run(twice)
 
 
 def test_moving_twice_is_refused_by_the_service_too(owner: TestClient) -> None:

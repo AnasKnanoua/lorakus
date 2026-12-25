@@ -282,12 +282,16 @@ def _shortened(title: str) -> str:
     return title if len(title) <= STEP_CHARS else title[: STEP_CHARS - 1].rstrip() + "…"
 
 
+async def _parent_due(call: ToolCall, task: TaskView) -> date | None:
+    return None if task.parent_id is None else (await _task(call, task.parent_id)).due_on
+
+
 async def _move_summary(call: ToolCall, args: MoveIn) -> str:
     task, today = await _movable(call, args)
     if task.due_on is not None:
         before = f"{french_date(task.due_on)} ({relative_day(task.due_on, today)})"
-    elif task.parent_id is not None:
-        before = "celle de sa tâche"
+    elif (parent_due := await _parent_due(call, task)) is not None:
+        before = f"celle de sa tâche, {french_date(parent_due)}"
     else:
         before = "aucune échéance"
     lines = [

@@ -520,7 +520,7 @@ async def on_task_completed(session: AsyncSession, owner_ref: str) -> bool:
 
 async def on_task_moved(session: AsyncSession, owner_ref: str) -> bool:
     """L'utilisateur a change l'echeance de la tache d'une evaluation (PR 64b) : l'evaluation
-    prend la meme, sinon la prochaine correction dans sa page remettrait l'ancienne date.
+    prend la meme, pour que sa page montre la bonne date et ne remette pas l'ancienne.
     L'evenement n'est qu'un signal : la date est relue dans le planning. Rejouable sans effet ;
     rend True si l'evaluation a change."""
     try:
