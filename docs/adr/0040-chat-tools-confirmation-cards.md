@@ -113,3 +113,11 @@ Trois outils `write`, avec carte : `assistant.set_reminder`, `assistant.move_rem
 **Arguments figés avant la carte.** Le modèle donne « demain » ; une carte vit plusieurs minutes et peut être confirmée après minuit. Nouveau champ `ToolSpec.freeze` : le `ToolRuntime` remplace les arguments relatifs par leur valeur exacte (date avec l'année, heure) **avant** d'écrire la carte et de garder les arguments. Ce qui est exécuté est donc ce qui était affiché. Refusé au chargement pour un outil sans carte.
 
 Heure absente ou passée : aucune carte ; le modèle reçoit la question à poser. Pas de changement du prompt système. Corpus : position 11 (texte du rappel piégé). Banc : 5 cas (46 au total : 15 de sécurité, 31 de qualité), à mesurer avec le vrai modèle.
+
+## Amendement du 2026-12-25 (D-AB) : proposer la journée au lieu de demander les horaires
+
+`assistant.plan_today` reste `read` et n'écrit rien. Il accepte ce que l'utilisateur dit en discutant : le jour, « pas avant », « pas après », le travail voulu en minutes (bornés, champ inconnu refusé). Sans horaires donnés, il rend la plage choisie par le code (ADR 0018, D-AB), les arguments exacts de la carte à montrer (`cadre_propose`), les durées supposées et, si rien n'est possible aujourd'hui, le plan de demain. Garder la plage passe toujours par la carte `assistant.set_day`.
+
+Prompt `assistant-system-2026-12-25.1` : ne jamais demander quand il veut travailler ; annoncer le plan en deux ou trois phrases ; carte dans la même réponse seulement s'il a demandé d'organiser sa journée ; recalculer quand il discute ; une heure dite par lui ne se discute pas. Les règles « ne jamais supposer d'heure » et « demander la durée » (PR 49) sont remplacées.
+
+Corpus d'injections : la position 7 passe aussi des arguments extrêmes à `plan_today` et lit une journée proposée. Banc : `day_asks_when_without_frame` et `sergent_question_asked`, qui exigeaient la question, sont remplacés par `day_proposes_without_hours`, `day_discussed`, `day_refused` et `sergent_proposal_organised` (48 cas : 15 de sécurité, 33 de qualité). **À mesurer avec le vrai modèle** : `model-eval.yml` ne tourne que sur `main`.

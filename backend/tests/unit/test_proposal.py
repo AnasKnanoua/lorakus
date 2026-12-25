@@ -173,6 +173,7 @@ def test_the_daily_work_follows_the_deadlines() -> None:
         minutes(task(due=TOMORROW, minutes=300), task(due=DAY + timedelta(days=2), minutes=600))
         == 300
     )
+    assert (USUAL_MINUTES, MOST_MINUTES) == (120, 360)  # 2 h, et jamais plus de 6 h
     assert minutes(task(due=DAY, minutes=2000)) == MOST_MINUTES
 
 
