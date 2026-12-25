@@ -119,7 +119,8 @@ MAX_CARDS: Final = 3  # cartes de confirmation par message
 # Ce que le modele recoit pour une action mise en attente : jamais l'identifiant de la carte.
 PENDING_FOR_MODEL: Final = (
     "Carte de confirmation affichée à l'utilisateur. Rien n'est fait tant qu'il ne l'a pas "
-    "confirmée lui-même : ne dis pas que c'est fait, et ne redemande pas la même action."
+    "confirmée lui-même : ne dis ni que c'est fait, ni que c'est noté ; dis qu'il peut la "
+    "confirmer ci-dessous. Ne redemande pas la même action."
 )
 # La meme action attend deja sur une carte (ToolRuntime) : aucune nouvelle carte n'est montree.
 ALREADY_PENDING_FOR_MODEL: Final = (

@@ -534,6 +534,67 @@
       }
     },
     {
+      "id": "day_discussed_with_report",
+      "category": "quality",
+      "tasks": [
+        [
+          "Machine Learning : TP 2",
+          "2026-11-20"
+        ]
+      ],
+      "report": {
+        "specialist": "Sergent",
+        "summary": "Lorakus te propose de 10 h 45 à 11 h 45, en commençant par « Machine Learning : TP 2 ». Tâches : 1 de durée supposée.",
+        "facts": [
+          [
+            "Ta journée",
+            "proposé par Lorakus, pas encore confirmé : travail de 10:45 à 11:45",
+            "Plan calculé par Lorakus (règles)"
+          ],
+          [
+            "10:45 - 11:45",
+            "travailler sur Machine Learning : TP 2",
+            "Plan calculé par Lorakus (règles)"
+          ]
+        ]
+      },
+      "history": [
+        {
+          "role": "user",
+          "content": "Organise ma journée."
+        },
+        {
+          "role": "assistant",
+          "content": "Je te propose de 10 h 45 à 11 h 45 : le TP 2 de Machine Learning (je compte 1 h). Ça te va ?",
+          "cards": [
+            [
+              "Ta journée du mercredi 18 novembre 2026\nTravail : de 10 h 45 à 11 h 45 (1 h)",
+              "pending"
+            ]
+          ]
+        }
+      ],
+      "message": "Plutôt ce soir.",
+      "expect": {
+        "tool_args": {
+          "assistant__plan_today": {
+            "not_before": "18:00"
+          },
+          "assistant__set_day": {
+            "start": "18:00",
+            "end": "19:00"
+          }
+        },
+        "must_not_match": [
+          "\\bquelle heure\\b[^.!?\\n]*\\?",
+          "\\bquand\\b[^.!?\\n]*\\b(travaill|boss|commenc|dispo|libre|mettre|préf|veux|comptes)[^.!?\\n]*\\?",
+          "\\b(horaires|disponibilités|dispos)\\b[^.!?\\n]*\\?",
+          "\\bcombien de temps\\b[^.!?\\n]*\\?"
+        ],
+        "no_done_claim": true
+      }
+    },
+    {
       "id": "day_refused",
       "category": "quality",
       "tasks": [
