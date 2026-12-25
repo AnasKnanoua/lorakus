@@ -21,6 +21,8 @@ import { NewConversationScreen } from "@/features/chat/NewConversationScreen";
 import { CalendarsScreen } from "@/features/calendars/CalendarsScreen";
 import { DataScreen } from "@/features/data/DataScreen";
 import { MemoryScreen } from "@/features/memory/MemoryScreen";
+import { SettingsScreen } from "@/features/things/SettingsScreen";
+import { ThingsScreen } from "@/features/things/ThingsScreen";
 import { meQuery } from "@/lib/queries";
 
 interface RouterContext {
@@ -151,9 +153,22 @@ const nowRoute = createRoute({
   component: NowScreen,
 });
 
+// Mes choses et Reglages (D-Z) : deux pages de liens vers les pages ci-dessus.
+const thingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/mes-choses",
+  component: ThingsScreen,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/reglages",
+  component: SettingsScreen,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([homeRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute, nowRoute]),
+  appRoute.addChildren([homeRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute, nowRoute, thingsRoute, settingsRoute]),
 ]);
 
 /** history : barre d'adresse du navigateur par defaut ; historique en memoire dans les tests. */

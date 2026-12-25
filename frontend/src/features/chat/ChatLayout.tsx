@@ -1,12 +1,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { Outlet } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { AssistantDisabledError } from "@/api/assistant";
 import { Orb } from "@/components/Orb";
 import { TimezoneBanner } from "@/features/account/TimezoneBanner";
-import { CaptureButton } from "@/features/capture/CaptureButton";
+import { CaptureDialog } from "@/features/capture/CaptureDialog";
 import { EssentialModulesBanner } from "@/features/modules/EssentialModulesBanner";
 import { cn } from "@/lib/cn";
 import { conversationsQuery } from "@/lib/queries";
@@ -14,6 +14,7 @@ import { useSwipeToClose, useSwipeToOpen } from "@/lib/useSwipeToClose";
 
 import { EnableAssistant } from "./EnableAssistant";
 import { LayoutContext } from "./layout";
+import { PlacesBar } from "./PlacesBar";
 import { Sidebar } from "./Sidebar";
 
 const COLLAPSED_KEY = "lorakus.sidebar.collapsed";
@@ -28,7 +29,8 @@ function readCollapsed(): boolean {
 }
 
 /**
- * Mise en page : barre laterale repliable sur grand ecran, panneau coulissant sur telephone.
+ * Mise en page : les trois endroits toujours visibles (PlacesBar, en bas sur telephone, a gauche
+ * sur ordinateur) ; barre laterale repliable sur grand ecran, panneau coulissant sur telephone.
  * La zone principale n'affiche rien tant qu'on ne sait pas si l'assistant est active : sinon
  * l'accueil s'affichait un instant avant l'ecran d'activation.
  */
@@ -54,6 +56,11 @@ export function ChatLayout() {
   }, []);
 
   const [captureOpen, setCaptureOpen] = useState(false);
+  const opener = useRef<Element | null>(null);
+  const openCapture = useCallback(() => {
+    opener.current = document.activeElement;
+    setCaptureOpen(true);
+  }, []);
   const layout = useMemo(
     () => ({
       openDrawer: () => {
@@ -63,16 +70,15 @@ export function ChatLayout() {
       expandSidebar: () => {
         setSidebar(false);
       },
-      openCapture: () => {
-        setCaptureOpen(true);
-      },
+      openCapture,
     }),
-    [collapsed, setSidebar],
+    [collapsed, setSidebar, openCapture],
   );
 
   return (
     <LayoutContext.Provider value={layout}>
-      <div className="flex h-dvh overflow-hidden bg-background">
+      <div className="flex h-dvh flex-col-reverse overflow-hidden bg-background lg:flex-row">
+        <PlacesBar onCapture={openCapture} />
         <aside
           aria-hidden={collapsed}
           inert={collapsed}
@@ -108,7 +114,15 @@ export function ChatLayout() {
           </Dialog.Portal>
         </Dialog.Root>
 
-        <main className="vt-page relative flex min-w-0 flex-1 flex-col" {...swipeOpen}>
+        <main className="vt-page relative flex min-h-0 min-w-0 flex-1 flex-col" {...swipeOpen}>
+          {/* Noter une idée depuis n'importe quelle page, assistant désactivé compris (PR 62). */}
+          <CaptureDialog
+            open={captureOpen}
+            onOpenChange={setCaptureOpen}
+            returnFocus={() => {
+              if (opener.current instanceof HTMLElement) opener.current.focus();
+            }}
+          />
           {conversations.isPending ? (
             <div className="flex flex-1 items-center justify-center" aria-busy="true">
               <Orb thinking className="size-8" />
@@ -118,8 +132,6 @@ export function ChatLayout() {
             <>
               {/* Au-dessus de tout, ecran d'activation de l'assistant compris (PR 59). */}
               <EssentialModulesBanner />
-              {/* Noter une idée depuis n'importe quelle page, assistant désactivé compris (PR 62). */}
-              <CaptureButton open={captureOpen} onOpenChange={setCaptureOpen} />
               {disabled ? (
                 <EnableAssistant />
               ) : (

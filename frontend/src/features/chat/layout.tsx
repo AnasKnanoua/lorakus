@@ -12,7 +12,7 @@ export interface LayoutState {
   openDrawer: () => void;
   sidebarCollapsed: boolean;
   expandSidebar: () => void;
-  /** Ouvre « Noter une idée », le bouton toujours visible (features/capture). */
+  /** Ouvre « Noter une idée » (features/capture), comme « Noter » dans la barre des trois endroits. */
   openCapture: () => void;
 }
 

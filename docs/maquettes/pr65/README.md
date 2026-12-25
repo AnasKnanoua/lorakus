@@ -87,6 +87,7 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
 - **« Noter »** ouvre d'abord la fenêtre qui existe (`CaptureButton.tsx`) : elle ne range encore que des idées. La bulle ronde disparaît alors, puisque la barre fait la même chose. 65d y ajoute les devoirs et les projets, 65e en fait la page d'accueil.
 - **Ce qui reste** : l'accueil actuel, les conversations et l'ancien menu.
 - **Clavier ouvert** : la barre se cache, pour laisser la place au champ.
+- **Fait autrement que prévu** : sur ordinateur, les trois endroits sont dans une colonne étroite à gauche de l'ancien menu, avec le mot sous l'icône ; elle s'élargira quand ce menu disparaîtra (65g). « Réglages » garde les noms des pages actuelles (Notifications, Calendriers, Mes données) : ceux de la maquette viendront avec ces pages.
 - **Serveur** : rien.
 
 ### 65c : devoir sans cours, projet daté

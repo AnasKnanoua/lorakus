@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Brain, CalendarSync, FolderKanban, GraduationCap, Sun } from "lucide-react";
+import { Brain, CalendarSync, FolderKanban, GraduationCap, LayoutGrid, Sun, Zap } from "lucide-react";
 
 /**
  * Destinations de l'application, declarees ici et nulle part ailleurs (docs/frontend.md,
@@ -32,4 +32,35 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "academic", label: "Cours", to: "/academic", icon: GraduationCap, group: "tools" },
   { id: "projects", label: "Projets", to: "/projets", icon: FolderKanban, group: "tools" },
   { id: "calendars", label: "Calendriers", to: "/calendriers", icon: CalendarSync, group: "tools" },
+];
+
+/**
+ * Les deux endroits qui sont des pages (D-Z) ; le troisieme, « Noter », ouvre une fenetre.
+ * `pages` : adresses qui se trouvent « dans » cet endroit, pour dire ou l'on est.
+ */
+export interface Place {
+  label: string;
+  to: "/maintenant" | "/mes-choses";
+  icon: LucideIcon;
+  pages: readonly string[];
+}
+
+export const PLACES: readonly Place[] = [
+  { label: "Quoi faire", to: "/maintenant", icon: Zap, pages: ["/maintenant", "/today"] },
+  {
+    label: "Mes choses",
+    to: "/mes-choses",
+    icon: LayoutGrid,
+    pages: [
+      "/mes-choses",
+      "/academic",
+      "/projets",
+      "/revisions",
+      "/reglages",
+      "/notifications",
+      "/memoire",
+      "/calendriers",
+      "/donnees",
+    ],
+  },
 ];

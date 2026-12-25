@@ -38,11 +38,13 @@ const PAIRS: [text: string, grounds: string[]][] = [
   ["danger", [...GROUNDS, "danger-soft"]],
   ["background", ["danger"]],
   ["notice", ["notice-soft"]],
+  ["kind-ink", ["homework", "project", "idea", "revision"]],
 ];
 
+// Les couleurs des types ne sont ecrites qu'une fois : le theme sombre les garde.
 describe.each([
   ["clair", tokens(light)],
-  ["sombre", tokens(dark)],
+  ["sombre", new Map([...tokens(light), ...tokens(dark)])],
 ])("thème %s", (_, theme) => {
   it.each(PAIRS)("%s se lit sur ses fonds", (text, grounds) => {
     for (const ground of grounds) {

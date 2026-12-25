@@ -126,6 +126,11 @@
 - Notifications pendant un cours (`feat`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, D-X, amendement de l'ADR 0044. **Remplace ce que les entrées plus anciennes disent des créneaux de l'agenda** :
   - **Un cours ou un rendez-vous ne retient plus aucune notification.** L'agenda sert toujours à calculer l'urgence. Le reste ne change pas : carte d'abord, délais, 3 par jour, plafond de 10, une par cause.
   - **Textes corrigés** : pages Notifications et Révisions, « Pourquoi ? », règles du Sergent et de la révision.
+- Navigation à trois endroits (`feat`, **déploiement** de l'interface seule, aucune migration, aucune clé), 2026-12-25, D-Z :
+  - Noter, Quoi faire, Mes choses : toujours visibles, avec leur mot. « Noter » remplace la bulle ronde et ouvre la même fenêtre, qui ne range encore que des idées (65d ajoutera devoirs et projets).
+  - Nouvelles pages `/mes-choses` et `/reglages`, qui mènent aux pages actuelles. L'ancien menu reste jusqu'à 65g.
+  - **Reste à vérifier** sur le téléphone du propriétaire : la barre se cache quand le clavier s'ouvre (testé en changeant la hauteur de Chrome, pas avec un vrai clavier).
+
 - Couleurs « Lagon » (`feat`, **déploiement**, aucune migration, aucune clé), 2026-12-25, D-Z :
   - Les jetons de `styles.css`, thèmes sombre et clair, la barre du téléphone et l'icône de l'application. Aucun écran ne change de forme. Le thème clair est une version claire de Lagon, pas « Ciel ».
   - Contraste de 4,5:1 au moins gardé par `frontend/theme.test.ts`. Pas de couleur par type : aucun écran actuel ne s'en sert.
@@ -386,7 +391,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (chat et Telegram), mises à jour groupées validées en une liste.
-3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer). Maquette v2 validée (D-Z) : couleurs « Lagon », puis navigation à trois destinations, puis 65c à 65h.
+3. PR 65 : simplifier l'interface. Maquette « La feuille » choisie (D-U) ; découpage 65a à 65h validé (`docs/maquettes/pr65/README.md`) ; 65a et 65b faites (à déployer). Maquette v2 validée (D-Z) : couleurs et navigation à trois endroits faites, puis 65c à 65h.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

@@ -33,6 +33,12 @@
   --orb-warm: #ffcb47; /* l'orbe et l'aurore seulement : du jaune au corail, puis au bleu */
   --orb-coral: #ff9480;
   --orb-blue: #6fb9ff;
+  /* Une couleur par type de chose (D-Z), la meme dans les deux themes, toujours avec son mot. */
+  --homework: #ff9480;
+  --project: #6fb9ff;
+  --idea: #b9f5c9;
+  --revision: #ffd3e8;
+  --kind-ink: #2b1d00; /* texte pose sur ces quatre couleurs */
   --aurora-a: rgb(31 138 153 / 0.22);
   --aurora-b: rgb(255 203 71 / 0.2);
   --elevation-float: 0 10px 40px -16px rgb(10 42 53 / 0.25), 0 2px 6px -2px rgb(10 42 53 / 0.08);
@@ -82,6 +88,11 @@
   --color-danger-soft: var(--danger-soft);
   --color-notice: var(--notice);
   --color-notice-soft: var(--notice-soft);
+  --color-homework: var(--homework);
+  --color-project: var(--project);
+  --color-idea: var(--idea);
+  --color-revision: var(--revision);
+  --color-kind-ink: var(--kind-ink);
   --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
   --shadow-float: var(--elevation-float);
@@ -325,6 +336,9 @@
  */
 .vt-sidebar {
   view-transition-name: sidebar;
+}
+.vt-places {
+  view-transition-name: places;
 }
 .vt-page {
   view-transition-name: page;

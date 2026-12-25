@@ -1,7 +1,7 @@
 /**
- * Bouton « Noter une idée » (PR 62), contre le faux backend : présent sur chaque page (même
+ * « Noter une idée » (PR 62), depuis la barre des trois endroits, contre le faux backend : présent sur chaque page (même
  * quand l'assistant est désactivé), Entrée note, refus lisibles sans perdre le texte, boîte à
- * idées rafraîchie, place au-dessus du champ d'une conversation, accessibilité.
+ * idées rafraîchie, focus rendu, accessibilité.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -10,8 +10,6 @@ import { describe, expect, it } from "vitest";
 
 import { installFakeApi } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
-
-const CLEARANCE = "--composer-clearance";
 
 async function openCapture() {
   const user = userEvent.setup();
@@ -114,26 +112,6 @@ describe("noter une idée", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("Idée notée");
     expect(api.captures).toEqual(["Idée sans assistant"]);
-  });
-
-  it("se pose au-dessus du champ de la conversation, puis revient en bas de la page", async () => {
-    installFakeApi({
-      loggedIn: true,
-      conversations: new Map([["c1", { id: "c1", title: "Sujet", messages: [] }]]),
-    });
-    const { router } = renderApp("/c/c1");
-    await screen.findByRole("textbox", { name: "Message à Lorakus" });
-
-    await waitFor(() => {
-      expect(document.documentElement.style.getPropertyValue(CLEARANCE)).toMatch(/^\d+px$/);
-    });
-    const holder = screen.getByRole("button", { name: "Noter une idée" }).parentElement;
-    expect(holder?.style.bottom).toContain(`var(${CLEARANCE}, 0px)`);
-
-    await router.navigate({ to: "/today" });
-    await waitFor(() => {
-      expect(document.documentElement.style.getPropertyValue(CLEARANCE)).toBe("");
-    });
   });
 
   it("n'a pas de défaut d'accessibilité détectable, fenêtre ouverte", async () => {
