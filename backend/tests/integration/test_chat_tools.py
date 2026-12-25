@@ -160,6 +160,9 @@ def test_the_model_sees_only_the_chat_tools_with_wire_names(
             "assistant__set_estimate",
             "assistant__list_reminders",
             "assistant__answer_reminder",
+            "assistant__set_reminder",
+            "assistant__move_reminder",
+            "assistant__cancel_reminder",
         ]
     )
     assert "Une carte s'affiche" in requests(provider)[0].system

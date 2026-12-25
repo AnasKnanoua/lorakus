@@ -7,7 +7,8 @@ le Core (lorakus.core.signals.verdict, des regles, aucun modele) ; le modele le 
 ensuite, sans pouvoir le changer.
 
 - `assistant.list_reminders` (read) : les rappels ouverts, leur urgence et l'heure limite
-  pour commencer. Titres passes par inert() : ce sont des donnees.
+  pour commencer ; et ceux que l'utilisateur a demandes et qui sonneront plus tard (PR 64a,
+  remind_me_tools.py). Titres passes par inert() : ce sont des donnees.
 - `assistant.answer_reminder` (button) : la reponse de l'utilisateur. Effet limite au
   rappel, comme les boutons de sa carte (vu, repousse) ; jamais la tache.
 """
@@ -21,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from lorakus.core.account.dates import day_and_time, duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
+from lorakus.core.reminders.service import spoken, upcoming
 from lorakus.core.signals.replies import (
     ReminderNotFoundError,
     TaskUrgency,
@@ -32,6 +34,8 @@ from lorakus.core.signals.verdict import Intent, latest_start
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
 from lorakus_modules.assistant.prompts import inert
 
+# Rappels a venir montres au modele (le resultat d'un outil est borne) ; le compte est donne.
+MAX_UPCOMING: Final = 10
 HOUR: Final = r"^([01]\d|2[0-3]):[0-5]\d$"
 INTENTS: Final[dict[str, Intent]] = {
     "reporter": "postpone",
@@ -111,10 +115,28 @@ def _facts(context: TaskUrgency, now: datetime) -> dict[str, Any]:
     return line
 
 
+async def _upcoming(call: ToolCall, now: datetime) -> dict[str, Any]:
+    """Les rappels demandes qui n'ont pas encore sonne, le plus proche d'abord."""
+    pending = await upcoming(call.session, now)
+    if not pending:
+        return {}
+    tz = await user_timezone(call.session)
+    found: dict[str, Any] = {
+        "à venir": [
+            {"id": str(r.id), "texte": inert(r.text), "quand": spoken(r.at, now, tz)}
+            for r in pending[:MAX_UPCOMING]
+        ]
+    }
+    if len(pending) > MAX_UPCOMING:
+        found["remarque"] = f"{len(pending)} à venir, les {MAX_UPCOMING} premiers sont listés."
+    return found
+
+
 async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
     now = call.ports.clock()
     reminders = await answerable(call.session, now)
-    if not reminders:
+    later = await _upcoming(call, now)
+    if not reminders and not later:
         return {"rappels": [], "remarque": "Aucun rappel ouvert."}
     return {
         "rappels": [
@@ -126,7 +148,8 @@ async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
                 **_facts(view.context, now),
             }
             for view in reminders
-        ]
+        ],
+        **later,
     }
 
 
@@ -173,8 +196,9 @@ REMINDER_TOOLS: Final = [
     ToolSpec(
         "assistant.list_reminders",
         "Lit les rappels ouverts (cartes « À noter » : échéances proches, retards), avec leur "
-        "urgence calculée et l'heure limite pour commencer. À lire avant de répondre quand "
-        "l'utilisateur parle d'un rappel ou y répond.",
+        "urgence calculée et l'heure limite pour commencer, et ceux qu'il a demandés et qui "
+        "sonneront plus tard (« à venir »). À lire avant de répondre quand l'utilisateur parle "
+        "d'un rappel ou y répond, et avant d'en déplacer ou d'en annuler un.",
         "read",
         NoArgs,
         _list,

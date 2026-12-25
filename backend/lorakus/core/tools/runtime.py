@@ -134,9 +134,11 @@ class ToolRuntime:
             raise ToolError(f"outil {tool.name} : carte non decrite")
         confirmation_id = uuid.uuid4()
         expires_at = datetime.now(UTC) + CONFIRMATION_TTL
-        arguments = validated.model_dump(mode="json")
         async with self._db.transaction(user_id) as session:
             context = ToolCall(user_id, session, self._ports, origin)
+            if tool.freeze is not None:
+                validated = await tool.freeze(context, validated)
+            arguments = validated.model_dump(mode="json")
             summary = _clean_summary(await tool.summary(context, validated))
             waiting = (
                 await session.execute(

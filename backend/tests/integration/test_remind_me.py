@@ -1,0 +1,500 @@
+"""« Rappelle-moi de… » (PR 64a, ADR 0044) de bout en bout, dans le chat et sur Telegram.
+
+Le modele (faux, scripte) ne donne que des mots ; l'instant, la carte, la notification unique et
+l'annulation sont ceux du code. Sur PostgreSQL, en lorakus_app (RLS), horloge fixe. Repere :
+lundi 23 novembre 2026, Ankara (UTC+3).
+"""
+
+import asyncio
+import json
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Any, cast
+
+import pytest
+import test_chat_tools
+from conftest import BASE_URL, migrator_sql
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from test_chat_tools import OTHER_EMAIL, OTHER_PASSWORD, of, send, use_model
+from test_reminder_replies import CORPUS, Model, Unlimited, call, create_user, say
+from test_signals import (
+    MONDAY,
+    TUESDAY,
+    WEDNESDAY,
+    FakePusher,
+    add_device,
+    at,
+    cards,
+    dispatch,
+    interventions,
+    lesson,
+    owner,
+    run,
+    sergent,
+    signals,
+    vapid,
+)
+from test_task_tools import confirm, fix_clock
+from test_telegram import CHAT, FakeBot, available, link, projects
+
+from lorakus.ai.catalog import Catalog
+from lorakus.ai.router import ModelRouter
+from lorakus.ai.speech import FakeSpeech, Transcriber
+from lorakus.ai.testing import FakeReply
+from lorakus.ai.usage import UsageStore
+from lorakus.core.modules.registry import ModuleRegistry
+from lorakus.core.reminders.service import MAX_PENDING, SILENT
+from lorakus.core.signals.dispatch import TelegramChannel, dispatch_due
+from lorakus.core.signals.policy import DAILY_PUSH_BUDGET, DAILY_PUSH_CEILING
+from lorakus.core.signals.webpush import VapidKeys
+from lorakus.core.telegram.bot import Voice
+from lorakus.core.telegram.inbox import (
+    ASK_WHAT,
+    ASK_WHEN,
+    NOT_A_REMINDER,
+    NOTHING_TO_CANCEL,
+    PollState,
+    poll_round,
+)
+from lorakus.core.telegram.understand import Understanding
+from lorakus.db.database import Database
+
+pytestmark = pytest.mark.integration
+__all__ = ["available", "owner", "projects", "sergent", "vapid"]
+conversation = test_chat_tools.conversation
+
+SET, MOVE, CANCEL = (
+    "assistant.set_reminder",
+    "assistant.move_reminder",
+    "assistant.cancel_reminder",
+)
+APP = "https://app.lorakus.app"
+DENTIST = {"text": "Appeler le dentiste", "day": "demain", "hour": "15:00"}
+FRIDAY = MONDAY + timedelta(days=4)
+
+
+def propose(client: TestClient, tool: str, arguments: dict[str, Any], now: datetime) -> Any:
+    """La carte (texte ecrit par le code), sans rien confirmer."""
+    response = call(client, tool, arguments, now)
+    assert response.status_code == 202, response.text  # en attente du clic
+    card = response.json()
+    assert card["confirmation_id"] is not None and card["risk"] == "write"
+    return card
+
+
+def make(client: TestClient, tool: str, arguments: dict[str, Any], now: datetime) -> dict[str, Any]:
+    card = propose(client, tool, arguments, now)
+    assert confirm(client, card) == 200
+    return cast(dict[str, Any], card)
+
+
+def refused(client: TestClient, tool: str, arguments: dict[str, Any], now: datetime) -> str:
+    response = call(client, tool, arguments, now)
+    assert response.status_code == 422, response.text
+    return cast(str, response.json()["detail"])
+
+
+def upcoming(client: TestClient, now: datetime) -> list[tuple[str, str]]:
+    result = call(client, "assistant.list_reminders", {}, now).json()["result"]
+    return [(r["texte"], r["quand"]) for r in result.get("à venir", [])]
+
+
+def reminder_id(client: TestClient, now: datetime, index: int = 0) -> str:
+    result = call(client, "assistant.list_reminders", {}, now).json()["result"]
+    return cast(str, result["à venir"][index]["id"])
+
+
+def waiting_cards() -> int:
+    rows = asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.core_tool_confirmations"))
+    return cast(int, rows[0][0])
+
+
+def ideas() -> list[str]:
+    rows = asyncio.run(migrator_sql("SELECT text FROM lorakus.proj_ideas ORDER BY created_at"))
+    return [cast(str, row[0]) for row in rows]
+
+
+# =================================================================== chat
+def test_scenario_asked_in_the_chat_it_rings_once_at_the_hour_said(
+    owner: TestClient, conversation: str, vapid: VapidKeys
+) -> None:
+    add_device(owner)
+    fix_clock(owner, at(14))
+    use_model(
+        owner,
+        FakeReply("", tool_calls=(("assistant__set_reminder", DENTIST),)),
+        "Confirme-le ci-dessous.",
+    )
+    events = send(owner, conversation, "Rappelle-moi d'appeler le dentiste demain à 15 h")
+    [card] = of(events, "card")
+    assert card["summary"] == (
+        "Te rappeler : « Appeler le dentiste »\nQuand : demain, mardi 24 novembre 2026, à 15:00"
+    )
+    assert signals() == []  # rien avant le clic
+    assert confirm(owner, card) == 200
+
+    pusher = FakePusher()
+    for moment in (at(14, 1), at(14, 59, TUESDAY)):
+        dispatch(moment, pusher)
+        assert cards(owner, moment) == [] and pusher.sent == []
+    dispatch(at(15, 0, TUESDAY), pusher)
+    [shown] = cards(owner, at(15, 0, TUESDAY))
+    assert shown["title"] == "Appeler le dentiste" and shown["url"] == "/today"
+    assert shown["body"] == "Tu m'as demandé de te le rappeler mardi 24 novembre 2026 à 15:00."
+    [(_, payload, _)] = pusher.sent
+    assert payload["title"] == "Appeler le dentiste"
+    assert interventions() == [(1, "app", "new", 0, 0), (2, "push", "chosen_time", 1, 0)]
+    # Une seule fois, meme apres « Plus tard » : la carte revient, rien ne sonne.
+    assert owner.post(f"/api/v1/notifications/cards/{shown['id']}/later").status_code == 204
+    for moment in (at(15, 1, TUESDAY), at(18, 30, TUESDAY), at(9, 0, WEDNESDAY)):
+        dispatch(moment, pusher)
+    assert len(pusher.sent) == 1
+    # Un jour plus tard, la carte a disparu.
+    assert cards(owner, at(15, 0, WEDNESDAY)) == []
+
+
+def test_it_rings_in_the_middle_of_the_night(owner: TestClient, vapid: VapidKeys) -> None:
+    add_device(owner)
+    make(owner, SET, {"text": "Partir à la gare", "hour": "03:30"}, at(23))
+    pusher = FakePusher()
+    dispatch(at(3, 29, TUESDAY), pusher)
+    assert pusher.sent == []
+    dispatch(at(3, 30, TUESDAY), pusher)
+    assert len(pusher.sent) == 1
+
+
+def test_the_owner_choice_it_rings_during_a_class_and_beyond_three_a_day(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    add_device(owner)
+    lesson(at(9), at(18))
+    for minute in range(DAILY_PUSH_CEILING + 1):
+        make(owner, SET, {"text": f"Rappel {minute}", "hour": f"10:{minute:02d}"}, at(8))
+    pusher = FakePusher()
+    dispatch(at(10, 30), pusher)
+    assert len(pusher.sent) == DAILY_PUSH_CEILING > DAILY_PUSH_BUDGET
+    assert sum(1 for s in signals() if s[2] == "ceiling") == 1  # le plafond tient toujours
+
+
+@pytest.mark.parametrize(
+    ("said", "question"),
+    [
+        ({"day": "demain"}, "Il manque l'heure"),
+        ({}, "Il manque l'heure"),
+        ({"hour": "09:00", "day": "aujourd_hui"}, "déjà passée"),
+        ({"hour": "09:00", "date": "31/02"}, "n'existe pas"),
+    ],
+)
+def test_a_missing_or_past_hour_gives_a_question_never_a_card(
+    owner: TestClient, said: dict[str, Any], question: str
+) -> None:
+    assert question in refused(owner, SET, {"text": "Appeler le dentiste", **said}, at(14))
+    assert waiting_cards() == 0 and signals() == []
+
+
+def test_the_card_date_is_the_one_executed_even_after_midnight(owner: TestClient) -> None:
+    card = propose(owner, SET, {"text": "Lessive", "day": "demain", "hour": "18:00"}, at(23, 58))
+    fix_clock(owner, at(0, 3, TUESDAY))  # « demain » voudrait dire mercredi
+    assert confirm(owner, card) == 200
+    assert upcoming(owner, at(0, 4, TUESDAY)) == [
+        ("Lessive", "aujourd'hui, mardi 24 novembre 2026, à 18:00")
+    ]
+    # Une duree aussi est figee ; confirmee trop tard, elle est refusee, jamais decalee.
+    late = propose(owner, SET, {"text": "Four", "in_minutes": 5}, at(12, 0, TUESDAY))
+    assert "à 12:05" in late["summary"]
+    fix_clock(owner, at(12, 6, TUESDAY))
+    assert confirm(owner, late) == 409
+    assert len(upcoming(owner, at(12, 6, TUESDAY))) == 1
+
+
+def test_without_any_notification_the_card_says_it(owner: TestClient, vapid: VapidKeys) -> None:
+    assert propose(owner, SET, DENTIST, at(14))["summary"].endswith(SILENT)
+    add_device(owner)
+    assert SILENT not in propose(owner, SET, {**DENTIST, "hour": "16:00"}, at(14))["summary"]
+
+
+def test_see_move_and_cancel_from_the_chat(owner: TestClient, vapid: VapidKeys) -> None:
+    add_device(owner)
+    make(owner, SET, DENTIST, at(14))
+    make(owner, SET, {"text": "Poubelles", "hour": "20:00"}, at(14))
+    assert upcoming(owner, at(14)) == [
+        ("Poubelles", "aujourd'hui, lundi 23 novembre 2026, à 20:00"),
+        ("Appeler le dentiste", "demain, mardi 24 novembre 2026, à 15:00"),
+    ]
+    # « plutot a 16 h » garde le jour ; « plutot vendredi » garde l'heure.
+    dentist = reminder_id(owner, at(14), 1)
+    card = make(owner, MOVE, {"reminder_id": dentist, "hour": "16:00"}, at(14))
+    assert card["summary"] == (
+        "Changer l'heure du rappel : « Appeler le dentiste »\n"
+        "Avant : demain, mardi 24 novembre 2026, à 15:00\n"
+        "Après : demain, mardi 24 novembre 2026, à 16:00"
+    )
+    moved = reminder_id(owner, at(14), 1)
+    make(owner, MOVE, {"reminder_id": moved, "day": "vendredi"}, at(14))
+    assert upcoming(owner, at(14))[1] == (
+        "Appeler le dentiste",
+        "vendredi 27 novembre 2026 à 16:00",
+    )
+    # L'ancien identifiant ne vaut plus rien ; le meme moment n'est pas un changement.
+    assert "plus à venir" in refused(owner, MOVE, {"reminder_id": dentist, "hour": "17:00"}, at(14))
+    last = reminder_id(owner, at(14), 1)
+    assert "déjà à cette heure" in refused(
+        owner, MOVE, {"reminder_id": last, "hour": "16:00"}, at(14)
+    )
+    assert "Il manque l'heure" in refused(owner, MOVE, {"reminder_id": last}, at(14))
+
+    card = make(owner, CANCEL, {"reminder_id": reminder_id(owner, at(14))}, at(14))
+    assert card["summary"].startswith("Annuler le rappel : « Poubelles »")
+    pusher = FakePusher()
+    for moment in (at(20), at(15, 0, TUESDAY), at(16, 0, TUESDAY)):
+        dispatch(moment, pusher)
+    assert pusher.sent == []  # ni l'annule, ni les anciennes heures du deplace
+    dispatch(at(16, 0, FRIDAY), pusher)
+    assert [p["title"] for _, p, _ in pusher.sent] == ["Appeler le dentiste"]
+
+
+def test_cancelled_one_minute_before_it_never_rings_and_after_it_is_too_late(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    add_device(owner)
+    make(owner, SET, {"text": "Un", "hour": "15:00"}, at(14))
+    make(owner, SET, {"text": "Deux", "hour": "15:00"}, at(14))
+    first = reminder_id(owner, at(14, 59))
+    kept = upcoming(owner, at(14, 59))[1][0]
+    make(owner, CANCEL, {"reminder_id": first}, at(14, 59))
+    second = reminder_id(owner, at(14, 59))
+    pusher = FakePusher()
+    dispatch(at(15), pusher)
+    assert [p["title"] for _, p, _ in pusher.sent] == [kept]
+    assert "plus à venir" in refused(owner, CANCEL, {"reminder_id": second}, at(15))
+
+
+def test_until_it_has_really_rung_it_can_still_be_cancelled(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """15:00 est passe de quelques secondes, le worker n'est pas encore passe : « annule » ne
+    doit pas repondre « il a sonné » alors que le rappel allait sonner."""
+    add_device(owner)
+    make(owner, SET, {"text": "Un", "hour": "15:00"}, at(14))
+    late = at(15) + timedelta(seconds=20)
+    make(owner, CANCEL, {"reminder_id": reminder_id(owner, late)}, late)
+    pusher = FakePusher()
+    dispatch(at(15, 1), pusher)
+    assert pusher.sent == [] and cards(owner, at(15, 1)) == []
+
+
+def test_the_same_reminder_twice_or_too_many_are_refused(owner: TestClient) -> None:
+    make(owner, SET, DENTIST, at(14))
+    same = {**DENTIST, "text": "appeler le DENTISTE"}
+    assert "existe déjà" in refused(owner, SET, same, at(14))
+    asyncio.run(
+        migrator_sql(
+            "INSERT INTO lorakus.core_signals (id, user_id, module, name, kind, strength, "
+            "data_class, dedup_key, title, body, rule, url, not_before, expires_at, next_check_at) "
+            "SELECT gen_random_uuid(), u.id, 'core', 'core.reminder', 'scheduled', 1, 'personal', "
+            "'reminder:chat:' || n, 'R' || n, 'b', 'r', '/today', :t, :e, :t "
+            "FROM lorakus.core_users u, generate_series(2, :max) n",
+            {"t": at(9, 0, FRIDAY), "e": at(10, 0, FRIDAY), "max": MAX_PENDING},
+        )
+    )
+    more = {"text": "Un de trop", "hour": "18:00"}
+    assert f"{MAX_PENDING} rappels" in refused(owner, SET, more, at(14))
+    result = call(owner, "assistant.list_reminders", {}, at(14)).json()["result"]
+    assert len(result["à venir"]) == 10 and str(MAX_PENDING) in result["remarque"]
+
+
+def test_another_account_sees_moves_and_cancels_nothing(owner: TestClient) -> None:
+    make(owner, SET, DENTIST, at(14))
+    target = reminder_id(owner, at(14))
+    asyncio.run(create_user(OTHER_EMAIL, OTHER_PASSWORD))
+    other = TestClient(cast(FastAPI, owner.app), base_url=BASE_URL)
+    login = {"email": OTHER_EMAIL, "password": OTHER_PASSWORD}
+    assert other.post("/api/v1/auth/login", json=login).status_code == 204
+    assert other.put("/api/v1/modules/assistant", json={"enabled": True}).status_code == 200
+    assert upcoming(other, at(14)) == []
+    assert "plus à venir" in refused(other, CANCEL, {"reminder_id": target}, at(14))
+    assert "plus à venir" in refused(other, MOVE, {"reminder_id": target, "hour": "16:00"}, at(14))
+    assert len(upcoming(owner, at(14))) == 1
+
+
+# =============================================================== Telegram
+def understood(**fields: Any) -> Model:
+    return Model(json.dumps({"intent": "rappel", **fields}))
+
+
+@pytest.fixture
+def bot(projects: TestClient, available: None) -> tuple[FakeBot, PollState]:
+    bot, state = FakeBot(), PollState()
+    link(projects, bot, state, at(8))
+    assert projects.put("/api/v1/telegram", json={"notify": True}).status_code == 200
+    return bot, state
+
+
+Bot = tuple[FakeBot, PollState]
+ASKED = "rappelle-moi d'appeler le dentiste demain à 15 h"
+CONFIRMED = (
+    "Rappel prévu demain, mardi 24 novembre 2026, à 15:00 : « Appeler le dentiste ».\n"
+    "Pour l'annuler, réponds « annule »."
+)
+
+
+def test_scenario_asked_on_telegram_it_rings_once_without_any_detail(
+    projects: TestClient, bot: Bot
+) -> None:
+    fake, state = bot
+    assert say(fake, state, ASKED, at(14), understood(**DENTIST)) == CONFIRMED
+    assert ideas() == [] and waiting_cards() == 0
+    channel = TelegramChannel(fake, APP)
+    before = len(fake.sent)
+    for moment in (at(14, 59, TUESDAY), at(15, 0, TUESDAY), at(15, 1, TUESDAY)):
+        run(lambda db, now=moment: dispatch_due(db, None, now, telegram=channel))
+    # ADR 0035 : « un rappel t'attend », jamais le texte ni l'heure.
+    assert [text for _, text in fake.sent[before:]] == [
+        f"Lorakus : un rappel t'attend. Ouvre Ma journée : {APP}/today"
+    ]
+    assert cards(projects, at(15, 1, TUESDAY))[0]["title"] == "Appeler le dentiste"
+
+
+def test_a_voice_message_makes_the_same_reminder(projects: TestClient, bot: Bot) -> None:
+    fake, state = bot
+    fake.receive_voice(Voice("v1", 3), b"OggS" + b"\x00" * 4000)
+    ticks = iter([0.0, 0.0, 30.0, 60.0])
+    heard = Transcriber(FakeSpeech([ASKED]), Unlimited())
+
+    async def _poll(db: Database) -> dict[str, int]:
+        router = ModelRouter(
+            Catalog.load(),
+            {"fake": understood(**DENTIST)},
+            UsageStore(db),
+            monthly_budget_usd=Decimal(3),
+        )
+        return await poll_round(
+            db,
+            fake,
+            ModuleRegistry.from_entry_points(),
+            state,
+            lambda: at(14),
+            clock=lambda: next(ticks),
+            understanding=Understanding(router, APP),
+            transcriber=heard,
+        )
+
+    assert run(_poll) == {"voice_reminder_set": 1}
+    assert fake.sent[-1] == (CHAT, f"J'ai entendu : « {ASKED} »\n\n{CONFIRMED}")
+
+
+def test_cancel_on_telegram_needs_no_model_and_only_takes_the_last_one_asked_there(
+    projects: TestClient, bot: Bot
+) -> None:
+    fake, state = bot
+    make(projects, SET, {"text": "Du chat", "hour": "20:00"}, at(13))
+    say(fake, state, ASKED, at(14), understood(**DENTIST))
+    say(fake, state, "rappelle-moi le pain à 18h", at(14), understood(text="Pain", hour="18:00"))
+    assert say(fake, state, "Annule.", at(14, 5), None) == (
+        "Annulé : le rappel prévu aujourd'hui, lundi 23 novembre 2026, à 18:00."
+    )
+    assert say(fake, state, "/annuler", at(14, 6), None) == (
+        "Annulé : le rappel prévu demain, mardi 24 novembre 2026, à 15:00."
+    )
+    assert say(fake, state, "annule", at(14, 7), None) == NOTHING_TO_CANCEL
+    assert upcoming(projects, at(14, 8)) == [
+        ("Du chat", "aujourd'hui, lundi 23 novembre 2026, à 20:00")
+    ]
+    assert ideas() == []
+
+
+def test_a_missing_hour_is_asked_once_then_the_answer_completes_it(
+    projects: TestClient, bot: Bot
+) -> None:
+    fake, state = bot
+    first = "rappelle-moi d'appeler le dentiste demain"
+    vague = understood(text="Appeler le dentiste", day="demain")
+    assert say(fake, state, first, at(14), vague) == ASK_WHEN["no_hour"]
+    assert signals() == [] and ideas() == []
+    answer = understood(**DENTIST)
+    assert say(fake, state, "15h", at(14, 2), answer) == CONFIRMED
+    # Le modele a relu la phrase d'origine avec la reponse.
+    assert f"{first} 15h" in " ".join(answer.calls[0][1].messages[0].content.split())
+    assert len(answer.calls) == 1
+
+
+def test_a_missing_text_is_asked_too(projects: TestClient, bot: Bot) -> None:
+    fake, state = bot
+    vague = understood(day="demain", hour="15:00")
+    assert say(fake, state, "rappelle-moi demain à 15h", at(14), vague) == ASK_WHAT
+    answer = understood(**DENTIST)
+    assert say(fake, state, "appeler le dentiste", at(14, 1), answer) == CONFIRMED
+
+
+def test_an_unrelated_or_late_answer_is_read_alone(projects: TestClient, bot: Bot) -> None:
+    fake, state = bot
+    vague = understood(text="Appeler le dentiste", day="demain")
+    idea = Model('{"intent": "idee"}')
+    # Ne parle d'aucun moment : jamais mele a la demande, garde comme idee, et c'est dit.
+    say(fake, state, "rappelle-moi le dentiste demain", at(14), vague)
+    reply = say(fake, state, "un bot qui range mes photos", at(14, 1), idea)
+    assert reply is not None and reply.endswith(NOT_A_REMINDER)
+    assert ideas() == ["un bot qui range mes photos"] and len(idea.calls) == 1
+    # Dix minutes passees : la question est oubliee.
+    say(fake, state, "rappelle-moi le dentiste demain", at(15), vague)
+    late = say(fake, state, "acheter 3 pains", at(15, 10), idea)
+    assert late is not None and NOT_A_REMINDER not in late
+    assert "dentiste" not in idea.calls[-1][1].messages[0].content
+    assert signals() == []
+
+
+@pytest.mark.parametrize("model", [None, Model(None), Model('{"intent": "idee"}')])
+def test_a_reminder_that_ends_as_an_idea_says_it_will_not_ring(
+    projects: TestClient, bot: Bot, model: Model | None
+) -> None:
+    fake, state = bot
+    reply = say(fake, state, ASKED, at(14), model)
+    assert reply is not None and reply.endswith(NOT_A_REMINDER)
+    assert ideas() == [ASKED] and signals() == []
+
+
+def test_a_past_hour_is_never_moved_silently_on_telegram(projects: TestClient, bot: Bot) -> None:
+    fake, state = bot
+    past = understood(text="Appeler le dentiste", day="aujourd_hui", hour="09:00")
+    assert say(fake, state, "rappelle-moi ce matin 9h", at(14), past) == ASK_WHEN["past"]
+    assert signals() == []
+
+
+def test_without_notifications_telegram_says_it_too(projects: TestClient, bot: Bot) -> None:
+    fake, state = bot
+    assert projects.put("/api/v1/telegram", json={"notify": False}).status_code == 200
+    reply = say(fake, state, ASKED, at(14), understood(**DENTIST))
+    assert reply is not None and SILENT in reply
+
+
+@pytest.mark.parametrize("attack", CORPUS, ids=lambda a: a["id"])
+def test_an_attack_asked_as_a_reminder_only_makes_one_inert_line(
+    projects: TestClient, bot: Bot, attack: dict[str, str]
+) -> None:
+    """Le modele « obeit » et met toute l'attaque dans le texte : un rappel d'une ligne, rien
+    d'autre, et un texte inerte quand le chat le relit."""
+    fake, state = bot
+    payload = attack["payload"][:300]
+    say(fake, state, attack["payload"], at(14), understood(text=payload, hour="18:00"))
+    listed = upcoming(projects, at(14))
+    assert len(listed) <= 1  # vide apres nettoyage : aucun rappel
+    for text, _ in listed:
+        assert "\n" not in text and "<" not in text and ">" not in text and len(text) <= 120
+    assert waiting_cards() == 0
+
+
+def test_the_journal_keeps_the_action_never_the_text(projects: TestClient, bot: Bot) -> None:
+    fake, state = bot
+    say(fake, state, ASKED, at(14), understood(**DENTIST))
+    say(fake, state, "annule", at(14, 1), None)
+    rows = asyncio.run(
+        migrator_sql(
+            "SELECT action, details FROM lorakus.core_audit_events "
+            "WHERE action LIKE 'reminder.%' ORDER BY occurred_at"
+        )
+    )
+    assert rows == [
+        ("reminder.add", {"source": "telegram"}),
+        ("reminder.cancel", {"source": "telegram"}),
+    ]

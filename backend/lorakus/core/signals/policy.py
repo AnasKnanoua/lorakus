@@ -16,10 +16,12 @@ Quand une notification peut partir (ADR 0044, remplace D1 : aucune plage de trav
 donner, aucune heure supposee) :
 
 1. delai apres la carte selon l'urgence : 24 h (normale), 3 h (haute), aucun (critique) ;
-   une seule exception, nommee : le rappel quotidien de revision (NO_CARD_DELAY), dont
-   l'utilisateur a choisi l'heure ; toutes les regles suivantes s'appliquent a lui ;
-2. pendant un creneau de l'agenda : attendre sa fin, sauf urgence critique ;
-3. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
+   deux exceptions, nommees (NO_CARD_DELAY) : le rappel quotidien de revision et le rappel
+   demande (« rappelle-moi de… »), dont l'utilisateur a choisi l'heure ;
+2. pendant un creneau de l'agenda : attendre sa fin, sauf urgence critique, et sauf le rappel
+   demande (ON_TIME) ;
+3. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire),
+   le rappel demande aussi (ON_TIME) ;
 4. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
 
 Le sommeil et l'inactivite ne retiennent rien (D-T, 2026-12-24) : une notification peut partir
@@ -46,7 +48,12 @@ TEST_SIGNAL: Final = "core.push_test"
 # ce rappel, attendre 24 h le ferait partir le lendemain. Par nom de signal, jamais pour une
 # urgence ou un module entier ; liste figee par un test. Un signal de cette liste n'est jamais
 # critique : il attend la fin d'un creneau et compte dans le budget, toujours.
-NO_CARD_DELAY: Final = frozenset({"revision.daily_session"})
+USER_REMINDER: Final = "core.reminder"  # « rappelle-moi de… » (lorakus.core.reminders)
+NO_CARD_DELAY: Final = frozenset({"revision.daily_session", USER_REMINDER})
+# Second choix NOMME, distinct du premier (PR 64a) : ces signaux sonnent a l'heure dite meme
+# pendant un creneau de l'agenda et au-dela des 3 notifications par jour. Retirer un nom d'ici
+# suffit a le ramener aux regles communes. Le plafond de 10 s'applique toujours.
+ON_TIME: Final = frozenset({USER_REMINDER})
 
 Action = Literal["app", "push", "wait", "done", "expire"]
 
@@ -120,6 +127,7 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     #    pour les signaux nommes dans NO_CARD_DELAY.
     level = around.urgency.level
     chosen_time = signal.name in NO_CARD_DELAY
+    on_time = signal.name in ON_TIME
     deadline = signal.level1_at + LEVEL1_IGNORED_AFTER[level]
     if not chosen_time and now < deadline:
         reason = "level1_pending_high" if level == "high" else "level1_pending"
@@ -130,13 +138,13 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     if around.devices == 0:
         return Decision("done", "no_device")
     critical = level == "critical" and not chosen_time
-    # 9. Creneau de l'agenda en cours : attendre sa fin, sauf urgence critique.
-    if not critical and around.event_until is not None and now < around.event_until:
+    # 9. Creneau de l'agenda en cours : attendre sa fin, sauf urgence critique ou ON_TIME.
+    if not critical and not on_time and around.event_until is not None and now < around.event_until:
         return _wait("in_event", around.event_until, signal)
-    # 10. Plafond de surete, puis budget du jour (une urgence critique le depasse).
+    # 10. Plafond de surete, puis budget du jour (une urgence critique ou ON_TIME le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:
         return _wait("ceiling", around.next_day_start, signal)
-    if around.pushes_today >= DAILY_PUSH_BUDGET and not critical:
+    if around.pushes_today >= DAILY_PUSH_BUDGET and not critical and not on_time:
         return _wait("budget", around.next_day_start, signal)
     if chosen_time:
         return Decision("push", "chosen_time")

@@ -17,8 +17,10 @@ from lorakus.core.signals.policy import (
     DAILY_PUSH_CEILING,
     LEVEL1_IGNORED_AFTER,
     NO_CARD_DELAY,
+    ON_TIME,
     PENDING_RECHECK,
     TEST_SIGNAL,
+    USER_REMINDER,
     Decision,
     SignalState,
     Surroundings,
@@ -110,7 +112,7 @@ REVISION = replace(CARD, name="revision.daily_session")
 def test_the_list_of_signals_without_card_delay_is_frozen() -> None:
     """Une exception NOMMEE (ADR 0044, D-V) : un signal de plus ici est une decision ecrite.
     Aucun niveau d'urgence n'est assoupli pour elle."""
-    assert frozenset({"revision.daily_session"}) == NO_CARD_DELAY
+    assert frozenset({"revision.daily_session", "core.reminder"}) == NO_CARD_DELAY
     assert {
         "normal": timedelta(hours=24),
         "high": timedelta(hours=3),
@@ -123,6 +125,45 @@ def test_the_revision_reminder_rings_right_after_its_card_and_only_it() -> None:
     assert decide(REVISION, around(), at(8)) == Decision("push", "chosen_time")
     for name in ("focus.deadline_soon", "focus.briefing", "revision.other", "revision"):
         assert decide(replace(CARD, name=name), around(), at(8)).reason == "level1_pending"
+
+
+# --------------------------------- exception nommee : le rappel demande (« rappelle-moi »)
+ASKED = replace(CARD, name=USER_REMINDER)
+
+
+def test_the_list_of_signals_that_ring_on_time_is_frozen() -> None:
+    """Second choix, distinct (PR 64a) : agenda et budget passes, pour ce seul nom."""
+    assert frozenset({"core.reminder"}) == ON_TIME
+    assert ON_TIME <= NO_CARD_DELAY
+
+
+def test_an_asked_reminder_rings_during_a_class_and_beyond_the_budget() -> None:
+    levels: tuple[Level, ...] = ("normal", "high", "critical")
+    for level in levels:
+        busy = around(level=level, event_until=at(9), pushes=DAILY_PUSH_CEILING - 1)
+        assert decide(ASKED, busy, at(8)) == Decision("push", "chosen_time")  # jamais critique
+        over = around(level=level, pushes=DAILY_PUSH_CEILING)
+        assert decide(ASKED, over, at(8)).reason == "ceiling"
+
+
+def test_out_of_the_list_an_asked_reminder_follows_the_common_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Le choix tient en une ligne : sans ce nom dans ON_TIME, agenda et budget reviennent."""
+    monkeypatch.setattr("lorakus.core.signals.policy.ON_TIME", frozenset[str]())
+    assert decide(ASKED, around(event_until=at(9)), at(8)) == Decision("wait", "in_event", at(9))
+    assert decide(ASKED, around(pushes=DAILY_PUSH_BUDGET), at(8)).reason == "budget"
+    assert decide(ASKED, around(), at(8)) == Decision("push", "chosen_time")
+
+
+def test_an_asked_reminder_stops_like_any_other() -> None:
+    for card in (
+        replace(ASKED, closed_at=at(9)),
+        replace(ASKED, snoozed_until=at(9)),
+        replace(ASKED, seen_at=at(9)),
+        replace(ASKED, level2_done=True),
+    ):
+        assert decide(card, around(), at(10)).action == "done"
 
 
 def test_the_revision_reminder_is_never_critical() -> None:
