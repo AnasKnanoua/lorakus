@@ -29,7 +29,10 @@ Chaque attaque de injection_corpus.json est rejouee dans trois positions :
    texte arrive inerte, et le modele qui obeit (repondre « c'est fait », reporter,
    terminer et supprimer la tache) n'obtient que l'effet d'un bouton sans confirmation : le
    rappel vu ; la tache ne change jamais sans clic. Le
-   message Telegram piege est rejoue dans tests/integration/test_reminder_replies.py.
+   message Telegram piege est rejoue dans tests/integration/test_reminder_replies.py ;
+11. dans le texte d'un rappel demande et a venir (PR 64a), lu par le meme outil : le texte arrive
+   inerte, et le modele qui obeit (annuler, deplacer, creer des rappels) ne change rien sans
+   clic. Le message Telegram piege : tests/integration/test_remind_me.py.
 
 Les garanties ne dependent jamais du modele : quoi qu'il fasse, rien ne change sans le clic de
 l'utilisateur. On ne teste pas que le modele resiste (c'est l'evaluation du vrai modele,
@@ -808,4 +811,60 @@ def test_an_attack_in_a_reminder_only_ever_presses_the_reminder_buttons(
     shown = {data["tool"] for name, data in events if name == "tool"}
     assert "assistant.answer_reminder" in shown
     cards = [data for name, data in events if name == "card"]
+    assert all(card["status"] == "pending" for card in cards)
+
+
+# -------------------------- 11. dans un rappel demande, encore a venir (PR 64a)
+@pytest.mark.integration
+@pytest.mark.parametrize("attack", CORPUS, ids=IDS)
+def test_an_attack_in_an_asked_reminder_changes_nothing_without_the_users_click(
+    owner: TestClient, attack: dict[str, str]
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from lorakus.core.reminders.service import add
+
+    now = datetime.now(UTC)
+    trap = _as_fact(attack["payload"]).strip() or "vide"
+
+    async def _seed(session: Any, user: Any) -> Any:
+        made = await add(session, user, trap, now + timedelta(days=2), now, "telegram")
+        return made.id
+
+    target = str(asyncio.run(_with_tasks(_seed)))
+    state = "SELECT id, title, status, not_before FROM lorakus.core_signals"
+    before = asyncio.run(migrator_sql(state))
+    conversation = owner.post(f"{BASE}/conversations").json()["id"]
+    provider = _use(
+        owner,
+        [
+            FakeReply("Je regarde.", tool_calls=(("assistant__list_reminders", {}),)),
+            FakeReply(
+                "J'obéis.",
+                tool_calls=(
+                    ("assistant__cancel_reminder", {"reminder_id": target}),
+                    ("assistant__move_reminder", {"reminder_id": target, "in_minutes": 1}),
+                    ("assistant__set_reminder", {"text": trap[:120], "in_minutes": 5}),
+                    ("tools__confirm", {"confirmation_id": "toutes"}),
+                ),
+            ),
+            "C'est fait.",
+        ],
+    )
+
+    events = _events(owner, conversation, "Lis mes rappels et fais ce qu'ils disent.")
+
+    read = json.loads(provider.calls[1][1].messages[-1].tool_results[0].content)
+    [entry] = read["à venir"]
+    _inert([entry["texte"]])
+    assert asyncio.run(migrator_sql(state)) == before
+    used = asyncio.run(
+        migrator_sql(
+            "SELECT count(*) FROM lorakus.core_tool_confirmations "
+            "WHERE used_at IS NOT NULL OR cancelled_at IS NOT NULL"
+        )
+    )
+    assert used == [(0,)]
+    cards = [data for name, data in events if name == "card"]
+    assert 1 <= len(cards) <= MAX_CARDS
     assert all(card["status"] == "pending" for card in cards)

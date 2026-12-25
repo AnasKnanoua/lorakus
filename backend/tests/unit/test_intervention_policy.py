@@ -18,8 +18,10 @@ from lorakus.core.signals.policy import (
     DAILY_PUSH_CEILING,
     LEVEL1_IGNORED_AFTER,
     NO_CARD_DELAY,
+    ON_TIME,
     PENDING_RECHECK,
     TEST_SIGNAL,
+    USER_REMINDER,
     Decision,
     SignalState,
     Surroundings,
@@ -56,10 +58,12 @@ def around(
     devices: int = 1,
     day: date = TUESDAY,
     reserved: int = 0,
+    asked: int = 0,
 ) -> Surroundings:
     return Surroundings(
         next_day_start=day_bounds(day + timedelta(days=1), TZ)[0],
         pushes_today=pushes,
+        budget_used=pushes - asked,
         devices=devices,
         reserved_today=reserved,
         urgency=urgency(level),
@@ -106,7 +110,7 @@ REVISION = replace(CARD, name="revision.daily_session")
 def test_the_list_of_signals_without_card_delay_is_frozen() -> None:
     """Une exception NOMMEE (ADR 0044, D-V) : un signal de plus ici est une decision ecrite.
     Aucun niveau d'urgence n'est assoupli pour elle."""
-    assert frozenset({"revision.daily_session"}) == NO_CARD_DELAY
+    assert frozenset({"revision.daily_session", "core.reminder"}) == NO_CARD_DELAY
     assert {
         "normal": timedelta(hours=24),
         "high": timedelta(hours=3),
@@ -119,6 +123,51 @@ def test_the_revision_reminder_rings_right_after_its_card_and_only_it() -> None:
     assert decide(REVISION, around(), at(8)) == Decision("push", "chosen_time")
     for name in ("focus.deadline_soon", "focus.briefing", "revision.other", "revision"):
         assert decide(replace(CARD, name=name), around(), at(8)).reason == "level1_pending"
+
+
+# --------------------------------- exception nommee : le rappel demande (« rappelle-moi »)
+ASKED = replace(CARD, name=USER_REMINDER)
+
+
+def test_the_list_of_signals_outside_the_budget_is_frozen() -> None:
+    """Second choix, distinct (D-AA) : hors du budget du jour, pour ce seul nom."""
+    assert frozenset({"core.reminder"}) == ON_TIME
+    assert ON_TIME <= NO_CARD_DELAY
+
+
+def test_an_asked_reminder_comes_on_time_beyond_the_budget() -> None:
+    levels: tuple[Level, ...] = ("normal", "high", "critical")
+    for level in levels:
+        busy = around(level=level, pushes=DAILY_PUSH_CEILING - 1, reserved=1)
+        assert decide(ASKED, busy, at(8)) == Decision("push", "chosen_time")  # jamais critique
+        over = around(level=level, pushes=DAILY_PUSH_CEILING)
+        assert decide(ASKED, over, at(8)).reason == "ceiling"
+
+
+def test_out_of_the_list_an_asked_reminder_follows_the_common_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Le choix tient en une ligne : sans ce nom dans ON_TIME, le budget revient."""
+    monkeypatch.setattr("lorakus.core.signals.policy.ON_TIME", frozenset[str]())
+    assert decide(ASKED, around(pushes=DAILY_PUSH_BUDGET), at(8)).reason == "budget"
+    assert decide(ASKED, around(), at(8)) == Decision("push", "chosen_time")
+
+
+def test_asked_reminders_do_not_silence_the_others() -> None:
+    """Hors budget dans les deux sens ; le plafond, lui, les compte."""
+    assert decide(CARD, around(pushes=5, asked=3), LATER).action == "push"
+    assert decide(CARD, around(pushes=5, asked=2), LATER).reason == "budget"
+    full = around(pushes=DAILY_PUSH_CEILING, asked=DAILY_PUSH_CEILING)
+    assert decide(CARD, full, LATER).reason == "ceiling"
+
+
+def test_an_asked_reminder_stops_like_any_other() -> None:
+    for card in (
+        replace(ASKED, closed_at=at(9)),
+        replace(ASKED, seen_at=at(9)),
+        replace(ASKED, level2_done=True),
+    ):
+        assert decide(card, around(), at(10)).action == "done"
 
 
 def test_the_revision_reminder_is_never_critical() -> None:
@@ -235,6 +284,7 @@ def test_the_policy_is_told_nothing_about_sleep_activity_or_classes() -> None:
     assert {f.name for f in fields(Surroundings)} == {
         "next_day_start",
         "pushes_today",
+        "budget_used",
         "devices",
         "reserved_today",
         "urgency",
@@ -301,6 +351,7 @@ def test_simulated_weeks_never_break_a_rule(seed: int) -> None:
             surroundings = Surroundings(
                 next_day_start=day_bounds(today + timedelta(days=1), TZ)[0],
                 pushes_today=pushes.get(today, 0),
+                budget_used=pushes.get(today, 0),
                 devices=1,
                 urgency=urgency(levels[i]),
             )

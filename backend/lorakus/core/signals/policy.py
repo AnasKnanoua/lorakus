@@ -17,12 +17,13 @@ Quand une notification peut partir (ADR 0044, remplace D1 : aucune plage de trav
 donner, aucune heure supposee) :
 
 1. delai apres la carte selon l'urgence : 24 h (normale), 3 h (haute), aucun (critique) ;
-   une seule exception, nommee : le rappel quotidien de revision (NO_CARD_DELAY), dont
-   l'utilisateur a choisi l'heure ; toutes les regles suivantes s'appliquent a lui ; aucun
-   delai non plus pour un rappel repousse, dont l'heure a ete annoncee ;
+   deux exceptions, nommees (NO_CARD_DELAY) : le rappel quotidien de revision et le rappel
+   demande (« rappelle-moi de… »), dont l'utilisateur a choisi l'heure ; aucun delai non plus
+   pour un rappel repousse, dont l'heure a ete annoncee ;
 2. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
-   une place promise a un rappel repousse n'est pas prise par un autre ;
-3. plafond de surete : 10 par jour local, sans exception (seul un defaut l'atteint).
+   une place promise a un rappel repousse n'est pas prise par un autre ; le rappel demande
+   (ON_TIME) est hors budget : il part a l'heure dite et ne prend la place d'aucun autre ;
+3. plafond de surete : 10 par jour local, sans exception, rappels demandes compris.
 
 Le sommeil et l'inactivite ne retiennent rien (D-T, 2026-12-24) : une notification peut partir
 la nuit. Un cours ou un rendez-vous non plus (D-X, 2026-12-25) : l'agenda ne sert plus qu'a
@@ -49,8 +50,13 @@ TEST_SIGNAL: Final = "core.push_test"
 # Exception NOMMEE au delai apres la carte (ADR 0044, D-V) : l'utilisateur a choisi l'heure de
 # ce rappel, attendre 24 h le ferait partir le lendemain. Par nom de signal, jamais pour une
 # urgence ou un module entier ; liste figee par un test. Un signal de cette liste n'est jamais
-# critique : il compte dans le budget, toujours.
-NO_CARD_DELAY: Final = frozenset({"revision.daily_session"})
+# critique : il compte dans le budget, sauf s'il est aussi dans ON_TIME.
+USER_REMINDER: Final = "core.reminder"  # « rappelle-moi de… » (lorakus.core.reminders)
+NO_CARD_DELAY: Final = frozenset({"revision.daily_session", USER_REMINDER})
+# Second choix NOMME, distinct du premier (D-AA) : ces signaux sont hors du budget de 3 par jour,
+# dans les deux sens. Retirer un nom d'ici suffit a le ramener aux regles communes. Le plafond
+# de 10 s'applique toujours.
+ON_TIME: Final = frozenset({USER_REMINDER})
 
 Action = Literal["app", "push", "wait", "done", "expire"]
 
@@ -75,7 +81,8 @@ class Surroundings:
     """Ce qui entoure la decision."""
 
     next_day_start: datetime  # debut du jour local suivant (instant UTC)
-    pushes_today: int
+    pushes_today: int  # toutes, pour le plafond
+    budget_used: int  # celles qui comptent dans les 3 du jour (pas les rappels demandes)
     devices: int
     reserved_today: int = 0  # promises aux rappels repousses, pas encore parties
     urgency: Urgency = NORMAL
@@ -136,7 +143,7 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     if around.devices == 0:
         return Decision("done", "no_device")
     critical = level == "critical" and not chosen_time
-    # 9. Plafond de surete, puis budget du jour (une urgence critique le depasse).
+    # 9. Plafond de surete, puis budget du jour (une urgence critique ou ON_TIME le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:
         return _wait("ceiling", around.next_day_start, signal)
     #    Un rappel repousse a deja pris sa place dans le budget quand son heure a ete annoncee
@@ -144,7 +151,8 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     #    cette place comme prise.
     if postponed:
         return Decision("push", "postponed_due")
-    if around.pushes_today + around.reserved_today >= DAILY_PUSH_BUDGET and not critical:
+    taken = around.budget_used + around.reserved_today
+    if taken >= DAILY_PUSH_BUDGET and not critical and signal.name not in ON_TIME:
         return _wait("budget", around.next_day_start, signal)
     if chosen_time:
         return Decision("push", "chosen_time")

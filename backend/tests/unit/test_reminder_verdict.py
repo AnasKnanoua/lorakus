@@ -222,7 +222,7 @@ def test_fixed_replies_never_carry_any_detail() -> None:
         (
             Comeback(at(23), None, midnight),
             "Il revient dans Ma journée à 23:00 ; la notification attendra demain à 00:00, "
-            "car les 3 du jour sont prises.",
+            "car celles du jour sont prises.",
         ),
         (Comeback(), "Ce rappel s'arrête avant : il ne reviendra pas."),
     ):
