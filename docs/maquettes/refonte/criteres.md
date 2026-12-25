@@ -52,7 +52,7 @@ Trois directions, 23 états chacune, clair à 412 × 870 px et sombre à 360 × 
 | 3 à 9 | Relus à l'œil, écran par écran ; pas de mesure automatique |
 | 10 | Aucun contraste sous 4,5:1 (axe, 138 états) ; le bouton inactif n'est pas compté |
 | 11 | Aucune cible sous 48 px |
-| 12 | Ma journée : 3,7 écrans avant ; 1,2 (Listes), 1,1 (Frise), 1,1 (Page) |
+| 12 | Ma journée : 3,7 écrans avant ; 1,1 dans les trois directions |
 | 13 | Atteint pour ce qui se touche |
 | 14 | Voir [recherche.md](recherche.md) |
 
