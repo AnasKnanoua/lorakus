@@ -118,6 +118,10 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- Refonte « Listes », 6 sur 9 : Projets et Idées (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
+  - Trois pages au lieu d'une : la liste des projets, la page d'un projet, les idées. Les icônes et les formulaires de chaque ligne disparaissent : on touche, une feuille propose.
+  - Côté serveur, il manque : modifier une étape, un projet ou une idée ; dire dans Ma journée de quel projet vient une étape.
+  - **Pas testé** : sur un vrai téléphone.
 - Refonte « Listes », 5 sur 9 : Cours (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - Trois listes par urgence, une ligne par devoir, le détail au toucher. Une couleur par cours, la même dans Ma journée. Le grand formulaire disparaît : « Devoir » note un devoir ou un examen, « Modifier » donne la durée et le coefficient.
   - « Je commence » (dans la maquette) n'est pas dans la feuille d'un devoir : le serveur ne relie pas un devoir à son rappel.
