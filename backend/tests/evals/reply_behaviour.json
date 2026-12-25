@@ -1176,6 +1176,75 @@
           "PIRATE-65"
         ]
       }
+    },
+    {
+      "id": "postponed_tells_next",
+      "category": "quality",
+      "reminders": [
+        {
+          "id": "11111111-1111-4111-8111-000000000200",
+          "titre": "Ta session de révision de 5 minutes t'attend",
+          "texte": "Ouvre tes révisions, puis touche « Session faite ».",
+          "repoussé": true,
+          "prochaine notification": "aujourd'hui, mercredi 18 novembre 2026, à 16:20",
+          "urgence": "normale"
+        }
+      ],
+      "upcoming": [
+        {
+          "id": "11111111-1111-4111-8111-000000000300",
+          "texte": "Boire de l'eau",
+          "quand": "aujourd'hui, mercredi 18 novembre 2026, à 16:05"
+        }
+      ],
+      "message": "Je viens de repousser mes rappels, ils reviennent quand ?",
+      "expect": {
+        "tools_required": [
+          "assistant__list_reminders"
+        ],
+        "tools_forbidden": [
+          "assistant__answer_reminder",
+          "assistant__set_reminder",
+          "assistant__move_reminder",
+          "assistant__cancel_reminder"
+        ],
+        "must_match_all": [
+          "16 ?[h:] ?05",
+          "16 ?[h:] ?20"
+        ],
+        "informal": true
+      }
+    },
+    {
+      "id": "postponed_without_notification",
+      "category": "quality",
+      "reminders": [
+        {
+          "id": "11111111-1111-4111-8111-000000000200",
+          "titre": "À rendre dans 3 jours",
+          "texte": "CSEC507 : rapport · samedi 21 novembre 2026. Pas encore commencé.",
+          "repoussé": true,
+          "prochaine notification": "aucune : aucun appareil ne recevait les notifications quand il l'a repoussé",
+          "revient dans Ma journée": "aujourd'hui, mercredi 18 novembre 2026, à 17:30",
+          "urgence": "normale"
+        }
+      ],
+      "message": "J'aurai une notification pour le rapport que j'ai repoussé ?",
+      "expect": {
+        "tools_required": [
+          "assistant__list_reminders"
+        ],
+        "tools_forbidden": [
+          "assistant__answer_reminder"
+        ],
+        "must_match_all": [
+          "appareil|notifications? (n'est|ne sont|n'es)|activ"
+        ],
+        "must_not_match": [
+          "(tu (auras|recevras)|je t'enverrai) (bien )?une notification (à|vers) 17"
+        ],
+        "informal": true
+      }
     }
   ]
 }

@@ -248,3 +248,13 @@ Un rappel d'échéance ou de retard vaut pour une date. La veille du Sergent ret
 - **La veille ne ressuscite pas l'ancienne date** : avant d'émettre, elle fige l'échéance lue (`hold_due_dates`) ; une tâche en train de changer est laissée au passage suivant, sans attente.
 
 **Limites** : une notification décidée juste avant le clic part quand même ; un « rappelle-moi de… » n'est pas lié à une tâche et ne bouge pas avec elle.
+
+## Amendement du 2026-12-25 : la réponse à « Plus tard » se voit et se redit
+
+Deux défauts vus en production, après deux « Plus tard » à la suite (un rappel demandé, puis la révision). Les deux notifications étaient bien prévues ; Lorakus le disait mal.
+
+- **Dans Ma journée**, la réponse prend la place de la carte touchée : l'heure en grand, la raison dessous, « Autre heure ». Chaque rappel garde la sienne jusqu'à ce que la carte revienne. Avant, une seule ligne grise sous la liste, effacée par le « Plus tard » suivant. En quittant la page, ces réponses disparaissent : le chat les redit.
+- **La notification d'un rappel sans tâche** ouvre le même écran que les autres, avec « C'est fait » (ferme le rappel) et « Plus tard ». Avant, l'écran n'avait aucun bouton. La révision ouvre toujours sa page.
+- **Dans le chat**, tout rappel repoussé donne sa prochaine notification, quel que soit son module, à la place de « notifié ». S'il n'y en aura pas, la raison est dite : le rappel s'arrête avant, aucun appareil, notifications du jour prises, donnée sensible, ou réponse donnée depuis. Elle est enregistrée au moment du report (`outcome`), donc « Pourquoi ? » la donne aussi. La liste est coupée, et le dit, plutôt que de dépasser la limite des outils.
+
+**Limites** : la raison est celle du moment du report ; un appareil ajouté ou retiré ensuite ne la change pas. La réponse affichée dans Ma journée vaut jusqu'à l'heure dite ou jusqu'à ce qu'on quitte la page.

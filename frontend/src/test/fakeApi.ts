@@ -115,6 +115,8 @@ export interface FakeState {
   /** Rappels ouverts depuis une notification (PR 65a) : ce que rend GET /notifications/cards/{id}
    * (absent : 404) ; `later` : ce que rend « Plus tard », selon l'heure demandée. */
   reminderDetails: Map<string, FakeReminderDetail>;
+  /** Rappels repoussés : cachés de la liste, mais on peut encore changer leur heure. */
+  postponed: string[];
   later: (hour: string | null) => FakeComeback | null; // null : refus, le rappel s'arrête avant
   /** Notifications (P5) : clé publique (null : indisponible) et appareils abonnés. */
   pushKey: string | null;
@@ -308,6 +310,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     focusEnabled: true,
     focusEnableStatus: 200,
     reminderWhy: new Map(),
+    postponed: [],
     reminderDetails: new Map(),
     later: () => ({ returns_at: null, why: null, notify_at: null }),
     pushKey: null,
@@ -743,7 +746,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       }
       const detail = state.reminderDetails.get(id);
       const suggested = state.next?.some((t) => t.signal_id === id) ?? false;
-      if (!detail && !suggested && !state.reminders.some((r) => r.id === id)) {
+      if (!detail && !suggested && !state.reminders.some((r) => r.id === id) && !state.postponed.includes(id)) {
         return json(404, { detail: "Carte inconnue." });
       }
       if (detail && action === "close") {
@@ -752,6 +755,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         const found = state.later(text ? (JSON.parse(text) as { hour: string | null }).hour : null);
         if (found === null) return json(422, { detail: "Ce rappel s'arrête avant cette heure." });
         if (detail) state.reminderDetails.set(id, { ...detail, returns_at: found.returns_at });
+        state.postponed.push(id);
         state.reminders = state.reminders.filter((r) => r.id !== id);
         return json(200, found);
       }
