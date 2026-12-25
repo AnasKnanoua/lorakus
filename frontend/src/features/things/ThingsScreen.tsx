@@ -126,7 +126,10 @@ function First({ task }: { task: NextTask }) {
   const start = useStartTask(task);
   return (
     <section aria-labelledby={id} className="rounded-[1.75rem] bg-raised p-5">
-      <p className="font-semibold text-accent">{start.isSuccess ? "C'est parti" : "À faire en premier"}</p>
+      <p className="font-semibold text-accent [overflow-wrap:anywhere]">
+        {/* L'heure du plan, écrite par le serveur, quand ce n'est pas pour maintenant. */}
+        {start.isSuccess ? "C'est parti" : (task.planned?.replace(/\.$/, "") ?? "À faire en premier")}
+      </p>
       <h2 id={id} className="mt-1.5 text-xl font-bold text-balance [overflow-wrap:anywhere]">
         {task.title}
       </h2>

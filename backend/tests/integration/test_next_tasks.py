@@ -33,7 +33,7 @@ from test_signals import (
 from test_task_tools import seed
 
 from lorakus.api.routes import planning as planning_route
-from lorakus.core.planning.service import NewTask, add_task
+from lorakus.core.planning.service import MAX_LIST, NewTask, add_task
 from lorakus.core.signals.models import SignalRow
 from lorakus.core.signals.replies import task_urgency
 from lorakus.core.signals.suggestions import MAX_SUGGESTIONS, suggest
@@ -78,7 +78,66 @@ def test_five_at_most_the_most_pressing_first(owner: TestClient) -> None:
         "estimate_minutes": 60,
         "open_steps": 0,
         "signal_id": None,
+        "starts_at": "2026-11-23T07:00:00Z",
+        "planned": "Prévu à 10 h.",
     }
+
+
+def same_as_my_day(client: TestClient) -> list[dict[str, Any]]:
+    """Les taches proposees, apres avoir verifie qu'elles suivent le plan de la page."""
+    found = suggested(client)
+    page = client.get("/api/v1/planning/today").json()
+    plan = page["plan"] or (page["tomorrow"] or {"plan": []})["plan"]
+    order: dict[str, str] = {}
+    for block in plan:
+        order.setdefault(block["task"]["id"], block["starts_at"])
+    wanted = list(order.items())[:MAX_SUGGESTIONS]
+    assert [(t["id"], t["starts_at"]) for t in found][: len(wanted)] == wanted
+    return found
+
+
+def test_it_follows_my_day_even_with_twenty_late_tasks(owner: TestClient) -> None:
+    for n in range(20):
+        task(f"Retard {n}", MONDAY - timedelta(days=3), 60)
+    task("Exposé", TUESDAY, 120)
+    lesson(at(9), at(15))
+    set_now(owner, at(14))
+    found = same_as_my_day(owner)
+    assert (found[0]["title"], found[0]["overdue"]) == ("Exposé", False)
+    assert found[0]["planned"].startswith("Prévu à 15 h 30, après « ")
+    # L'heure venue, il ne reste qu'a commencer.
+    set_now(owner, at(15, 20))
+    first = same_as_my_day(owner)[0]
+    assert (first["title"], first["planned"]) == ("Exposé", None)
+
+
+def test_dated_steps_of_an_undated_task_beyond_the_list_limit(owner: TestClient) -> None:
+    """200 taches lues : la tache sans date est coupee, ses deux etapes datees restent."""
+
+    async def fill(session: Any, user: uuid.UUID) -> None:
+        whole = await add_task(session, user, NewTask("Mémoire", None, 300))
+        for n in (1, 2):
+            step = NewTask(f"Étape {n}", TUESDAY, 60, parent_id=whole.id, step_number=n)
+            await add_task(session, user, step)
+        for n in range(MAX_LIST - 2):
+            await add_task(session, user, NewTask(f"T{n}", MONDAY + timedelta(days=30), 60))
+
+    seed(fill)
+    set_now(owner, at(8))
+    found = suggested(owner)
+    plan = owner.get("/api/v1/planning/today").json()["plan"]
+    # Creees au meme instant : l'une ou l'autre peut venir d'abord, comme dans le plan.
+    assert {b["task"]["title"] for b in plan[:2]} == {"Étape 1", "Étape 2"}
+    assert (found[0]["id"], found[0]["starts_at"]) == (plan[0]["task"]["id"], plan[0]["starts_at"])
+    assert len(found) == MAX_SUGGESTIONS
+    assert plan[1]["task"]["id"] not in [t["id"] for t in found]  # une seule par tache
+
+
+def test_late_in_the_evening_it_gives_the_plan_of_tomorrow(owner: TestClient) -> None:
+    seed(lambda session, user: add_task(session, user, NewTask("Lecture", None, 60)))
+    set_now(owner, at(23))
+    [found] = same_as_my_day(owner)
+    assert (found["title"], found["planned"]) == ("Lecture", "Prévu demain à 10 h.")
 
 
 def test_starting_silences_the_reminder_of_the_task(owner: TestClient) -> None:

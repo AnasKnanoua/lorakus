@@ -31,6 +31,8 @@ const REPORT = {
   estimate_minutes: 90,
   open_steps: 0,
   signal_id: null as string | null,
+  starts_at: null as string | null,
+  planned: null as string | null,
 };
 
 describe("la barre à quatre mots", () => {
@@ -156,6 +158,15 @@ describe("mes choses", () => {
     expect(api.requests.filter((r) => r.method === "POST").map((r) => r.path)).toEqual([
       "/api/v1/notifications/cards/s1/close",
     ]);
+  });
+
+  it("dit l'heure prévue à la place, quand ce n'est pas pour maintenant", async () => {
+    const planned = "Prévu à 15 h 45, après « Machine Learning ».";
+    installFakeApi({ loggedIn: true, next: [{ ...REPORT, starts_at: "2026-11-18T12:45:00Z", planned }] });
+    renderApp("/");
+    const first = within(await screen.findByRole("region", { name: "Compte rendu TP 3" }));
+    expect(first.getByText("Prévu à 15 h 45, après « Machine Learning »")).toBeVisible();
+    expect(first.queryByText("À faire en premier")).toBeNull();
   });
 
   it("commencer sans rappel n'enregistre rien ; une panne se dit et se réessaie", async () => {
