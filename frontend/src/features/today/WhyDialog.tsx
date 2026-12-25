@@ -28,6 +28,7 @@ const OUTCOMES: Record<string, string> = {
   expired: "L'échéance est passée.",
   subject_gone: "La tâche est terminée ou supprimée.",
   no_longer_due: "La tâche est commencée, terminée, ou n'est plus à rendre dans les 3 jours.",
+  deadline_moved: "Tu as changé l'échéance : ce rappel valait pour l'ancienne date.",
   module_disabled: "Le module qui l'avait signalée est désactivé.",
 };
 

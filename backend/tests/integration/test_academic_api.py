@@ -577,6 +577,28 @@ def test_an_estimate_given_in_the_chat_reaches_the_assessment_page(
     assert deliver_events() == (0, 0)
 
 
+def test_a_deadline_moved_in_the_chat_reaches_the_assessment_page(
+    owner: TestClient, conversation: str
+) -> None:
+    fix_clock(owner, NOW)
+    homework = assessment(owner, course(owner))
+    [(task_id, before)] = asyncio.run(
+        migrator_sql(
+            "SELECT id, due_on FROM lorakus.core_tasks WHERE owner_ref = :ref",
+            {"ref": homework["id"]},
+        )
+    )
+    after = (cast(date, before) + timedelta(days=3)).isoformat()
+    arguments = {"task_id": str(task_id), "due_on": after}
+    use_model(owner, FakeReply("", tool_calls=(("assistant__move_task", arguments),)), "Ok.")
+    [card] = of(send(owner, conversation, "Décale le TP 2 de trois jours"), "card")
+    assert card["summary"].startswith("Changer l'échéance : « Machine Learning : TP 2 »\n")
+    assert confirm(owner, card) == 200
+    assert deliver_events() == (1, 0)
+    [updated] = opened(owner)
+    assert updated["due_on"] == after
+
+
 def test_the_time_spent_is_given_when_finishing_from_the_page(owner: TestClient) -> None:
     homework = assessment(owner, course(owner), estimate_minutes=120)
     refused = owner.post(

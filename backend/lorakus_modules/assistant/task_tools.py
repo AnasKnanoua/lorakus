@@ -1,7 +1,7 @@
-"""Outils du chat sur les taches (PR 44, ADR 0018 et 0040) : lister, ajouter, terminer,
-supprimer.
+"""Outils du chat sur les taches (PR 44, ADR 0018 et 0040) : lister, ajouter, decaler (PR 64b),
+terminer, supprimer.
 
-Lister (read) s'execute tout de suite. Ajouter et terminer (write), supprimer (sensitive)
+Lister (read) s'execute tout de suite. Ajouter, decaler et terminer (write), supprimer (sensitive)
 affichent une carte dont le texte est ecrit ici, a partir des arguments valides et des
 donnees de l'utilisateur. La carte donne l'echeance en date ABSOLUE, calculee dans le fuseau
 de l'utilisateur : si le modele a mal compris « vendredi », l'utilisateur le voit avant de
@@ -15,26 +15,32 @@ from typing import Any, Final, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from lorakus.core.account.clock import local_today
-from lorakus.core.account.dates import duration, french_date, relative_day
+from lorakus.core.account.dates import day_and_time, duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
     MAX_TITLE_CHARS,
     DuplicateTaskError,
     InvalidTaskError,
+    MoveRefusedError,
     NewTask,
     TaskLimitError,
     TaskNotFoundError,
     TaskStateError,
     TaskView,
     add_task,
+    check_move,
     clean_line,
     complete_task,
     delete_task,
     find_open_duplicate,
     get_task,
     list_tasks,
+    move_task,
+    open_steps,
 )
+from lorakus.core.signals.deadline import shown_task_reminders
+from lorakus.core.signals.postpone import standing
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
 
 LIST_LIMIT: Final = 30
@@ -43,6 +49,9 @@ MAX_DAYS_AHEAD: Final = 5 * 366
 
 Priority = Literal["haute", "normale", "basse"]
 PRIORITY_VALUE: Final[dict[str, int]] = {"haute": 1, "normale": 2, "basse": 3}
+# Etapes nommees sur la carte d'un decalage ; les autres sont comptees.
+STEPS_NAMED: Final = 2
+STEP_CHARS: Final = 40
 PRIORITY_LABEL: Final[dict[int, str]] = {v: k for k, v in PRIORITY_VALUE.items()}
 
 
@@ -103,6 +112,14 @@ class TaskIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task_id: uuid.UUID = Field(description="Identifiant donné par la liste des tâches.")
+
+
+class MoveIn(TaskIn):
+    due_on: date = Field(
+        description="Nouvelle échéance, date exacte AAAA-MM-JJ calculée depuis la date du jour "
+        "donnée plus haut. Obligatoire : si l'utilisateur ne dit pas quand, demande-le au lieu "
+        "d'en inventer une.",
+    )
 
 
 class CompleteIn(TaskIn):
@@ -209,6 +226,97 @@ async def _add(call: ToolCall, args: AddIn) -> dict[str, Any]:
     return {"message": "Tâche ajoutée.", "id": str(task.id)}
 
 
+# ----------------------------------------------------------------- decaler
+async def _movable(call: ToolCall, args: MoveIn) -> tuple[TaskView, date]:
+    """La tache a decaler et aujourd'hui ; les memes refus avant la carte et au clic (une date
+    d'avant minuit peut etre passee quand l'utilisateur confirme)."""
+    task = await _task(call, args.task_id)
+    if task.status == "done":
+        raise ToolError("Cette tâche est déjà terminée.")
+    _, today = await _checked_due(call, args.due_on)
+    try:
+        await check_move(call.session, task, args.due_on)
+    except MoveRefusedError as error:
+        raise ToolError(str(error)) from None
+    return task, today
+
+
+async def _reminder_line(call: ToolCall, task: TaskView, today: date) -> str | None:
+    """Ce que devient le rappel deja vu ou annonce de l'ancienne echeance."""
+    shown = await shown_task_reminders(call.session, task.id, call.ports.clock())
+    if not shown:
+        return None
+    for row in shown:
+        announced = standing(row)
+        if announced is not None and announced.notify_at is not None:
+            local = announced.notify_at.astimezone(await user_timezone(call.session))
+            return f"Rappel annoncé {day_and_time(local, today)} : annulé (ancienne échéance)"
+    return "Son rappel dans Ma journée : retiré (ancienne échéance)"
+
+
+async def _steps_lines(call: ToolCall, task: TaskView, due_on: date) -> list[str]:
+    """Ses etapes ouvertes : celles qui suivent, et celles qui resteraient datees apres."""
+    steps = await open_steps(call.session, task.id)
+    lines: list[str] = []
+    following = sum(step.due_on is None for step in steps)
+    if following:
+        lines.append(
+            "Son étape sans date suit la nouvelle échéance"
+            if following == 1
+            else f"Ses {following} étapes sans date suivent la nouvelle échéance"
+        )
+    after = [(step, step.due_on) for step in steps if step.due_on and step.due_on > due_on]
+    if after:
+        named = ", ".join(
+            f"« {_shortened(step.title)} » ({french_date(due)})"
+            for step, due in after[:STEPS_NAMED]
+        )
+        if len(after) > STEPS_NAMED:
+            named += f" et {len(after) - STEPS_NAMED} de plus"
+        what = "étape garde sa date" if len(after) == 1 else "étapes gardent leur date"
+        lines.append(f"Attention, {len(after)} {what}, après la nouvelle échéance : {named}")
+    return lines
+
+
+def _shortened(title: str) -> str:
+    return title if len(title) <= STEP_CHARS else title[: STEP_CHARS - 1].rstrip() + "…"
+
+
+async def _parent_due(call: ToolCall, task: TaskView) -> date | None:
+    return None if task.parent_id is None else (await _task(call, task.parent_id)).due_on
+
+
+async def _move_summary(call: ToolCall, args: MoveIn) -> str:
+    task, today = await _movable(call, args)
+    if task.due_on is not None:
+        before = f"{french_date(task.due_on)} ({relative_day(task.due_on, today)})"
+    elif (parent_due := await _parent_due(call, task)) is not None:
+        before = f"celle de sa tâche, {french_date(parent_due)}"
+    else:
+        before = "aucune échéance"
+    lines = [
+        f"Changer l'échéance : « {task.title} »",
+        f"Avant : {before}",
+        f"Après : {french_date(args.due_on)} ({relative_day(args.due_on, today)})",
+    ]
+    reminder = await _reminder_line(call, task, today)
+    if reminder is not None:
+        lines.append(reminder)
+    lines += await _steps_lines(call, task, args.due_on)
+    return "\n".join(lines)
+
+
+async def _move(call: ToolCall, args: MoveIn) -> dict[str, Any]:
+    await _movable(call, args)
+    try:
+        await move_task(call.session, call.user_id, args.task_id, args.due_on)
+    except MoveRefusedError as error:
+        raise ToolError(str(error)) from None
+    except (TaskNotFoundError, TaskStateError) as error:
+        raise _error(error) from None
+    return {"message": "Échéance changée."}
+
+
 # ---------------------------------------------------------------- terminer
 async def _complete_summary(call: ToolCall, args: CompleteIn) -> str:
     task = await _task(call, args.task_id)
@@ -277,6 +385,17 @@ TASK_TOOLS: Final = [
         AddIn,
         _add,
         summary=_add_summary,
+    ),
+    ToolSpec(
+        "assistant.move_task",
+        "Propose de changer l'échéance d'une tâche, d'un devoir ou d'un examen déjà noté, quand "
+        "l'utilisateur le demande (« décale l'exposé à lundi », « le TP est repoussé à "
+        "vendredi »). Identifiant donné par la liste des tâches. Pas pour l'heure d'un rappel. "
+        "Une carte s'affiche : rien ne change tant que l'utilisateur ne l'a pas confirmée.",
+        "write",
+        MoveIn,
+        _move,
+        summary=_move_summary,
     ),
     ToolSpec(
         "assistant.complete_task",

@@ -13,6 +13,7 @@ from conftest import migrator_sql
 from sqlalchemy import text
 from sqlalchemy import text as sa_text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.events.bus import bus, publish
 from lorakus.core.events.relay import OutboxRelay
@@ -21,12 +22,14 @@ from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.planning.service import (
     TASK_COMPLETED,
     TASK_ESTIMATED,
+    TASK_MOVED,
     ModuleTasks,
     NewTask,
     add_task,
     complete_task,
     get_task,
     list_tasks,
+    move_task,
     set_estimate,
 )
 from lorakus.db.database import Database
@@ -50,6 +53,7 @@ from lorakus_modules.academic.service import (
     update_assessment,
 )
 from lorakus_modules.academic.tools import format_weight
+from lorakus_modules.focus.watch import reconcile
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -66,6 +70,7 @@ def test_discovering_the_modules_subscribes_the_handler() -> None:
     # D'autres modules ecoutent aussi la fin d'une tache (projects) : chacun filtre la sienne.
     assert "academic.task_completed" in bus.handlers_for(TASK_COMPLETED)
     assert list(bus.handlers_for(TASK_ESTIMATED)) == ["academic.task_estimated"]
+    assert list(bus.handlers_for(TASK_MOVED)) == ["academic.task_moved"]
 
 
 async def _owner(identity: IdentityService) -> uuid.UUID:
@@ -530,6 +535,79 @@ async def test_the_estimate_event_is_only_a_signal(
             {"id": task.id},
         )
         assert await academic.on_task_estimated(session, ref) is False
+
+
+async def test_a_moved_deadline_reaches_the_assessment(
+    database: Database, identity: IdentityService
+) -> None:
+    user = await _owner(identity)
+    async with database.transaction(user) as session:
+        course = await add_course(session, user, "Algo")
+        created = await add_assessment(session, user, course.id, _homework())
+        task = await TASKS.get(session, str(created.id))
+        assert task is not None and task.due_on == created.due_on
+        moved = created.due_on + timedelta(days=3)
+        await move_task(session, user, task.id, moved)
+    payload = {"task_id": str(task.id), "owner_module": "academic", "owner_ref": str(created.id)}
+    assert await _events() == [(TASK_MOVED, payload, False)]
+    assert (await OutboxRelay(database, bus).run_once()).delivered == 1
+    ref = str(created.id)
+    async with database.transaction(user) as session:
+        [updated] = await list_assessments(session)
+        assert updated.due_on == moved
+        # Rejoue ou mal forme : sans effet.
+        assert await academic.on_task_moved(session, ref) is False
+        assert await academic.on_task_moved(session, "pas-un-identifiant") is False
+        assert await academic.on_task_moved(session, str(uuid.uuid4())) is False
+        # Corriger autre chose dans la page garde la nouvelle date.
+        await update_assessment(
+            session, user, created.id, _homework(due_on=updated.due_on, estimate_minutes=30)
+        )
+        again = await get_task(session, task.id)
+        assert (again.due_on, again.estimate_minutes) == (moved, 30)
+        # L'evenement d'un autre module ne la regarde pas.
+        await _shift(session, task.id)
+        await publish(
+            session, TASK_MOVED, {"owner_module": "projects", "owner_ref": ref}, user_id=user
+        )
+    assert (await OutboxRelay(database, bus).run_once()).delivered == 1
+    async with database.transaction(user) as session:
+        [same] = await list_assessments(session)
+        assert same.due_on == moved
+        # Terminee, elle garde sa date.
+        await complete_assessment(session, user, created.id, NOW)
+        assert await academic.on_task_moved(session, ref) is False
+
+
+async def test_a_date_corrected_in_the_page_retires_the_old_reminder(
+    database: Database, identity: IdentityService
+) -> None:
+    user = await _owner(identity)
+    # Vendredi 20 novembre, vu le mercredi 18 : le Sergent rappelle.
+    now = datetime(2026, 11, 18, 9, 0, tzinfo=UTC)
+    async with database.transaction(user) as session:
+        course = await add_course(session, user, "Algo")
+        created = await add_assessment(session, user, course.id, _homework())
+        await add_assessment(session, user, course.id, _homework("Autre"))
+        assert (await reconcile(session, user, now))["emitted"] == 2
+        # Une correction sans changer la date garde le rappel.
+        await update_assessment(session, user, created.id, _homework(estimate_minutes=30))
+        states = "SELECT status, outcome FROM lorakus.core_signals ORDER BY status"
+        active = ("active", None)
+        assert [tuple(r) for r in await session.execute(sa_text(states))] == [active, active]
+        later = FRIDAY + timedelta(days=10)
+        await update_assessment(session, user, created.id, _homework(due_on=later))
+        assert [tuple(r) for r in await session.execute(sa_text(states))] == [
+            active,
+            ("withdrawn", "deadline_moved"),
+        ]
+
+
+async def _shift(session: AsyncSession, task_id: uuid.UUID) -> None:
+    await session.execute(
+        sa_text("UPDATE lorakus.core_tasks SET due_on = due_on + 1 WHERE id = :id"),
+        {"id": task_id},
+    )
 
 
 async def test_completing_an_assessment_keeps_the_time_spent(
