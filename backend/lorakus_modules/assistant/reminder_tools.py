@@ -13,6 +13,7 @@ ensuite, sans pouvoir le changer.
   rappel, comme les boutons de sa carte (vu, repousse) ; jamais la tache.
 """
 
+import json
 import uuid
 from datetime import date, datetime
 from typing import Any, Final, Literal
@@ -31,11 +32,13 @@ from lorakus.core.signals.replies import (
     local_instant,
 )
 from lorakus.core.signals.verdict import Intent, latest_start
-from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
+from lorakus.core.tools.spec import MAX_RESULT_CHARS, ToolCall, ToolError, ToolSpec
 from lorakus_modules.assistant.prompts import inert
 
-# Rappels a venir montres au modele (le resultat d'un outil est borne) ; le compte est donne.
+# Rappels a venir montres au modele : 10 au plus, et tant que le resultat reste sous la limite
+# des outils (une lettre accentuee y compte pour six) ; le compte des autres est donne.
 MAX_UPCOMING: Final = 10
+REMARK_CHARS: Final = 200  # place gardee pour la remarque
 HOUR: Final = r"^([01]\d|2[0-3]):[0-5]\d$"
 INTENTS: Final[dict[str, Intent]] = {
     "reporter": "postpone",
@@ -115,30 +118,29 @@ def _facts(context: TaskUrgency, now: datetime) -> dict[str, Any]:
     return line
 
 
-async def _upcoming(call: ToolCall, now: datetime) -> dict[str, Any]:
-    """Les rappels demandes qui n'ont pas encore sonne, le plus proche d'abord."""
+async def _with_upcoming(call: ToolCall, now: datetime, found: dict[str, Any]) -> dict[str, Any]:
+    """Ajoute les rappels demandes qui n'ont pas encore sonne, le plus proche d'abord."""
     pending = await upcoming(call.session, now)
     if not pending:
-        return {}
+        return found
     tz = await user_timezone(call.session)
-    found: dict[str, Any] = {
-        "à venir": [
-            {"id": str(r.id), "texte": inert(r.text), "quand": spoken(r.at, now, tz)}
-            for r in pending[:MAX_UPCOMING]
-        ]
-    }
-    if len(pending) > MAX_UPCOMING:
-        found["remarque"] = f"{len(pending)} à venir, les {MAX_UPCOMING} premiers sont listés."
-    return found
+    lines: list[dict[str, str]] = []
+    for r in pending[:MAX_UPCOMING]:
+        line = {"id": str(r.id), "texte": inert(r.text), "quand": spoken(r.at, now, tz)}
+        size = len(json.dumps({**found, "à venir": [*lines, line]}, default=str))
+        if size > MAX_RESULT_CHARS - REMARK_CHARS:
+            break
+        lines.append(line)
+    result = {**found, "à venir": lines}
+    if len(pending) > len(lines):
+        result["remarque"] = f"{len(pending)} à venir, seuls les {len(lines)} premiers sont listés."
+    return result
 
 
 async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
     now = call.ports.clock()
     reminders = await answerable(call.session, now)
-    later = await _upcoming(call, now)
-    if not reminders and not later:
-        return {"rappels": [], "remarque": "Aucun rappel ouvert."}
-    return {
+    found: dict[str, Any] = {
         "rappels": [
             {
                 "id": str(view.id),
@@ -148,9 +150,12 @@ async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
                 **_facts(view.context, now),
             }
             for view in reminders
-        ],
-        **later,
+        ]
     }
+    found = await _with_upcoming(call, now, found)
+    if not reminders and "à venir" not in found:
+        found["remarque"] = "Aucun rappel ouvert."
+    return found
 
 
 async def _answer(call: ToolCall, args: AnswerIn) -> dict[str, Any]:

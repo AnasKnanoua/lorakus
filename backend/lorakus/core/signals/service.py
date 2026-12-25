@@ -28,7 +28,7 @@ from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.models import Task
 from lorakus.core.planning.service import TaskNotFoundError, TaskView, clean_line, get_task
 from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
-from lorakus.core.signals.policy import TEST_SIGNAL
+from lorakus.core.signals.policy import TEST_SIGNAL, USER_REMINDER
 from lorakus.core.signals.webpush import (
     InvalidSubscriptionError,
     check_auth_secret,
@@ -228,27 +228,39 @@ async def open_tasks_among(session: AsyncSession, ids: set[uuid.UUID]) -> set[uu
 
 
 async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
-    """Cartes du niveau 1 a montrer maintenant : les plus fortes d'abord, 3 au plus.
+    """Cartes du niveau 1 a montrer maintenant : les plus fortes d'abord, 3 au plus. Le dernier
+    rappel demande (« rappelle-moi de… ») passe devant : il vient de sonner, et un message
+    Telegram ne dit rien d'autre que « ouvre Ma journée ».
 
     Une carte dont la tache a ete terminee ou supprimee entre-temps n'est plus montree,
     sans attendre que le job la retire (lecture seule ici)."""
-    rows = list(
-        await session.scalars(
-            select(SignalRow)
-            .join(
-                InterventionRow,
-                (InterventionRow.signal_id == SignalRow.id) & (InterventionRow.level == 1),
-            )
-            .where(
-                SignalRow.status.in_(("active", "done")),
-                SignalRow.closed_at.is_(None),
-                SignalRow.expires_at > now,
-                (SignalRow.snoozed_until.is_(None)) | (SignalRow.snoozed_until <= now),
-            )
-            .order_by(SignalRow.strength.desc(), SignalRow.created_at, SignalRow.id)
-            .limit(20)
+    visible = (
+        select(SignalRow)
+        .join(
+            InterventionRow,
+            (InterventionRow.signal_id == SignalRow.id) & (InterventionRow.level == 1),
+        )
+        .where(
+            SignalRow.status.in_(("active", "done")),
+            SignalRow.closed_at.is_(None),
+            SignalRow.expires_at > now,
+            (SignalRow.snoozed_until.is_(None)) | (SignalRow.snoozed_until <= now),
         )
     )
+    asked = await session.scalar(
+        visible.where(SignalRow.name == USER_REMINDER)
+        .order_by(SignalRow.not_before.desc(), SignalRow.id)
+        .limit(1)
+    )
+    rows = list(
+        await session.scalars(
+            visible.order_by(SignalRow.strength.desc(), SignalRow.created_at, SignalRow.id).limit(
+                20
+            )
+        )
+    )
+    if asked is not None:
+        rows = [asked, *(row for row in rows if row.id != asked.id)]
     open_ids = await open_tasks_among(
         session, {ref for row in rows if (ref := task_ref(row.subject_ref)) is not None}
     )

@@ -127,13 +127,18 @@ async def add(
     at: datetime,
     now: datetime,
     source: Source,
+    request: str | None = None,
 ) -> Reminder:
-    """Cree le rappel. `at` vient de when.resolve : jamais d'un modele de langage."""
+    """Cree le rappel. `at` vient de when.resolve : jamais d'un modele de langage. `request`
+    identifie la demande (numero du message Telegram) : relue apres un redemarrage du worker,
+    « dans 20 minutes » ne donne pas un second rappel."""
     line = await check_new(session, text, at, now)
-    key = await _emit(session, user_id, line, at, source)
+    key = f"reminder:{source}:{request or uuid.uuid4()}"
+    if not await _emit(session, user_id, line, at, source, key):
+        raise ReminderError("Cette demande a déjà été traitée.")
     await _audit(session, user_id, "reminder.add", source)
     row = await session.scalar(select(SignalRow).where(SignalRow.dedup_key == key))
-    if row is None:  # impossible : la cle est neuve
+    if row is None:  # impossible : la ligne vient d'etre ecrite
         raise RuntimeError("rappel non enregistre")
     return _view(row)
 
@@ -197,13 +202,12 @@ async def _row(
 
 
 async def _emit(
-    session: AsyncSession, user_id: uuid.UUID, line: str, at: datetime, source: Source
-) -> str:
-    key = f"reminder:{source}:{uuid.uuid4()}"
+    session: AsyncSession, user_id: uuid.UUID, line: str, at: datetime, source: Source, key: str
+) -> bool:
     tz = await user_timezone(session)
     local = at.astimezone(tz)
     when = f"{french_date(local.date())} à {local:%H:%M}"
-    await emit(
+    return await emit(
         session,
         user_id,
         MODULE,
@@ -226,7 +230,6 @@ async def _emit(
             ),
         ),
     )
-    return key
 
 
 async def _audit(session: AsyncSession, user_id: uuid.UUID, action: str, source: Source) -> None:

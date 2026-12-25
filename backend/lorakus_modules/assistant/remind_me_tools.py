@@ -30,6 +30,10 @@ PROBLEMS: Final[dict[Problem, str]] = {
     "bad_date": "Cette date n'existe pas. Demande laquelle, une seule question courte.",
     "too_far": "Un rappel se demande au plus un an à l'avance.",
 }
+TWICE: Final = (
+    "Cette heure existe deux fois cette nuit-là (changement d'heure). Demande une autre heure, une "
+    "seule question courte."
+)
 
 
 class SetIn(Said):
@@ -66,6 +70,21 @@ async def _spoken(call: ToolCall, moment: datetime) -> str:
     return spoken(moment, call.ports.clock(), await user_timezone(call.session))
 
 
+async def _frozen(call: ToolCall, said: Said) -> Said:
+    """L'instant dit, en date et heure exactes. La seule nuit ou une heure existe deux fois, la
+    carte ne saurait pas dire laquelle : demander, plutot que sonner une heure trop tot."""
+    tz, now = await user_timezone(call.session), call.ports.clock()
+    moment = await _when(call, said)
+    fixed = exact(moment, tz)
+    try:
+        same = resolve(fixed, now, tz) == moment
+    except WhenError:
+        same = False
+    if not same:
+        raise ToolError(TWICE)
+    return fixed
+
+
 async def _get(call: ToolCall, reminder_id: uuid.UUID) -> Reminder:
     try:
         return await reminders.get(call.session, reminder_id, call.ports.clock())
@@ -75,8 +94,7 @@ async def _get(call: ToolCall, reminder_id: uuid.UUID) -> Reminder:
 
 # -------------------------------------------------------------------- creer
 async def _freeze_set(call: ToolCall, args: SetIn) -> SetIn:
-    moment = await _when(call, args.said())
-    fixed = exact(moment, await user_timezone(call.session))
+    fixed = await _frozen(call, args.said())
     return SetIn(text=args.text, **fixed.model_dump())
 
 
@@ -114,7 +132,7 @@ async def _freeze_move(call: ToolCall, args: MoveIn) -> MoveIn:
             said = said.model_copy(update={"hour": known.hour})
         elif not said.has_day:
             said = said.model_copy(update={"date": known.date})
-    fixed = exact(await _when(call, said), tz)
+    fixed = await _frozen(call, said)
     return MoveIn(reminder_id=args.reminder_id, **fixed.model_dump())
 
 

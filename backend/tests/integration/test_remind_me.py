@@ -7,7 +7,8 @@ lundi 23 novembre 2026, Ankara (UTC+3).
 
 import asyncio
 import json
-from datetime import datetime, timedelta
+import uuid
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
@@ -16,6 +17,7 @@ import test_chat_tools
 from conftest import BASE_URL, migrator_sql
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 from test_chat_tools import OTHER_EMAIL, OTHER_PASSWORD, of, send, use_model
 from test_reminder_replies import CORPUS, Model, Unlimited, call, create_user, say
 from test_signals import (
@@ -46,14 +48,17 @@ from lorakus.ai.usage import UsageStore
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.reminders.service import MAX_PENDING, SILENT
 from lorakus.core.signals.dispatch import TelegramChannel, dispatch_due
+from lorakus.core.signals.models import SignalRow
 from lorakus.core.signals.policy import DAILY_PUSH_BUDGET, DAILY_PUSH_CEILING
 from lorakus.core.signals.webpush import VapidKeys
 from lorakus.core.telegram.bot import Voice
 from lorakus.core.telegram.inbox import (
     ASK_WHAT,
     ASK_WHEN,
+    FORGOTTEN,
     NOT_A_REMINDER,
     NOTHING_TO_CANCEL,
+    TOO_LATE,
     PollState,
     poll_round,
 )
@@ -304,6 +309,39 @@ def test_the_same_reminder_twice_or_too_many_are_refused(owner: TestClient) -> N
     assert len(result["à venir"]) == 10 and str(MAX_PENDING) in result["remarque"]
 
 
+def test_the_list_always_fits_even_with_long_accented_texts(owner: TestClient) -> None:
+    """Un resultat trop long serait refuse : plus moyen de voir ni d'annuler ses rappels."""
+    for index in range(10):
+        make(owner, SET, {"text": f"{index}" + "é" * 119, "hour": f"15:{index:02d}"}, at(14))
+    result = call(owner, "assistant.list_reminders", {}, at(14)).json()["result"]
+    shown = result["à venir"]
+    assert 1 <= len(shown) < 10 and shown[0]["texte"].startswith("0é")
+    assert result["remarque"] == f"10 à venir, seuls les {len(shown)} premiers sont listés."
+
+
+def test_the_reminder_that_just_rang_is_always_on_the_page(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Trois cartes aussi fortes et plus anciennes ne la cachent pas (3 cartes au plus)."""
+    add_device(owner)
+    for hour in (9, 10, 11, 12):
+        make(owner, SET, {"text": f"Rappel de {hour} h", "hour": f"{hour:02d}:00"}, at(8))
+    for hour in (9, 10, 11, 12):
+        dispatch(at(hour), FakePusher())
+    shown = [card["title"] for card in cards(owner, at(12))]
+    assert len(shown) == 3 and shown[0] == "Rappel de 12 h"
+
+
+def test_an_hour_that_exists_twice_is_asked_never_rung_an_hour_early(owner: TestClient) -> None:
+    """Nuit du passage a l'heure d'hiver, a Paris : 2 h 15 existe deux fois. « dans 2 heures »,
+    a 1 h 15, est la seconde ; une carte « 2:15 » donnerait la premiere."""
+    paris = {"timezone": "Europe/Paris"}
+    assert owner.put("/api/v1/account/timezone", json=paris).status_code == 200
+    night = datetime(2026, 10, 24, 23, 15, tzinfo=UTC)  # 1 h 15 a Paris
+    assert "deux fois" in refused(owner, SET, {"text": "Four", "in_minutes": 120}, night)
+    propose(owner, SET, {"text": "Four", "in_minutes": 60}, night)
+
+
 def test_another_account_sees_moves_and_cancels_nothing(owner: TestClient) -> None:
     make(owner, SET, DENTIST, at(14))
     target = reminder_id(owner, at(14))
@@ -392,16 +430,67 @@ def test_cancel_on_telegram_needs_no_model_and_only_takes_the_last_one_asked_the
     say(fake, state, ASKED, at(14), understood(**DENTIST))
     say(fake, state, "rappelle-moi le pain à 18h", at(14), understood(text="Pain", hour="18:00"))
     assert say(fake, state, "Annule.", at(14, 5), None) == (
-        "Annulé : le rappel prévu aujourd'hui, lundi 23 novembre 2026, à 18:00."
+        "Annulé : « Pain », prévu aujourd'hui, lundi 23 novembre 2026, à 18:00."
     )
     assert say(fake, state, "/annuler", at(14, 6), None) == (
-        "Annulé : le rappel prévu demain, mardi 24 novembre 2026, à 15:00."
+        "Annulé : « Appeler le dentiste », prévu demain, mardi 24 novembre 2026, à 15:00."
     )
     assert say(fake, state, "annule", at(14, 7), None) == NOTHING_TO_CANCEL
     assert upcoming(projects, at(14, 8)) == [
         ("Du chat", "aujourd'hui, lundi 23 novembre 2026, à 20:00")
     ]
     assert ideas() == []
+
+
+def test_giving_up_a_question_leaves_the_other_reminders_alone(
+    projects: TestClient, bot: Bot
+) -> None:
+    fake, state = bot
+    say(fake, state, "rappelle-moi le pain à 18h", at(14), understood(text="Pain", hour="18:00"))
+    say(fake, state, "rappelle-moi le dentiste", at(14, 1), understood(text="Dentiste"))
+    assert say(fake, state, "annule", at(14, 2), None) == FORGOTTEN
+    assert [text for text, _ in upcoming(projects, at(14, 3))] == ["Pain"]
+
+
+def test_cancelling_while_it_is_being_sent_gets_an_answer(projects: TestClient, bot: Bot) -> None:
+    """Le job d'envoi tient le rappel quand « annule » arrive : l'annulation attend, relit
+    l'etat, et le dit. Sans la relecture sous verrou, elle annoncerait « Annulé »."""
+    fake, state = bot
+    say(fake, state, "rappelle-moi le pain à 18h", at(14), understood(text="Pain", hour="18:00"))
+    user = asyncio.run(migrator_sql("SELECT user_id FROM lorakus.core_signals"))[0][0]
+    ticks = iter([0.0, 0.0, 30.0, 60.0])
+    fake.receive("annule", CHAT)
+
+    async def _race(db: Database) -> None:
+        async with db.transaction(cast(uuid.UUID, user)) as sending:
+            await sending.execute(update(SignalRow).values(status="done", next_check_at=None))
+            polling = asyncio.create_task(
+                poll_round(
+                    db,
+                    fake,
+                    ModuleRegistry.from_entry_points(),
+                    state,
+                    lambda: at(18),
+                    clock=lambda: next(ticks),
+                )
+            )
+            await asyncio.sleep(1)
+            assert not polling.done()  # il attend bien le verrou
+        await polling
+
+    run(_race)
+    assert fake.sent[-1] == (CHAT, TOO_LATE)
+
+
+def test_a_message_read_twice_makes_one_reminder(projects: TestClient, bot: Bot) -> None:
+    """Redemarrage du worker : Telegram redonne le dernier message, une minute plus tard."""
+    fake, state = bot
+    soon = understood(text="Four", in_minutes=20)
+    say(fake, state, "rappelle-moi le four dans 20 minutes", at(14), soon)
+    fake.next_id -= 1
+    again = say(fake, PollState(), "rappelle-moi le four dans 20 minutes", at(14, 1), soon)
+    assert again == "Cette demande a déjà été traitée."
+    assert len(signals()) == 1
 
 
 def test_a_missing_hour_is_asked_once_then_the_answer_completes_it(
@@ -436,9 +525,13 @@ def test_an_unrelated_or_late_answer_is_read_alone(projects: TestClient, bot: Bo
     reply = say(fake, state, "un bot qui range mes photos", at(14, 1), idea)
     assert reply is not None and reply.endswith(NOT_A_REMINDER)
     assert ideas() == ["un bot qui range mes photos"] and len(idea.calls) == 1
+    # Un nombre n'est pas une heure.
+    say(fake, state, "rappelle-moi le dentiste demain", at(14, 30), vague)
+    say(fake, state, "acheter 3 pains", at(14, 31), idea)
+    assert all("dentiste" not in sent.messages[0].content for _, sent in idea.calls)
     # Dix minutes passees : la question est oubliee.
     say(fake, state, "rappelle-moi le dentiste demain", at(15), vague)
-    late = say(fake, state, "acheter 3 pains", at(15, 10), idea)
+    late = say(fake, state, "à 15h", at(15, 10), idea)
     assert late is not None and NOT_A_REMINDER not in late
     assert "dentiste" not in idea.calls[-1][1].messages[0].content
     assert signals() == []

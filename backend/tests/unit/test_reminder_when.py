@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from lorakus.core.reminders.service import MAX_TEXT_CHARS, ReminderError, clean_text, spoken
 from lorakus.core.reminders.when import Said, WhenError, exact, resolve
+from lorakus.core.telegram.inbox import ASKS_REMINDER, SAYS_WHEN
 
 ANKARA = ZoneInfo("Europe/Istanbul")
 PARIS = ZoneInfo("Europe/Paris")
@@ -158,3 +159,31 @@ def test_the_text_is_one_visible_line() -> None:
     for empty in ("", "  \n", "\u200b"):
         with pytest.raises(ReminderError):
             clean_text(empty)
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        *((said, True) for said in ("15h", "15 h 30", "à 9", "9", "15:30", "midi", "le 3 à 9h")),
+        *((said, True) for said in ("vendredi 10h", "dans 20 min", "demain", "le 03/01")),
+        *((said, False) for said in ("acheter 3 pains", "un bot", "lire 2 chapitres", "oui")),
+    ],
+)
+def test_only_a_moment_answers_the_question(reply: str, expected: bool) -> None:
+    assert (SAYS_WHEN.search(reply) is not None) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("rappelle-moi de sortir", True),
+        ("Rappelles-moi le pain", True),
+        ("rappel moi le pain", True),
+        ("préviens-moi à 15h", True),
+        ("previens moi à 15h", True),
+        ("tu peux me rappeler son nom ?", False),
+        ("une appli de rappels", False),
+    ],
+)
+def test_an_obvious_request_is_recognised(text: str, expected: bool) -> None:
+    assert (ASKS_REMINDER.search(text) is not None) is expected

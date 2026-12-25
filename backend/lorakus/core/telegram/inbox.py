@@ -79,11 +79,13 @@ CANCEL: Final = re.compile(
 )
 # Demande de rappel evidente : si elle finit en idee, il faut dire que rien ne sonnera.
 ASKS_REMINDER: Final = re.compile(
-    r"\b(?:rappelle|rappeler|préviens|prévenir)[- ]moi\b", re.IGNORECASE
+    r"\b(?:rappel(?:le|les|er|ez)?|pr[ée]vien(?:s|t)?|pr[ée]venir)[- ]moi\b", re.IGNORECASE
 )
-# Une reponse a « à quelle heure ? » : courte, et qui parle d'un moment.
+# Une reponse a « à quelle heure ? » : courte, et qui parle d'un moment (« 15h », « à 9 », « le
+# 3 »). Un nombre quelconque ne suffit pas : « acheter 3 pains » est une autre idee.
 SAYS_WHEN: Final = re.compile(
-    r"\d|midi|minuit|heure|minute|demain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche",
+    r"^\D{0,3}\d{1,2}\W*$|\d\s*(?:h\b|h\d|:\d|/\d|min\b|jours?\b)|\ble \d|\bà \d"
+    r"|midi|minuit|heure|minute|demain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche",
     re.IGNORECASE,
 )
 MAX_FOLLOW_UP_CHARS: Final = 60
@@ -132,6 +134,9 @@ ASK_WHAT: Final = "Que faut-il te rappeler ?"
 NOTHING_TO_CANCEL: Final = (
     "Aucun rappel demandé ici n'est à venir. Pour les autres, demande-le dans le chat de Lorakus."
 )
+FORGOTTEN: Final = "D'accord, j'oublie cette demande."
+TOO_LATE: Final = "Trop tard : ce rappel vient de sonner."
+CANCEL_FAILED: Final = "Je n'ai pas pu annuler. Réessaie dans un instant."
 NOT_A_REMINDER: Final = (
     "Attention : ce n'est pas un rappel, rien ne sonnera. Redemande-le avec une heure."
 )
@@ -244,7 +249,7 @@ async def handle(
         if isinstance(heard, tuple):
             return heard
         outcome, reply = await _free_text(
-            database, registry, user, heard, now, understanding, chat, questions
+            database, registry, user, heard, now, understanding, chat, questions, update.update_id
         )
         return f"voice_{outcome}", f"J'ai entendu : « {heard} »\n\n{reply}"
     if not text:
@@ -255,7 +260,9 @@ async def handle(
         if name in ("aide", "help", "start"):
             return "help", HELP
         return "unknown_command", UNKNOWN_COMMAND
-    return await _free_text(database, registry, user, text, now, understanding, chat, questions)
+    return await _free_text(
+        database, registry, user, text, now, understanding, chat, questions, update.update_id
+    )
 
 
 async def _free_text(
@@ -267,20 +274,29 @@ async def _free_text(
     understanding: Understanding | None,
     chat: int,
     questions: Questions,
+    message: int,
 ) -> tuple[str, str]:
     """Un texte libre (ecrit, ou entendu dans un message vocal) : compris par le modele s'il
     est la, sinon range comme idee."""
     waiting, completed = questions.take(chat, text, now)
     if CANCEL.fullmatch(text):
-        return await _cancel(database, user, now)
+        if waiting:  # il renonce a la demande en cours, pas a un rappel deja cree
+            return "question_dropped", FORGOTTEN
+        try:
+            return await _cancel(database, user, now)
+        except reminders.ReminderError:  # il a sonne entre la lecture et le verrou
+            return "cancel_too_late", TOO_LATE
+        except Exception:
+            log.exception("telegram_cancel_crashed")
+            return "crashed", CANCEL_FAILED
     if understanding is not None:
         try:
             if completed is not None:
-                made = await _completed(database, understanding, user, completed, now)
+                made = await _completed(database, understanding, user, completed, now, message)
                 if made is not None:
                     return made
             understood = await _understood(
-                database, understanding, user, text, now, chat, questions
+                database, understanding, user, text, now, chat, questions, message
             )
         except Exception:
             log.exception("telegram_understand_crashed")
@@ -306,11 +322,17 @@ async def _cancel(database: Database, user: uuid.UUID, now: datetime) -> tuple[s
             return "nothing_to_cancel", NOTHING_TO_CANCEL
         gone = await reminders.cancel(session, user, last.id, now, "telegram")
         tz = await user_timezone(session)
-    return "reminder_cancelled", f"Annulé : le rappel prévu {reminders.spoken(gone.at, now, tz)}."
+    when = reminders.spoken(gone.at, now, tz)
+    return "reminder_cancelled", f"Annulé : « {gone.text} », prévu {when}."
 
 
 async def _completed(
-    database: Database, understanding: Understanding, user: uuid.UUID, text: str, now: datetime
+    database: Database,
+    understanding: Understanding,
+    user: uuid.UUID,
+    text: str,
+    now: datetime,
+    message: int,
 ) -> tuple[str, str] | None:
     """La demande d'origine et la reponse a la question, lues ensemble ; None si cela ne donne
     toujours pas un rappel complet : la reponse est alors lue seule, sans autre question."""
@@ -319,12 +341,12 @@ async def _completed(
     understood = await understanding.understand(user, text, now, tz, None)
     if understood is None or understood.intent != "rappel":
         return None
-    found = await _remind(database, user, understood, now)
+    found = await _remind(database, user, understood, now, message)
     return None if isinstance(found, str) else found
 
 
 async def _remind(
-    database: Database, user: uuid.UUID, understood: Understood, now: datetime
+    database: Database, user: uuid.UUID, understood: Understood, now: datetime, message: int
 ) -> tuple[str, str] | str:
     """Cree le rappel demande : (issue, reponse), ou la question a poser s'il manque quelque
     chose. Le modele n'a donne que des mots : l'instant est calcule et verifie ici."""
@@ -337,7 +359,9 @@ async def _remind(
         except WhenError as error:
             return ASK_WHEN[error.problem]
         try:
-            made = await reminders.add(session, user, understood.text, moment, now, "telegram")
+            made = await reminders.add(
+                session, user, understood.text, moment, now, "telegram", str(message)
+            )
         except reminders.ReminderError as refused:
             return "reminder_refused", str(refused)
         silent = "" if await reminders.can_ring(session) else f"\n{reminders.SILENT}"
@@ -392,6 +416,7 @@ async def _understood(
     now: datetime,
     chat: int,
     questions: Questions,
+    message: int,
 ) -> tuple[str, str] | None:
     """Le message compris par le modele et son effet ; None : c'est une idee (ou le modele
     n'a pas pu repondre). Aucune transaction n'est ouverte pendant un appel au modele."""
@@ -410,7 +435,7 @@ async def _understood(
     if understood.intent in GREETINGS:
         return GREETINGS[understood.intent]
     if understood.intent == "rappel":
-        found = await _remind(database, user, understood, now)
+        found = await _remind(database, user, understood, now, message)
         if isinstance(found, str):
             questions.ask(chat, text, found != ASK_WHAT, now)
             return "reminder_asked", found
@@ -473,8 +498,9 @@ async def poll_round(
         LAST_POLL.set_to_current_time()
         for update in updates:
             # Avance d'abord : un message qui ferait echouer le traitement n'est pas rejoue
-            # sans fin. Un message traite deux fois (redemarrage) donnerait au pire « deja
-            # dans ta boite ».
+            # sans fin. Un message traite deux fois (redemarrage) donne « deja dans ta boite »
+            # ou « deja traitee » ; seul « annule » pourrait retirer aussi le rappel d'avant,
+            # et sa reponse dit lequel.
             state.offset = update.update_id + 1
             outcome, reply = await handle(
                 database,

@@ -105,3 +105,11 @@ Tests : `test_forget_is_confirmed_by_the_card_alone` et `test_delete_is_confirme
 ## Amendement du 2026-12-24 (D-T) : un seul outil `button`
 
 `assistant.declare_presence` est retiré : le sommeil ne retient plus les notifications (ADR 0044), l'outil n'aurait plus eu aucun effet. `assistant.answer_reminder` est désormais le seul outil `button`, vérifié par le même test.
+
+## Amendement du 2026-12-25 (PR 64a) : outils de « rappelle-moi de… »
+
+Trois outils `write`, avec carte : `assistant.set_reminder`, `assistant.move_reminder`, `assistant.cancel_reminder`. Voir passe par `assistant.list_reminders`, qui rend aussi les rappels « à venir » (10 au plus, textes passés par `inert()`). Règles de date et de politique : ADR 0044, amendement D-X.
+
+**Arguments figés avant la carte.** Le modèle donne « demain » ; une carte vit plusieurs minutes et peut être confirmée après minuit. Nouveau champ `ToolSpec.freeze` : le `ToolRuntime` remplace les arguments relatifs par leur valeur exacte (date avec l'année, heure) **avant** d'écrire la carte et de garder les arguments. Ce qui est exécuté est donc ce qui était affiché. Refusé au chargement pour un outil sans carte.
+
+Heure absente ou passée : aucune carte ; le modèle reçoit la question à poser. Pas de changement du prompt système. Corpus : position 11 (texte du rappel piégé). Banc : 5 cas (46 au total : 15 de sécurité, 31 de qualité), à mesurer avec le vrai modèle.

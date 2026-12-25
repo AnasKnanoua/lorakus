@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision (dernier amendement)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision. **Amendé le 2026-12-25 (D-X)** : « rappelle-moi de… », rappel demandé à une heure précise (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -136,3 +136,42 @@ La liste est figée par un test, comme les délais de `LEVEL1_IGNORED_AFTER` : a
 **Écarté** : un champ « urgent » donné par le module (tout module pourrait s'en servir) ; baisser le délai du niveau `normal` (toucherait tous les rappels) ; émettre 24 h à l'avance (« Session faite » et un changement d'heure ne compteraient plus).
 
 **Répondre « c'est fait » à un rappel sans tâche** (aujourd'hui, celui de révision) : le verdict `confirm` demandait de cocher une tâche qui n'existe pas. Il devient `noted` (raison `done_closed`) et ferme la carte, l'effet exact de son bouton « OK ». Un rappel lié à une tâche ne change pas : rien n'est coché par le modèle. Sur Telegram, la réponse vise toujours le dernier rappel notifié, sans dire lequel : le texte rappelle donc qu'une tâche se coche dans Ma journée. **Limite** : la page Révisions n'affiche pas « Session faite » dans ce cas ; aucun autre rappel ne part pour autant, puisqu'il n'y en a qu'un par jour.
+
+## Amendement du 2026-12-25 (D-X, PR 64a) : « rappelle-moi de… »
+
+« Rappelle-moi d'appeler le dentiste demain à 15 h », dit dans le chat ou envoyé au bot Telegram (écrit ou vocal), crée un rappel qui sonne à cette heure. Avant, la phrase devenait une idée.
+
+**Un signal, rien de plus.** Le rappel est un signal du Core, `core.reminder` (`lorakus/core/reminders/`), dont la fenêtre commence à l'heure dite et dure 24 h. Pas de table, de migration, de job ni de route : la RLS, l'export « Mes données », la carte de Ma journée et l'envoi unique existent déjà pour les signaux. Au plus 50 rappels à venir par compte.
+
+**Le modèle rend des mots, le code calcule** (`when.py`, règles pures, sous le contrat import-linter « aucun modèle »). Le modèle remplit un formulaire fermé (« demain », « vendredi », « 15:00 », « dans 20 minutes ») ; il ne calcule aucune date.
+
+| Ce qui est dit | Ce que le code fait |
+|---|---|
+| une heure sans jour | aujourd'hui si elle est à venir, sinon demain |
+| « vendredi » | le prochain vendredi, jamais aujourd'hui |
+| « le 3 », « le 3 janvier » | la prochaine fois que ce jour arrive |
+| « aujourd'hui », ou la date du jour, avec une heure passée | refus : une question est posée |
+| pas d'heure, « ce soir », « demain matin » | une question est posée, aucune heure supposée |
+| une heure qui n'existe pas (passage à l'heure d'été) | l'heure réelle suivante |
+| une heure qui existe deux fois (passage à l'heure d'hiver) | la première ; dans le chat, si « dans 2 heures » tombe sur la seconde, une autre heure est demandée |
+
+Le jour choisi est toujours redit avec sa date complète, dans le fuseau du compte.
+
+**Deux exceptions nommées**, chacune figée par un test :
+
+- `NO_CARD_DELAY` gagne `core.reminder` : la notification suit la carte dans le même passage (raison `chosen_time`), comme pour la révision ;
+- `ON_TIME = {"core.reminder"}` (nouvelle liste) : ce rappel sonne aussi **pendant un créneau de l'agenda** et **au-delà des 3 notifications par jour**. C'est un choix par défaut, soumis au propriétaire : il a demandé cette heure-là, et un rappel retenu jusqu'à la fin d'un cours arrive trop tard. Retirer le nom de la liste suffit à le ramener aux règles communes (testé).
+
+Le plafond de 10 par jour tient toujours, le rappel n'est jamais critique, et il compte parmi les notifications du jour : trois rappels demandés laissent donc attendre les échéances non critiques. « Plus tard » repousse la carte, sans seconde sonnerie.
+
+**Chat** : une carte de confirmation, comme pour tout outil qui écrit (amendement de l'ADR 0040).
+
+**Telegram : pas de carte.** Une idée s'y range déjà sans carte (ADR 0042) : c'est l'utilisateur lié qui écrit, l'effet est petit, borné et réversible. La réponse redit le texte, le jour, la date et l'heure compris ; « annule » (ou `/annuler`), reconnu sans modèle, retire le dernier rappel demandé sur Telegram qui n'a pas encore sonné, et dit lequel ; pendant une question, il abandonne seulement la demande en cours. S'il manque l'heure ou le texte, **une seule** question est posée ; la réponse est relue avec la phrase d'origine, gardée dix minutes dans la mémoire du worker. Une demande « rappelle-moi… » qui finit quand même en idée (modèle coupé, budget atteint) dit clairement que rien ne sonnera. Le message Telegram du rappel lui-même reste sans détail (ADR 0035).
+
+**Dans Ma journée**, le dernier rappel qui a sonné passe devant les autres cartes (trois au plus sont affichées) : le message Telegram dit seulement « ouvre Ma journée », la page doit donc le montrer.
+
+Si aucun canal n'est actif, la carte du chat et la réponse Telegram préviennent que le rappel s'affichera seulement dans Ma journée.
+
+**Écarté** : une table de rappels (elle aurait doublé les signaux) ; une date calculée par le modèle (erreurs de jour, de fuseau, de changement d'heure) ; une bibliothèque de dates en langage naturel (une dépendance de plus, alors que le modèle lit déjà chaque message Telegram) ; une heure par défaut pour « ce soir » (inventée en silence) ; un bouton Telegram de confirmation (un geste de plus pour un effet qu'un mot annule).
+
+**Limites connues** : changer le fuseau du compte ne déplace pas un rappel déjà créé ; un redémarrage du worker oublie la question en attente, et un « annule » relu juste après pourrait retirer aussi le rappel précédent (la réponse dit lequel) ; un rappel créé sur Telegram puis déplacé dans le chat ne s'annule plus par « annule » ; pas de rappel répété (« tous les lundis »).
