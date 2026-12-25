@@ -82,13 +82,13 @@ export function Reminders({ timeZone }: { timeZone: string }) {
 
   return (
     <section aria-labelledby={titleId}>
-      <h2 id={titleId} className="px-3 pb-1 text-sm font-medium text-ink-faint">
+      <h2 id={titleId} className="px-4 pb-2.5 text-lg font-bold">
         À noter
       </h2>
-      <ul aria-label="À noter" className="flex flex-col gap-2">
+      <ul aria-label="À noter" className="flex flex-col gap-3">
         {shown.map((item, place) =>
           "comeback" in item ? (
-            <li key={item.reminder.id} className="flex flex-col gap-3 rounded-2xl border border-line px-4 py-3">
+            <li key={item.reminder.id} className="flex flex-col gap-3 rounded-card bg-raised p-4">
               <PostponedTitle>{item.reminder.title}</PostponedTitle>
               <Later
                 id={item.reminder.id}
@@ -100,8 +100,8 @@ export function Reminders({ timeZone }: { timeZone: string }) {
               />
             </li>
           ) : (
-            <li key={item.id} className="rounded-2xl border border-line px-4 py-3">
-              <p className="text-base font-medium text-ink">{item.title}</p>
+            <li key={item.id} className="rounded-card bg-raised px-4 pt-3.5 pb-3">
+              <p className="font-semibold [overflow-wrap:anywhere]">{item.title}</p>
               <p className="mt-0.5 text-sm text-ink-muted [overflow-wrap:anywhere]">{item.body}</p>
               <div className="mt-2 flex flex-wrap items-center gap-1">
                 {reminderPage(item.url) && (
@@ -114,7 +114,7 @@ export function Reminders({ timeZone }: { timeZone: string }) {
                   </Link>
                 )}
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   disabled={busy === item.id}
                   onClick={() => void answer(item, place, "close")}
@@ -136,7 +136,7 @@ export function Reminders({ timeZone }: { timeZone: string }) {
         )}
       </ul>
       {failed && (
-        <p role="alert" className="px-3 pt-2 text-sm text-danger">
+        <p role="alert" className="px-4 pt-2 text-sm text-danger">
           Ta réponse n'a pas pu être enregistrée. Réessaie.
         </p>
       )}
@@ -151,7 +151,7 @@ function PostponedTitle({ children }: { children: string }) {
     title.current?.focus();
   }, []);
   return (
-    <p ref={title} tabIndex={-1} className="text-base font-medium text-ink outline-none [overflow-wrap:anywhere]">
+    <p ref={title} tabIndex={-1} className="font-semibold outline-none [overflow-wrap:anywhere]">
       {children}
     </p>
   );
