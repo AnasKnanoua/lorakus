@@ -4,7 +4,7 @@
  * Tous les jetons sont ici : couleurs, ombres, arrondis, mouvement. Les composants n'utilisent
  * que ces noms (via Tailwind : bg-raised, text-ink-muted…), jamais une couleur en dur.
  * Le theme sombre est la reference ; le clair en est derive et suit le reglage du systeme.
- * Contrastes (WCAG 2.x) : texte >= 4,5:1 partout, garde par src/styles.test.ts.
+ * Contrastes (WCAG 2.x) : texte >= 4,5:1 partout, garde par theme.test.ts.
  */
 @import "tailwindcss";
 /* Inter avec l'axe de taille optique : dessin serre et net aux grandes tailles (titres),

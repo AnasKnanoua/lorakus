@@ -121,6 +121,11 @@
 - Notifications pendant un cours (`feat`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, D-X, amendement de l'ADR 0044. **Remplace ce que les entrées plus anciennes disent des créneaux de l'agenda** :
   - **Un cours ou un rendez-vous ne retient plus aucune notification.** L'agenda sert toujours à calculer l'urgence. Le reste ne change pas : carte d'abord, délais, 3 par jour, plafond de 10, une par cause.
   - **Textes corrigés** : pages Notifications et Révisions, « Pourquoi ? », règles du Sergent et de la révision.
+- Couleurs « Lagon » (`feat`, **déploiement**, aucune migration, aucune clé), 2026-12-25, D-Z :
+  - Les jetons de `styles.css`, thèmes sombre et clair, la barre du téléphone et l'icône de l'application. Aucun écran ne change de forme. Le thème clair est une version claire de Lagon, pas « Ciel ».
+  - Contraste de 4,5:1 au moins gardé par `frontend/theme.test.ts`. Pas de couleur par type : aucun écran actuel ne s'en sert.
+  - L'icône déjà installée sur le téléphone peut garder l'ancienne orbe un moment : Android la met à jour quand il le décide.
+
 - PR 65b, « Quoi faire ? » (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0044 :
   - Un bouton sur l'accueil et dans Ma journée ouvre une seule tâche à commencer, avec sa raison ; « Autre chose » passe à la suivante ; « Je commence » fait taire le rappel de la tâche ; « J'ai fini » demande la même seconde réponse que 65a. Rien d'ouvert : l'écran propose de noter quelque chose.
   - Une route en lecture seule, `GET /api/v1/planning/next` (`core/signals/suggestions.py`) : même urgence que les rappels, sans IA ; ajoutée au plan ZAP.
