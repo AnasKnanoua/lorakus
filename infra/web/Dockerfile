@@ -17,7 +17,7 @@ COPY frontend/ ./
 RUN pnpm build
 
 # ---------------------------------------------------------------- execution
-FROM caddy:2.11.7-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
 # L'image officielle donne a /usr/bin/caddy la capacite de fichier cap_net_bind_service
 # (setcap). Avec cap_drop: ALL et no-new-privileges, le noyau refuse alors de lancer le
