@@ -36,6 +36,12 @@ const REPORT = {
 };
 
 describe("la barre à quatre mots", () => {
+  it.each(["/academic"])("sur %s, un seul retour, à côté du titre", async (path) => {
+    installFakeApi({ loggedIn: true });
+    renderApp(path);
+    expect(await screen.findAllByRole("link", { name: "Retour à Mes choses" })).toHaveLength(1);
+  });
+
   it("montre quatre endroits, chacun avec son mot et sa page", async () => {
     installFakeApi({ loggedIn: true });
     renderApp("/");

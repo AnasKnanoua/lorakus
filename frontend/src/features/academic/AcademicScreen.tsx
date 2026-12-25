@@ -38,7 +38,7 @@ export function AcademicScreen() {
   const disabled = courses.error instanceof AcademicDisabledError;
   return (
     <>
-      <TopBar />
+      <TopBar back={false} />
       <Page title="Cours">
         {disabled ? (
           <EnableAcademic />
