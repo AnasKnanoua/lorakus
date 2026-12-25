@@ -711,6 +711,41 @@ def test_late_at_night_he_asks_and_gets_a_plan_for_now(
     assert (page["plan"], hours(page["tomorrow"])) == ([], [("10:00", "11:00")])
 
 
+def test_a_plan_after_midnight_has_the_card_of_the_next_day(
+    owner: TestClient, conversation: str
+) -> None:
+    ankara(owner)
+    fix_clock(owner, at(23, 40))
+    fix_now(owner, at(23, 40))
+    seed(lambda session, user: add_task(session, user, NewTask("TP", None, 60)))
+    read = read_plan(owner, conversation, {})
+    assert slots(read) == [("00:00", "01:00")]
+    card = {"day": "demain", "start": "00:00", "end": "01:00", "breaks": []}
+    assert read["cadre_propose"] == card
+    use_model(owner, FakeReply("", tool_calls=((SET_DAY, card),)), "Ok ?")
+    [shown_card] = of(send(owner, conversation, "Ok"), "card")
+    assert confirm(owner, shown_card) == 200
+    assert [row[0] for row in rows()] == [TOMORROW]
+    # Cette nuit finie, le reste du jour est encore propose.
+    fix_now(owner, at(8, 0, TOMORROW))
+    assert hours(today(owner)) == [("10:00", "11:00")]
+
+
+def test_a_plan_after_midnight_never_replaces_his_hours_of_tomorrow(
+    owner: TestClient, conversation: str
+) -> None:
+    ankara(owner)
+    fix_clock(owner, at(23, 40))
+
+    async def _seed(session: Any, user: uuid.UUID) -> None:
+        await work(session, user, "14:00", "18:00", day=TOMORROW)
+        await add_task(session, user, NewTask("TP", None, 60))
+
+    seed(_seed)
+    read = read_plan(owner, conversation, {})
+    assert (slots(read), "cadre_propose" in read) == ([("00:00", "01:00")], False)
+
+
 def test_finished_hours_never_stop_him_when_he_asks_again(
     owner: TestClient, conversation: str
 ) -> None:

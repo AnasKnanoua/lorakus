@@ -160,6 +160,21 @@ def _card_arguments(frame: DayFrame, tz: ZoneInfo, day: str) -> dict[str, Any]:
     }
 
 
+async def _card_day(
+    call: ToolCall, frame: DayFrame, tz: ZoneInfo, said: str, day: date
+) -> str | None:
+    """Le jour a ecrire sur la carte. Une plage qui commence apres minuit est celle du
+    lendemain ; aucune carte si elle y remplacerait des horaires qu'il a donnes."""
+    if frame.start is None or frame.start.astimezone(tz).date() == day:
+        return said
+    given = await get_frame(call.session, day)
+    if given is not None and given.end is not None and given.end > frame.start:
+        return None  # sa nuit continue
+    if said == "demain" or await get_frame(call.session, day + timedelta(days=1)) is not None:
+        return None
+    return "demain"
+
+
 async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
     now = call.ports.clock()
     tz = await user_timezone(call.session)
@@ -184,7 +199,9 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
         result["alerte"] = inert(view.warning)
     if plan.frame is not None and plan.frame.proposed:
         result["cadre"] = "choisi par Lorakus, pas encore confirmé"
-        result["cadre_propose"] = _card_arguments(plan.frame, tz, args.day)
+        card_day = await _card_day(call, plan.frame, tz, args.day, day)
+        if card_day is not None:
+            result["cadre_propose"] = _card_arguments(plan.frame, tz, card_day)
     elif plan.frame is not None:
         result["cadre"] = frame_lines(plan.frame, tz)
     result["agenda"] = [

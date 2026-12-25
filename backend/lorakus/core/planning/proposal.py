@@ -45,6 +45,7 @@ from lorakus.core.planning.days import (
 from lorakus.core.planning.planner import (
     GRID_MINUTES,
     MIN_BLOCK_MINUTES,
+    MIN_SLOT_MINUTES,
     Block,
     Candidate,
     DayPlan,
@@ -53,6 +54,7 @@ from lorakus.core.planning.planner import (
     candidates,
     fill,
     free_slots,
+    pressing,
     round_up,
 )
 from lorakus.core.planning.service import AgendaView, TaskView
@@ -201,40 +203,53 @@ def _try(
             best, score = blocks, found
     if not best:
         return _Try()
-    finish = max(best[-1].end, start + timedelta(minutes=MIN_FRAME_MINUTES))
+    last = best[-1]
+    # Un creneau de moins d'un quart d'heure n'est pas lu par le planificateur : la plage laisse
+    # le sien au dernier bloc, meme s'il ne dure que dix minutes.
+    finish = max(
+        last.end,
+        last.start + timedelta(minutes=MIN_SLOT_MINUTES),
+        start + timedelta(minutes=MIN_FRAME_MINUTES),
+    )
     inside = tuple(m for m in meals if start <= m.start and m.end <= finish)
     return _Try(DayFrame(day, False, start, finish, inside, proposed=True), score[:2])
 
 
-def _spill(
+def _left(
     day: date,
     tz: ZoneInfo,
     agenda: Sequence[AgendaView],
     due: Sequence[Candidate],
-    following: DayFrame | None,
+    frame: DayFrame | None,
     opens: time = OPENS,
     closes: time | None = CLOSES,
-) -> int:
-    """Minutes de `due` (a rendre le lendemain) qui ne tiennent pas le lendemain : a faire ce
-    jour-la. `following` : le cadre donne pour le lendemain, s'il existe."""
-    tomorrow = day + timedelta(days=1)
-    if following is None:
-        end = day_bounds(tomorrow, tz)[1] if closes is None else _at(tomorrow, closes, tz)
-        window, pauses = Interval(_at(tomorrow, opens, tz), end), None
-    elif following.start is None or following.end is None:
-        return _total(due)  # pas de travail demain
+) -> list[Candidate]:
+    """Ce qui, de `due`, ne tient pas ce jour-la. `frame` : le cadre donne, s'il existe."""
+    if frame is None:
+        end = day_bounds(day, tz)[1] if closes is None else _at(day, closes, tz)
+        window, pauses = Interval(_at(day, opens, tz), end), _meals(day, tz)
+    elif frame.start is None or frame.end is None:
+        return list(due)  # pas de travail ce jour-la
     else:
-        window, pauses = Interval(following.start, following.end), following.breaks
-    spans = _spans(_meals(tomorrow, tz) if pauses is None else pauses)
-    _, left = fill(free_slots(window, busy_intervals(agenda, window, spans)), due, tomorrow)
-    return sum(item.minutes for item in left)
+        window, pauses = Interval(frame.start, frame.end), list(frame.breaks)
+    slots = free_slots(window, busy_intervals(agenda, window, _spans(pauses)))
+    left = {item.task_id: item.minutes for item in fill(slots, due, day)[1]}
+    return [replace(c, minutes=left[c.task.id]) for c in due if c.task.id in left]
 
 
 def _hours(
-    now: datetime, day: date, tz: ZoneInfo, wishes: Wishes, *, pressed: bool, here: bool
+    now: datetime,
+    day: date,
+    tz: ZoneInfo,
+    wishes: Wishes,
+    following: DayFrame | None,
+    *,
+    pressed: bool,
+    here: bool,
 ) -> Interval:
     """Les heures ou chercher : les siennes, sinon celles des regles 1, 5 et 6. `here` : il
-    demande, aujourd'hui, donc il est disponible."""
+    demande, aujourd'hui, donc il est disponible. Jamais au-dela du debut de `following`, la
+    plage qu'il a donnee pour le lendemain."""
     before, after = wishes.not_before, wishes.not_after
     midnight = day_bounds(day, tz)[1]
     if before is not None:
@@ -256,6 +271,8 @@ def _hours(
         closes = midnight if pressed else _at(day, CLOSES, tz)
         if here or before is not None:
             closes = max(closes, round_up(start + AHEAD))
+    if following is not None and following.start is not None:
+        closes = min(closes, following.start)
     return Interval(opens, min(closes, start + timedelta(minutes=MAX_FRAME_MINUTES)))
 
 
@@ -275,6 +292,7 @@ def _his_hours(day: date, tz: ZoneInfo, wishes: Wishes, given: DayFrame) -> Inte
         after_midnight = _at(day + timedelta(days=1), wishes.not_after, tz)
         if end <= start and after_midnight <= given.end:
             end = after_midnight
+    end = min(end, start + timedelta(minutes=MAX_FRAME_MINUTES))
     return Interval(start, end) if start < end else None
 
 
@@ -313,14 +331,15 @@ def choose(
     here = asked and now.astimezone(tz).date() == day
     usual = _Try()
     if not finished:
-        hours = _hours(now, day, tz, wishes, pressed=False, here=here)
+        hours = _hours(now, day, tz, wishes, following, pressed=False, here=here)
         latest = None if here or wishes.not_before is not None else _at(day, LATEST_START, tz)
         usual = _try(now, day, agenda, chosen, hours, meals, latest, minutes, rest=True)
 
     due_next = [c for c in chosen if c.due_on == day + timedelta(days=1)]
-    spill = 0 if finished else _spill(day, tz, agenda, due_next, following)
+    tomorrow = day + timedelta(days=1)
+    spill = 0 if finished else _total(_left(tomorrow, tz, agenda, due_next, following))
     if usual.covered[0] < due_today or usual.covered[1] < spill:
-        hours = _hours(now, day, tz, wishes, pressed=True, here=here)
+        hours = _hours(now, day, tz, wishes, following, pressed=True, here=here)
         until = None if usual.frame is None else usual.frame.end
         pressed = _try(
             now,
@@ -357,44 +376,34 @@ def _is_night(frame: DayFrame, tz: ZoneInfo) -> bool:
 def missing(
     plan: DayPlan,
     day: date,
+    today: date,
     tz: ZoneInfo,
     agenda: Sequence[AgendaView],
     following: DayFrame | None,
-) -> tuple[list[tuple[Candidate, int]], list[tuple[Candidate, int]]]:
+) -> tuple[list[Candidate], list[Candidate]]:
     """Le travail a rendre ce jour-la, puis le lendemain, qui ne tient plus (minutes en trop).
-    Le lendemain compte de 8 h a minuit, sauf si l'utilisateur en a donne le cadre."""
-    if plan.frame is not None and plan.frame.off:
+    Un jour compte de 8 h a minuit, sauf si l'utilisateur en a donne le cadre."""
+    frame = plan.frame
+    if frame is not None and frame.off:
         return [], []  # il a decide de ne pas travailler
+    due = [c for c in plan.candidates if pressing(c, day)]
     left = {item.task_id: item.minutes for item in plan.leftovers}
-    end = None if plan.frame is None or not plan.frame.proposed else plan.frame.end
-    if end is not None and end <= _at(day, OPENS_PRESSED, tz):
-        # Propose la nuit, a sa demande : toute la journee reste devant lui.
-        due = [
-            replace(c, minutes=left[c.task.id])
-            for c in plan.candidates
-            if c.due_on == day and c.task.id in left
-        ]
-        over = _spill(day - timedelta(days=1), tz, agenda, due, None, OPENS_PRESSED, None)
-        return _last(due, over), []
-    late = [(c, left[c.task.id]) for c in plan.candidates if c.due_on == day and c.task.id in left]
-    due = [
-        replace(c, minutes=left[c.task.id])
-        for c in plan.candidates
-        if c.due_on == day + timedelta(days=1) and c.task.id in left
-    ]
-    over = _spill(day, tz, agenda, due, following, OPENS_PRESSED, None)
-    return late, _last(due, over)
-
-
-def _last(due: Sequence[Candidate], over: int) -> list[tuple[Candidate, int]]:
-    """Les `over` minutes en trop, prises a la fin : le dernier place deborde le premier."""
-    found: list[tuple[Candidate, int]] = []
-    for candidate in reversed(due):
-        if over <= 0:
-            break
-        found.append((candidate, min(over, candidate.minutes)))
-        over -= candidate.minutes
-    return found[::-1]
+    midnight = day_bounds(day, tz)[1]
+    if day >= today:  # une echeance s'arrete a minuit, meme si la nuit de travail continue
+        expired = {c.task.id for c in due if c.due_on == day}
+        for block in plan.blocks:
+            if block.task_id in expired and block.end > midnight:
+                over = int((block.end - max(block.start, midnight)).total_seconds() // 60)
+                left[block.task_id] = left.get(block.task_id, 0) + over
+    due = [replace(c, minutes=left[c.task.id]) for c in due if c.task.id in left]
+    if frame is not None and frame.end is not None and frame.end <= _at(day, OPENS, tz):
+        # Une nuit de travail : la journee reste devant lui.
+        opens = max(OPENS_PRESSED, frame.end.astimezone(tz).time())
+        due = _left(day, tz, agenda, due, None, opens, None)
+    late = [c for c in due if c.due_on == day]
+    soon = [c for c in due if c.due_on != day]
+    tomorrow = day + timedelta(days=1)
+    return late, _left(tomorrow, tz, agenda, soon, following, OPENS_PRESSED, None)
 
 
 # ------------------------------------------------------------------- texte
@@ -461,18 +470,18 @@ def warn(
     """Une phrase pour ce qui est a rendre tres vite et ne tient plus, et quoi faire ; None si
     tout tient. Jamais tu : le reste attend son jour, cela non."""
     parts: list[str] = []
-    for when, late in zip(
-        (day, day + timedelta(days=1)), missing(plan, day, tz, agenda, following), strict=True
-    ):
+    both = missing(plan, day, today, tz, agenda, following)
+    limit = 25 if all(both) else 60  # tient dans un fait du rapport du Sergent
+    for when, late in zip((day, day + timedelta(days=1)), both, strict=True):
         if not late:
             continue
         more = len(late) - 1
         others = "" if not more else f" et {more} autre{'s' if more > 1 else ''}"
         word = {today: "aujourd'hui", today + timedelta(days=1): "demain"}.get(when)
         due = word or f"le {french_date(when)}"
-        lacking = duration(sum(minutes for _, minutes in late))
+        lacking = duration(_total(late))
         parts.append(
-            f"« {_cut(late[0][0].task.title, 40)} »{others}, à rendre {due} ({lacking} de trop)"
+            f"« {_cut(late[0].task.title, limit)} »{others}, à rendre {due} ({lacking} de trop)"
         )
     if not parts:
         return None

@@ -259,12 +259,12 @@ def fill(
     ahead = [c for c in ordered if c.due_on is not None and c.due_on >= day]
     waiting = {left.task_id for left in leftovers}
     keep = {c.task.id for c in ahead}
-    short = owed(ordered, day) - sum(b.minutes for b in blocks if b.task_id in keep)
+    left = owed(ordered, day)
+    short = left - sum(b.minutes for b in blocks if b.task_id in keep)
     if short <= 0 and not any(c.task.id in waiting and pressing(c, day) for c in ahead):
         return blocks, leftovers
     first: list[Candidate] = []
     taken: dict[uuid.UUID, int] = {}
-    left = owed(ordered, day)
     for candidate in ahead:
         if left <= 0:
             break
@@ -272,8 +272,12 @@ def fill(
         first.append(replace(candidate, minutes=part))
         taken[candidate.task.id] = part
         left -= part
-    rest = [replace(c, minutes=c.minutes - taken.get(c.task.id, 0)) for c in ordered]
-    blocks, parts = place(slots, [*first, *(c for c in rest if c.minutes > 0)])
+    rest = [
+        replace(c, minutes=c.minutes - taken[c.task.id]) if c.task.id in taken else c
+        for c in ordered
+        if taken.get(c.task.id) != c.minutes
+    ]
+    blocks, parts = place(slots, [*first, *rest])
     missing: dict[uuid.UUID, int] = {}
     for item in parts:
         missing[item.task_id] = missing.get(item.task_id, 0) + item.minutes

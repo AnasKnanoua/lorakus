@@ -15,6 +15,7 @@ from test_planner import ANKARA, DAY, all_day, at, dice, event, task
 from lorakus.core.planning.days import DayFrame, build_frame, day_off
 from lorakus.core.planning.planner import candidates, plan_day, pressing
 from lorakus.core.planning.proposal import (
+    ADVICE,
     MEALS,
     NO_WISHES,
     Proposal,
@@ -216,6 +217,26 @@ def test_twenty_late_tasks_never_take_the_place_of_a_close_deadline() -> None:
     assert blocks[1] == ("Projet", "11:15", "11:45")
 
 
+def test_a_deadline_lengthens_the_day_for_itself_only() -> None:
+    classes = [event((9, 0), (20, 30))]
+    late, due = task("Vieux", due=LATE, minutes=600), task("DM", due=DAY, minutes=120)
+    assert shown(at(8, 30), [late, due], classes) == (
+        "deadline",
+        "20:30-22:45",
+        [("DM", "20:30", "21:30"), ("DM", "21:45", "22:45")],
+    )
+
+
+@pytest.mark.parametrize("minutes", [65, 70, 130])
+def test_the_last_minutes_of_a_task_are_kept(minutes: int) -> None:
+    """Un dernier bloc de cinq minutes compte : ni perdu, ni annonce comme « de trop »."""
+    work = [task("A", due=DAY, minutes=minutes), task("Mail", minutes=5)]
+    found = choose(at(9, 0), DAY, ANKARA, [], work)
+    plan = plan_day(at(9, 0), found.frame, [], work)
+    assert (plan.planned_minutes, plan.leftovers) == (minutes + 5, ())
+    assert warn(plan, DAY, DAY, ANKARA, [], None) is None
+
+
 def test_projects_without_deadline_are_proposed_too() -> None:
     projects = [task("Site", minutes=180), task("Bot", minutes=None)]
     reason, hours, blocks = shown(at(13, 0), projects)
@@ -248,6 +269,18 @@ def test_only_late_tasks_start_with_the_oldest() -> None:
 def test_when_he_asks_he_is_available_now(now: tuple[int, int], hours: str) -> None:
     work = [task("TP", minutes=900)]
     assert shown(at(*now), work, asked=True)[1] == hours
+
+
+def test_asking_about_tomorrow_does_not_start_it_now() -> None:
+    found = choose(at(23, 0), TOMORROW, ANKARA, [], [task("TP", minutes=60)], asked=True)
+    assert found.frame is not None and found.frame.start == at(10, day=TOMORROW)
+
+
+def test_a_night_plan_stops_where_his_hours_of_tomorrow_begin() -> None:
+    work = [task("TP", minutes=600)]
+    early = build_frame(TOMORROW, ANKARA, time(0), time(6))
+    assert shown(at(22, 30), work, asked=True, following=early)[1] == "22:45-23:45"
+    assert shown(at(23, 50), work, asked=True, following=early)[0] == "late"
 
 
 def test_late_at_night_tomorrow_is_only_the_other_choice() -> None:
@@ -319,6 +352,22 @@ def test_discussing_his_own_hours_keeps_the_rest_of_them(wishes: Wishes, hours: 
     night = build_frame(DAY, ANKARA, time(20), time(1), [("break", time(21), time(21, 30))])
     work = [task("TP", minutes=600)]
     assert shown(at(15, 0), work, wishes=wishes, given=night)[:2] == ("usual", hours)
+
+
+def test_longer_hours_stay_within_what_a_card_can_keep() -> None:
+    night = build_frame(DAY, ANKARA, time(15), time(3))
+    found = choose(
+        at(5, 0),
+        DAY,
+        ANKARA,
+        [],
+        [task("TP", minutes=3000)],
+        Wishes(not_before=time(6)),
+        given=night,
+    )
+    assert found.frame is not None and found.frame.start == at(6, 0)
+    assert found.frame.end is not None
+    assert found.frame.end - found.frame.start <= timedelta(hours=20)
 
 
 def test_nothing_fits_in_his_own_hours() -> None:
@@ -437,14 +486,31 @@ def test_work_that_cannot_be_ready_in_time_is_said() -> None:
     # Demande a 1 h du matin : la journee entiere reste devant lui, sauf si c'est trop.
     assert said(at(1, 0), [task("DM", due=DAY, minutes=480)], asked=True) == ""
     assert "à rendre aujourd'hui" in said(at(1, 0), [task("DM", due=DAY, minutes=1200)], asked=True)
+    # A 5 h 50, le plan finit apres 8 h : la journee reste devant lui aussi.
+    assert said(at(5, 50), [task("DM", due=DAY, minutes=300)], asked=True) == ""
+    # La meme nuit confirmee par sa carte : la meme reponse.
+    night = build_frame(DAY, ANKARA, time(1, 15), time(3, 30))
+    assert said(at(1, 0), [task("DM", due=DAY, minutes=300)], given=night) == ""
+    # Ce qui est a rendre demain n'est pas oublie la nuit.
+    assert "à rendre demain" in said(
+        at(1, 0), [task("Mémoire", due=TOMORROW, minutes=2400)], asked=True
+    )
+    # Une echeance s'arrete a minuit, meme s'il travaille apres.
+    assert said(at(23, 0), [task("DM", due=DAY, minutes=120)], asked=True).startswith(
+        "Le temps manque pour « DM », à rendre aujourd'hui (1 h 15 de trop)."
+    )
+    # Deux longs titres : l'alerte tient dans un fait du rapport (200 caracteres).
+    many = [task("M" * 90, due=d, minutes=3000) for d in (DAY, TOMORROW) for _ in range(9)]
+    assert len(said(at(9, 0), many).removesuffix(ADVICE).rstrip()) <= 200
     # Un retard, ou une echeance plus loin, attend son jour ; un jour sans travail est son choix.
     assert said(at(23, 0), [task("R", due=LATE, minutes=900), task("T", minutes=900)]) == ""
     assert said(at(9, 0), [task("DM", due=DAY)], given=day_off(DAY)) == ""
 
 
 # --------------------------------------------------------------- ensemble
+@pytest.mark.parametrize("asked", [False, True])
 @pytest.mark.parametrize("seed", range(80))
-def test_every_proposal_respects_the_rules(seed: int) -> None:
+def test_every_proposal_respects_the_rules(seed: int, asked: bool) -> None:
     """Journees tirees au hasard (graine fixe) : les garanties tiennent toujours."""
     rng = dice(seed)
     agenda: list[AgendaView] = []
@@ -462,9 +528,9 @@ def test_every_proposal_respects_the_rules(seed: int) -> None:
     ]
     now = at(0, 0) + timedelta(minutes=rng.randint(0, 24 * 60 - 1), seconds=rng.randint(0, 59))
 
-    found = choose(now, DAY, ANKARA, agenda, tasks)
+    found = choose(now, DAY, ANKARA, agenda, tasks, asked=asked)
 
-    assert choose(now, DAY, ANKARA, agenda[::-1], tasks[::-1]) == found
+    assert choose(now, DAY, ANKARA, agenda[::-1], tasks[::-1], asked=asked) == found
     if found.frame is None:
         assert found.reason in ("late", "full")
         return
@@ -474,7 +540,12 @@ def test_every_proposal_respects_the_rules(seed: int) -> None:
     assert plan.blocks and plan.blocks[0].start == frame.start  # commence par du travail
     assert frame.start >= now + timedelta(minutes=10)
     low, high = (8, 24) if found.reason == "deadline" else (10, 22)
-    assert at(low) <= frame.start and frame.end <= at(0) + timedelta(hours=high)
+    if not asked:
+        assert at(low) <= frame.start and frame.end <= at(0) + timedelta(hours=high)
+    last = plan.blocks[-1]
+    assert frame.end == max(  # le dernier travail trouve par `choose` est bien dans le plan
+        last.end, last.start + timedelta(minutes=15), frame.start + timedelta(minutes=30)
+    )
     for block in plan.blocks:
         for meal_start, meal_end in MEALS:
             assert block.end <= at(meal_start.hour, meal_start.minute) or block.start >= at(
@@ -489,11 +560,17 @@ def test_every_proposal_respects_the_rules(seed: int) -> None:
         return moment.astimezone(ANKARA).time()
 
     kept = build_frame(
-        DAY,
+        frame.start.astimezone(ANKARA).date(),
         ANKARA,
         wall(frame.start),
         wall(frame.end),
         [(p.kind, wall(p.start), wall(p.end)) for p in frame.breaks],
     )
     assert (kept.start, kept.end, kept.breaks) == (frame.start, frame.end, frame.breaks)
+    if kept.day != DAY:
+        return  # commence apres minuit : la carte est celle du lendemain
+    warned = [
+        warn(plan_day(now, f, agenda, tasks), DAY, DAY, ANKARA, agenda, None) for f in (frame, kept)
+    ]
+    assert warned[0] == warned[1]
     assert plan_day(now, kept, agenda, tasks).blocks == plan.blocks
