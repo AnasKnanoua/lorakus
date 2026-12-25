@@ -124,7 +124,7 @@ def test_a_card_that_returns_before_its_notification_says_both(
 @pytest.mark.parametrize(
     ("case", "why", "outcome"),
     [
-        ("no_device", "aucun appareil ne reçoit les notifications", "postponed_no_device"),
+        ("no_device", "aucun appareil ne recevait les notifications", "postponed_no_device"),
         ("sensitive", "donnée sensible, jamais en notification", "postponed_sensitive"),
         ("full", "les notifications du jour sont prises", "postponed_full"),
         ("over", "ce rappel s'arrête avant", "postponed_over"),
@@ -156,6 +156,34 @@ def test_without_a_next_notification_the_reason_is_given(
     assert ("revient dans Ma journée" in line) is (case != "over")
     why_url = f"/api/v1/notifications/cards/{card}/why"
     assert owner.get(why_url).json()["outcome"] == outcome  # « Pourquoi ? » le dit aussi
+
+
+def test_a_postponed_reminder_is_never_hidden_by_the_others(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Six rappels demandes et repousses, plus forts qu'une echeance : elle reste dans la liste,
+    et passe devant les rappels qui n'attendent rien."""
+    add_device(owner)
+    report = shown(owner, "Rapport", THURSDAY)
+    later(owner, report, at(8, 10), "20:00")
+    for number in range(6):
+        make(owner, SET, {"text": f"Rappel {number}", "hour": "09:00"}, at(8, 20))
+    dispatch(at(9), FakePusher())
+    result = call(owner, "assistant.list_reminders", {}, at(9, 5)).json()["result"]
+    assert result["rappels"][0]["id"] == report
+    assert result["rappels"][0]["prochaine notification"].endswith("à 20:00")
+    assert len(result["rappels"]) == 7 or result["remarque"].startswith("7 ouverts")
+    # Repousses a leur tour, ils passent dans « à venir » et ne prennent plus de place.
+    asyncio.run(
+        migrator_sql(
+            "UPDATE lorakus.core_signals SET status = 'active', postponements = 1, "
+            "snoozed_until = :at, next_check_at = :at WHERE name = 'core.reminder'",
+            {"at": at(19)},
+        )
+    )
+    result = call(owner, "assistant.list_reminders", {}, at(9, 10)).json()["result"]
+    assert [r["id"] for r in result["rappels"]] == [report]
+    assert len(result["à venir"]) == 6
 
 
 def test_the_list_fits_with_five_long_postponed_reminders(

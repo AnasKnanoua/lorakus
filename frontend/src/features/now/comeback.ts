@@ -7,7 +7,7 @@ export function comebackParts(
   { returns_at, why, notify_at }: Comeback,
   timeZone?: string,
 ): { what: string; when?: string; reason?: string | undefined } {
-  if (returns_at === null) return { what: "Ce rappel ne reviendra pas : il s'arrête avant." };
+  if (returns_at === null) return { what: "Ce rappel ne reviendra pas." };
   const when = comingAt(returns_at, timeZone);
   if (notify_at === returns_at) {
     return { what: "Nouvelle notification", when, reason: why === null ? undefined : `${upperFirst(why)}.` };

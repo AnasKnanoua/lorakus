@@ -28,6 +28,7 @@ export function Reminders({ timeZone }: { timeZone: string }) {
   const queryClient = useQueryClient();
   const marked = useRef(new Set<string>());
   const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [postponed, setPostponed] = useState<Postponed[]>([]);
   const titleId = useId();
 
@@ -42,16 +43,20 @@ export function Reminders({ timeZone }: { timeZone: string }) {
   }, [reminders.data]);
 
   const cards = reminders.data ?? [];
-  // Rendue par une lecture faite après la réponse : la carte est revenue, à son heure.
-  const waiting = postponed.filter(
-    ({ reminder, at }) => reminders.dataUpdatedAt <= at || !cards.some((card) => card.id === reminder.id),
-  );
+  // Une réponse vaut jusqu'à l'heure dite : ensuite, seul le serveur sait si la carte revient. Elle
+  // cède aussi la place à une carte rendue par une lecture faite après elle.
+  const waiting = postponed.filter(({ reminder, comeback, at }) => {
+    const read = reminders.dataUpdatedAt;
+    if (comeback.returns_at !== null && read >= Date.parse(comeback.returns_at)) return false;
+    return read <= at || !cards.some((card) => card.id === reminder.id);
+  });
   const shown: (Reminder | Postponed)[] = cards.filter((card) => !waiting.some((w) => w.reminder.id === card.id));
   for (const item of [...waiting].sort((a, b) => a.place - b.place)) shown.splice(item.place, 0, item);
   if (shown.length === 0) return null;
 
   async function answer(reminder: Reminder, place: number, action: "close" | "later") {
     setFailed(false);
+    setBusy(reminder.id); // une seule réponse à la fois : « OK » juste après « Plus tard » l'annulerait
     try {
       if (action === "later") {
         const comeback = await postponeReminder(reminder.id);
@@ -61,10 +66,13 @@ export function Reminders({ timeZone }: { timeZone: string }) {
         ]);
       } else {
         await answerReminder(reminder.id, action);
+        setPostponed((all) => all.map((p) => (p.place > place ? { ...p, place: p.place - 1 } : p)));
       }
       await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
     } catch {
       setFailed(true);
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -105,10 +113,20 @@ export function Reminders({ timeZone }: { timeZone: string }) {
                     Ouvrir
                   </Link>
                 )}
-                <Button variant="outline" size="sm" onClick={() => void answer(item, place, "close")}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy === item.id}
+                  onClick={() => void answer(item, place, "close")}
+                >
                   OK
                 </Button>
-                <Button variant="quiet" size="sm" onClick={() => void answer(item, place, "later")}>
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  disabled={busy === item.id}
+                  onClick={() => void answer(item, place, "later")}
+                >
                   Plus tard
                 </Button>
                 <WhyDialog reminder={item} timeZone={timeZone} />

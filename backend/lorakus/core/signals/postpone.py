@@ -137,7 +137,7 @@ Silent = Literal["postponed_over", "postponed_sensitive", "postponed_no_device",
 SILENT: Final[dict[str, str]] = {
     "postponed_over": "ce rappel s'arrête avant",
     "postponed_sensitive": "donnée sensible, jamais en notification",
-    "postponed_no_device": "aucun appareil ne reçoit les notifications",
+    "postponed_no_device": "aucun appareil ne recevait les notifications quand il l'a repoussé",
     "postponed_full": "les notifications du jour sont prises, et ce rappel s'arrête avant qu'il "
     "y ait de la place",
     "answered": "il a dit s'y être mis ou avoir fini, après l'avoir repoussé",

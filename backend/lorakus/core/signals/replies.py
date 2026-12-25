@@ -16,11 +16,12 @@ Chaque reponse est inscrite au journal d'audit : intention et verdict, jamais le
 """
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.identity.service import audit
@@ -43,8 +44,8 @@ from lorakus.core.signals.verdict import Intent, Verdict, judge, says_when
 # Sur Telegram, une reponse vise le dernier rappel notifie dans ce delai (le message du bot
 # ne dit pas lequel : jamais de detail). Au-dela, ce n'est plus une reponse.
 TELEGRAM_REPLY_WINDOW: Final = timedelta(hours=12)
-# Rappels proposes au modele dans le chat.
-MAX_LISTED: Final = 5
+# Rappels lus pour le chat ; l'outil en montre autant que son resultat peut en contenir.
+MAX_LISTED: Final = 20
 
 
 class ReminderNotFoundError(Exception):
@@ -72,8 +73,15 @@ class ReminderView:
     later: LaterOn | None  # repousse : quand il revient
 
 
-async def answerable(session: AsyncSession, now: datetime) -> list[ReminderView]:
-    """Rappels visibles (carte creee) et encore ouverts, les plus forts d'abord."""
+async def answerable(
+    session: AsyncSession, now: datetime, but: Collection[uuid.UUID] = ()
+) -> list[ReminderView]:
+    """Rappels visibles (carte creee) et encore ouverts, sauf `but` : ceux qui attendent apres
+    un « Plus tard », puis les plus forts."""
+    waiting = or_(
+        SignalRow.snoozed_until > now,
+        and_(SignalRow.postponements > 0, SignalRow.next_check_at.is_not(None)),
+    )
     rows = list(
         await session.scalars(
             select(SignalRow)
@@ -81,8 +89,13 @@ async def answerable(session: AsyncSession, now: datetime) -> list[ReminderView]
                 InterventionRow,
                 (InterventionRow.signal_id == SignalRow.id) & (InterventionRow.level == 1),
             )
-            .where(*_answerable(now))
-            .order_by(SignalRow.strength.desc(), SignalRow.created_at, SignalRow.id)
+            .where(*_answerable(now), SignalRow.id.not_in(but))
+            .order_by(
+                case((waiting, 0), else_=1),
+                SignalRow.strength.desc(),
+                SignalRow.created_at,
+                SignalRow.id,
+            )
             .limit(MAX_LISTED)
         )
     )

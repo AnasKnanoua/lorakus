@@ -152,8 +152,7 @@ async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
     demande puis repousse n'est montre que dans les seconds, a sa nouvelle heure."""
     now = call.ports.clock()
     pending = await upcoming(call.session, now)
-    ids = {r.id for r in pending}
-    views = [v for v in await answerable(call.session, now) if v.id not in ids]
+    views = await answerable(call.session, now, {r.id for r in pending})
     cards = [
         {
             "id": str(view.id),
