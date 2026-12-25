@@ -1,10 +1,10 @@
 /*
- * Design system de Lorakus — « encre de nuit et aurore » (docs/frontend.md).
+ * Design system de Lorakus — « Lagon » (docs/frontend.md).
  *
  * Tous les jetons sont ici : couleurs, ombres, arrondis, mouvement. Les composants n'utilisent
  * que ces noms (via Tailwind : bg-raised, text-ink-muted…), jamais une couleur en dur.
  * Le theme sombre est la reference ; le clair en est derive et suit le reglage du systeme.
- * Contrastes calcules (WCAG 2.x) : texte >= 4,9:1 partout, voir docs/frontend.md.
+ * Contrastes (WCAG 2.x) : texte >= 4,5:1 partout, garde par theme.test.ts.
  */
 @import "tailwindcss";
 /* Inter avec l'axe de taille optique : dessin serre et net aux grandes tailles (titres),
@@ -15,54 +15,54 @@
 
 :root {
   color-scheme: light;
-  --background: #f6f7f9;
-  --surface: #eef0f4; /* barre laterale */
+  --background: #eef6f7;
+  --surface: #e0eef0; /* barre laterale */
   --raised: #ffffff; /* champ de saisie, bulles, code */
-  --hover: #e6e9ee;
-  --line: #dce0e7;
-  --ink: #121722;
-  --ink-muted: #3f4855;
-  --ink-faint: #5f6978;
-  --accent: #0e7563; /* jade, version claire */
+  --hover: #d5e7ea;
+  --line: #bfd7db;
+  --ink: #0a2a35;
+  --ink-muted: #2f505c;
+  --ink-faint: #456570;
+  --accent: #0b5a6d; /* bleu lagon : le jaune ne se lit pas sur un fond clair */
   --accent-ink: #ffffff;
-  --accent-soft: #ddf1ec;
-  --violet: #6e5ce6; /* uniquement dans les degrades (orbe, aurore) */
-  --danger: #b3261e;
+  --accent-soft: #cfe8ec;
+  --danger: #a8231b;
   --danger-soft: #fbe3e0;
-  --notice: #6b4e00;
-  --notice-soft: #fbf0d5;
-  --aurora-a: rgb(14 117 99 / 0.16);
-  --aurora-b: rgb(110 92 230 / 0.12);
-  --elevation-float: 0 10px 40px -16px rgb(18 23 34 / 0.25), 0 2px 6px -2px rgb(18 23 34 / 0.08);
-  --scrim: rgb(18 23 34 / 0.35);
+  --notice: #634700;
+  --notice-soft: #fdf0c9;
+  --orb-warm: #ffcb47; /* l'orbe et l'aurore seulement : du jaune au corail, puis au bleu */
+  --orb-coral: #ff9480;
+  --orb-blue: #6fb9ff;
+  --aurora-a: rgb(31 138 153 / 0.22);
+  --aurora-b: rgb(255 203 71 / 0.2);
+  --elevation-float: 0 10px 40px -16px rgb(10 42 53 / 0.25), 0 2px 6px -2px rgb(10 42 53 / 0.08);
+  --scrim: rgb(10 42 53 / 0.4);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --background: #0b0e13; /* encre de nuit, legerement bleutee */
-    --surface: #0e1218;
-    --raised: #161b23;
-    --hover: #1a2029;
-    --line: #232a35;
+    --background: #0a3a4a; /* bleu-vert de nuit */
+    --surface: #083240;
+    --raised: #125166;
+    --hover: #1a5a6f;
+    --line: #2f6a7d;
     /* Trois niveaux de texte : principal, secondaire (listes, descriptions), discret (titres de
-       section, metadonnees). Le secondaire est plus clair qu'avant : un gris trop sombre sur
-       l'encre de nuit fatiguait la lecture des listes. */
-    --ink: #eceef2;
-    --ink-muted: #b6bdc8;
-    --ink-faint: #8b94a3;
-    --accent: #4fd9bd; /* jade lumineux : la couleur de Lorakus */
-    --accent-ink: #04201a;
-    --accent-soft: #10302a;
-    --violet: #8b7bf7;
-    --danger: #f2a49b;
-    --danger-soft: #2c1716;
-    --notice: #f0cf7a;
-    --notice-soft: #2a2416;
-    --aurora-a: rgb(79 217 189 / 0.2);
-    --aurora-b: rgb(139 123 247 / 0.17);
+       section, metadonnees). */
+    --ink: #f4fbfa;
+    --ink-muted: #d3e6e9;
+    --ink-faint: #b5d3d8;
+    --accent: #ffcb47; /* jaune : l'action, et rien d'autre */
+    --accent-ink: #2b1d00;
+    --accent-soft: #2f5658;
+    --danger: #ffb8ac;
+    --danger-soft: #4a2f38;
+    --notice: #ffdf8e;
+    --notice-soft: #3a4a3c;
+    --aurora-a: rgb(31 138 153 / 0.55);
+    --aurora-b: rgb(255 148 128 / 0.14);
     --elevation-float: 0 16px 48px -18px rgb(0 0 0 / 0.75), 0 2px 8px -2px rgb(0 0 0 / 0.4);
-    --scrim: rgb(3 5 8 / 0.6);
+    --scrim: rgb(2 20 27 / 0.65);
   }
 }
 
@@ -78,7 +78,6 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
-  --color-violet: var(--violet);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-notice: var(--notice);
@@ -206,7 +205,7 @@
 }
 
 /*
- * L'orbe : emblème de Lorakus. Un coeur jade-violet et un halo qui tourne quand l'assistant
+ * L'orbe : emblème de Lorakus. Un coeur jaune, corail et bleu, et un halo qui tourne quand l'assistant
  * reflechit. Agrandie, elle sera le coeur de l'ecran vocal (ROADMAP, Idees).
  */
 .orb {
@@ -216,18 +215,18 @@
   border-radius: 9999px;
   background:
     radial-gradient(circle at 34% 28%, rgb(255 255 255 / 0.85) 0 6%, transparent 32%),
-    radial-gradient(circle at 70% 75%, var(--violet) 0%, transparent 62%),
-    radial-gradient(circle at 40% 40%, var(--accent) 0%, color-mix(in srgb, var(--accent) 55%, var(--violet)) 70%);
+    radial-gradient(circle at 72% 82%, var(--orb-blue) 0%, transparent 58%),
+    radial-gradient(circle at 38% 34%, var(--orb-warm) 0 30%, var(--orb-coral) 72%);
   box-shadow:
     inset 0 -2px 6px rgb(0 0 0 / 0.25),
-    0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--orb-warm) 30%, transparent);
 }
 .orb::before {
   content: "";
   position: absolute;
   inset: -35%;
   border-radius: inherit;
-  background: conic-gradient(from 0deg, transparent, var(--accent), var(--violet), transparent 70%);
+  background: conic-gradient(from 0deg, transparent, var(--orb-warm), var(--orb-coral), transparent 70%);
   filter: blur(6px);
   opacity: 0;
   transition: opacity 300ms ease;

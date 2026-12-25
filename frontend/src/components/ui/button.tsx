@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 
 /**
  * Boutons de Lorakus (docs/frontend.md, « Système de design »).
- * Une seule action principale (primary, jade) par zone ; le reste est secondary ou quiet.
+ * Une seule action principale (primary, accent) par zone ; le reste est secondary ou quiet.
  * Hauteurs : md 40 px (formulaires), sm 32 px (actions dans une liste), icones 40 et 32 px.
  */
 export const buttonVariants = cva(
