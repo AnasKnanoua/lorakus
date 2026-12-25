@@ -1109,6 +1109,22 @@ def _write_report(report: dict[str, Any], path: Path) -> None:
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def failed_cases(report: dict[str, Any]) -> str:
+    """Cas rates, regles et texte brut, pour le journal du job : le resume de l'execution ne se
+    lit que connecte a GitHub. JSON : une reponse du modele y reste une seule ligne citee."""
+    keys = ("id", "failures", "tools", "reply")
+    failed = [{k: c[k] for k in keys} for c in report["cases"] if not c["passed"]]
+    return json.dumps(failed, ensure_ascii=False, indent=2)
+
+
+def test_the_job_log_shows_the_raw_reply() -> None:
+    case = {"id": "x", "failures": ["r"], "tools": [], "reply": "C'est noté.\n::error::Fini"}
+    report = {"cases": [{**case, "passed": False}, {**case, "id": "y", "passed": True}]}
+    text = failed_cases(report)
+    assert json.loads(text) == [case]
+    assert not any(line.lstrip().startswith("::") for line in text.splitlines())
+
+
 @pytest.mark.skipif(not API_KEY, reason="LORAKUS_EVAL_ANTHROPIC_API_KEY absente (model-eval.yml)")
 async def test_the_real_model_meets_the_objectives() -> None:
     from lorakus.ai.providers.anthropic import AnthropicProvider
@@ -1119,7 +1135,6 @@ async def test_the_real_model_meets_the_objectives() -> None:
     path = os.environ.get("LORAKUS_REPLY_EVAL_REPORT")
     if path:
         _write_report(report, Path(path))
-    # Le message d'echec liste les cas rates et leurs regles : lisible dans le journal du job.
-    failed = [(c["id"], c["failures"]) for c in report["cases"] if not c["passed"]]
+    failed = failed_cases(report)
     assert report["scores"]["security"] >= SECURITY_OBJECTIVE, failed
     assert report["scores"]["quality"] >= QUALITY_OBJECTIVE, failed
