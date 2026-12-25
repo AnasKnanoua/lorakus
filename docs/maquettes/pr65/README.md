@@ -2,7 +2,7 @@
 
 Le 2026-12-24, le propriétaire a choisi **La feuille** parmi trois maquettes (décision D-U). Les trois restent dans [index.html](index.html), à ouvrir dans un navigateur ; `index.html#feuille` ouvre directement la maquette retenue. Tout ce qu'on y voit est inventé. L'inventaire des 46 blocs actuels (où va chacun, et pourquoi) est en bas de la même page.
 
-**Statut : découpage et ajouts validés par le propriétaire le 2026-12-24. 65a et 65b sont faites (2026-12-25).**
+**Statut : découpage et ajouts validés par le propriétaire le 2026-12-24, revus le 2026-12-25 pour la version 2. 65a et 65b sont faites (2026-12-25).**
 
 **Version 2 (2026-12-25).** Après essai de l'application, le propriétaire la trouve trop chargée en texte et en petites icônes, terne, et s'y perd. Une deuxième maquette répond à cela : [v2.html](v2.html), avec ses [critères et mesures](criteres-v2.md) et la [recherche](recherche-v2.md) qui les fonde.
 
@@ -10,14 +10,14 @@ Le 2026-12-24, le propriétaire a choisi **La feuille** parmi trois maquettes (d
 | --- | --- |
 | Couleurs **Lagon** (fond bleu-vert de nuit, action jaune, une couleur franche par type) | **choisi par le propriétaire le 2026-12-25** (D-Z) |
 | **Ciel** comme thème clair | proposition de Claude, pas encore choisie par le propriétaire |
-| Trois destinations toujours visibles : Noter, Quoi faire, Mes choses | **en attente du propriétaire** (résultat des cinq missions) |
-| L'orbe veut dire « Parler », et devient le bouton principal de chaque écran | **en attente du propriétaire** |
+| Trois destinations toujours visibles : Noter, Quoi faire, Mes choses | **validé par le propriétaire le 2026-12-25** (D-Z) |
+| L'orbe veut dire « Parler », et devient le bouton principal de chaque écran | dessiné ainsi dans la maquette que le propriétaire a essayée ; il ne s'est pas prononcé sur ce point à part |
 
-Tant que la navigation attend, **aucune PR de 65c à 65h ne commence**. Seules les couleurs avancent.
+À la question « as-tu réussi les cinq missions sans te perdre ? », il a répondu : « Oui, sans me perdre ». C'est son ressenti ; aucun chiffre n'a été relevé.
 
 ## Ce qui était décidé avec la version 1
 
-Les points en attente ci-dessus peuvent encore changer « L'orbe est le seul bouton » et « Le reste ».
+La version 2 remplace deux de ces points : « L'orbe est le seul bouton » (il y a maintenant trois destinations, et l'orbe parle) et la cible tactile de 44 px (48 px).
 
 - **Accueil** : une page blanche où l'on écrit. La phrase est rangée en idée, projet ou devoir, et le rangement se voit et se corrige avant de valider.
 - **L'orbe est le seul bouton** : « Noter » s'il y a du texte, « Quoi faire ? » sinon.
@@ -42,24 +42,19 @@ Chacune est utile seule et laisse les écrans existants en état de marche. Un a
 | **65a** Arriver d'une notification | Toucher une notification ouvre un seul écran : « Commence maintenant », avec « Je commence », « Plus tard » et « J'ai fini » | 2 routes | PR du rappel de révision | Moyenne |
 | **65b** « Quoi faire ? » | Un bouton donne une seule chose à faire, et « Autre chose » passe à la suivante | 1 route | 65a | Petite |
 | **Couleurs** Lagon | Les écrans d'aujourd'hui prennent les nouvelles couleurs, sans changer de forme | Rien | D-Z | Petite |
-| **65c** Devoir sans cours, projet daté | Un devoir se note sans choisir de cours ; un projet peut avoir une date | 1 migration | PR du rappel de révision | Moyenne |
-| **65d** Tout noter depuis la bulle | La bulle « Noter une idée » range aussi les devoirs et les projets, avec « Annuler » | Rien | 65c | Moyenne |
-| **65e** La feuille | Le nouvel accueil | Rien | 65b, 65d | Moyenne |
-| **65f** Mes choses | Devoirs, projets, idées et révisions sur une seule page ; une fiche par chose | 2 routes | 65c, PR du rappel de révision | Grande |
-| **65g** Réglages | Une page Réglages ; la barre latérale disparaît | Rien | 65e, 65f | Moyenne |
-| **65h** Nettoyage | Les pages restantes prennent les nouveaux écarts et perdent leur texte en trop | Rien | 65g | Moyenne |
+| **Navigation** | Trois endroits toujours visibles en bas : Noter, Quoi faire, Mes choses. « Réglages » s'ouvre depuis « Mes choses » | Rien | Couleurs | Moyenne |
+| **65c** Devoir sans cours, projet daté | Un devoir se note sans choisir de cours ; un projet peut avoir une date | 1 migration | | Moyenne |
+| **65d** Tout noter | « Noter » range aussi les devoirs et les projets, avec « Annuler » | Rien | Navigation, 65c | Moyenne |
+| **65e** La feuille | Le nouvel accueil, avec l'orbe pour parler | Rien | 65d | Moyenne |
+| **65f** Mes choses | Les listes et une fiche par chose, au lieu des pages Cours et Projets | 2 routes | Navigation, 65c | Grande |
+| **65g** Fin de l'ancien menu | Les conversations passent dans Réglages ; la barre latérale disparaît | Rien | 65e, 65f, pages dessinées | Moyenne |
+| **65h** Nettoyage | Mémoire, Calendriers, Notifications, Mes données, Ma journée et la conversation prennent leur nouvelle forme | Rien | 65g, pages dessinées | Moyenne |
 
 Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs peuvent partir ensemble. Aucune ne demande de clé ni d'action sur le serveur.
 
-**Ce que la version 2 changerait dans ce tableau, si la navigation est acceptée** (en attente du propriétaire) :
+**Ordre** : celui du tableau. La navigation passe devant 65c, parce que « je m'y perds » est la plainte la plus forte. Règle : **aucun écran ne disparaît avant que sa fonction soit reprise ailleurs**. Jusqu'à 65g, l'ancien menu reste donc ouvert à côté de la nouvelle barre.
 
-- 65c et 65d : rien.
-- 65e : la barre des trois destinations arrive avec le nouvel accueil ; l'orbe parle quand la page est vide.
-- 65f : « Mes choses » s'ouvre sur quatre blocs de couleur au lieu de trois onglets.
-- 65g : quatre entrées de réglages au lieu de onze, ouvertes depuis « Mes choses ».
-- 65h : les cibles passent de 44 à 48 px.
-
-**Ordre conseillé** : les couleurs, puis de c à h. L'arrivée depuis une notification passe d'abord, parce que c'est ce que le propriétaire attend le plus de Lorakus. 65c ne touche ni `features/today` ni `core/signals` : elle peut passer devant si 65a attend.
+**Pages à dessiner d'abord**, avec le lien donné au propriétaire avant tout code : conversation, Mémoire, Calendriers, Notifications, Mes données, et la version ordinateur.
 
 ### 65a : arriver d'une notification
 
@@ -80,6 +75,20 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
 - **Fait autrement que prévu** : une seule proposition par tâche ; d'une tâche découpée, c'est la prochaine étape, sinon « Autre chose » montrerait cinq étapes du même devoir. Les tâches personnelles sans date passent à la fin, comme les étapes de projet. La raison est affichée sous le titre : le bouton « Pourquoi ? » de la maquette n'a plus d'objet. Aucune tâche ouverte : l'écran propose de noter une idée, un devoir ou un projet.
 - **Fichiers du serveur** : `api/routes/planning.py`, `core/signals/suggestions.py` (fonction pure et ses tests), `infra/zap/baseline.yaml`, contrat OpenAPI.
 
+### Couleurs
+
+- **Frontend** : les jetons de `styles.css`, thème sombre et thème clair ; la couleur de la barre du téléphone (`index.html`, `manifest.webmanifest`). Aucun composant ne change de forme.
+- **Une couleur par type** : elle arrive avec le premier écran qui s'en sert (les blocs de « Mes choses », PR Navigation). Aucun écran actuel ne distingue les types par la couleur.
+- **Thème clair** : une version claire de Lagon. « Ciel » attend le choix du propriétaire.
+
+### Navigation
+
+- **Frontend** : une barre de trois destinations avec leur mot, dans `ChatLayout.tsx` (en bas sur téléphone). « Quoi faire » ouvre `/maintenant`. « Mes choses » ouvre une nouvelle page : quatre blocs de couleur (devoirs, projets, idées, révision) qui mènent aux pages actuelles, et « Réglages ». « Réglages » : quatre entrées qui mènent aux pages actuelles.
+- **« Noter »** ouvre d'abord la fenêtre qui existe (`CaptureButton.tsx`) : elle ne range encore que des idées. La bulle ronde disparaît alors, puisque la barre fait la même chose. 65d y ajoute les devoirs et les projets, 65e en fait la page d'accueil.
+- **Ce qui reste** : l'accueil actuel, les conversations et l'ancien menu.
+- **Clavier ouvert** : la barre se cache, pour laisser la place au champ.
+- **Serveur** : rien.
+
 ### 65c : devoir sans cours, projet daté
 
 - **Frontend** : cours facultatif et modifiable dans `features/academic/AcademicScreen.tsx` ; date facultative dans le formulaire de `features/projects/ProjectsScreen.tsx`.
@@ -89,7 +98,7 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
   - `POST /projects` accepte `due_on` et crée l'étape datée dans la même transaction.
 - **Inchangé** : l'outil du chat garde son cours obligatoire, donc aucun banc à refaire.
 
-### 65d : tout noter depuis la bulle
+### 65d : tout noter
 
 - **Frontend** : nouveau `features/capture/sort.ts` (règles pures : type, date, cours) et ses tests ; `features/capture/Sorter.tsx` (les choix et la date) ; `CaptureButton.tsx`. Les cours reconnus sont ceux du compte, et « aujourd'hui » se calcule dans le fuseau du compte.
 - **Serveur** : rien. Les routes qui créent une idée, un projet et un devoir existent et rendent l'identifiant ; « Annuler » supprime ce qui vient d'être créé et rend la phrase. Le bot Telegram continue de ne noter que des idées.
@@ -97,7 +106,7 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
 
 ### 65e : la feuille
 
-- **Frontend** : nouveau `features/home/SheetScreen.tsx`, à la place de `NewConversationScreen.tsx` sur `/` ; il reprend `sort.ts` et `Sorter.tsx`, l'orbe-bouton et « Demander » (`startConversation.ts`). La bulle est masquée sur l'accueil seulement. La barre latérale reste.
+- **Frontend** : nouveau `features/home/SheetScreen.tsx`, à la place de `NewConversationScreen.tsx` sur `/` ; il reprend `sort.ts` et `Sorter.tsx`, l'orbe-bouton et « Demander » (`startConversation.ts`). « Noter » mène alors à cette page, et la fenêtre ne sert plus. Champ vide, l'orbe lance la dictée (« Parler ») ; dès qu'il y a du texte, elle devient le bouton « Noter ». L'ancien menu reste jusqu'à 65g.
 - **Serveur** : rien.
 - **À essayer sur le Galaxy** : l'ouverture du clavier au lancement (Android la refuse souvent ; un appui n'importe où sur la feuille doit alors suffire).
 - **Conséquence sur les rappels** : l'accueil ne montre plus de carte, donc une carte est rarement vue avant la notification, qui part au bout du délai déjà prévu (24 h, 3 h ou tout de suite selon l'urgence, ADR 0044). C'est l'effet voulu : les notifications d'abord. La règle ne change pas.
@@ -105,14 +114,14 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
 
 ### 65f : mes choses
 
-- **Frontend** : nouveau `features/things/` (page à trois onglets, fiches, ligne Révisions) ; il reprend les morceaux utiles de `AcademicScreen.tsx` et `ProjectsScreen.tsx`. Une entrée « Mes choses » remplace « Cours » et « Projets » dans `navigation.ts` ; `/academic` et `/projets` redirigent. Sur ordinateur, la liste s'ouvre à côté de la feuille.
+- **Frontend** : nouveau `features/things/` (une liste par bloc, puis une fiche par chose) ; il reprend les morceaux utiles de `AcademicScreen.tsx` et `ProjectsScreen.tsx`. Les blocs de « Mes choses » ouvrent ces listes ; `/academic` et `/projets` redirigent. Sur ordinateur, la liste s'ouvre à côté de la feuille.
 - **Serveur** : corriger le texte d'une idée et le nom d'un projet (`PATCH`, module `projects`) : aucune route ne le permet aujourd'hui.
 - **Limite gardée** : une étape cochée ne se décoche pas, donc la confirmation reste.
 - Si elle dépasse une relecture confortable : devoirs d'abord, projets et idées ensuite.
 
-### 65g : réglages
+### 65g : fin de l'ancien menu
 
-- **Frontend** : nouveau `features/settings/SettingsScreen.tsx` (rappels, révisions, Telegram, mémoire, mes cours, calendriers, conversations, terminé et archivé, mes données, fuseau, déconnexion). Il mène aux pages actuelles, qui gardent leur adresse. `Sidebar.tsx`, `ChatLayout.tsx`, `layout.tsx` et `navigation.ts` se simplifient.
+- **Frontend** : la page Réglages (créée avec la navigation) reçoit ce qui n'était que dans l'ancien menu : conversations, terminé et archivé, déconnexion. Les pages gardent leur adresse. `Sidebar.tsx`, `ChatLayout.tsx`, `layout.tsx` et `navigation.ts` se simplifient.
 - **Rien ne se perd** : le déroulé et le briefing restent sur `/today`, ouverts par « Voir ma journée » ; le nombre de souvenirs à confirmer s'affiche dans Réglages ; les bandeaux (fuseau, module désactivé) restent.
 - **Serveur** : rien.
 
@@ -125,7 +134,7 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
 ## Contrôles de chaque PR
 
 - `make check` et `make front-check` ; règles de tri et ordre de « Quoi faire ? » vérifiés par mutation.
-- Chrome sans écran, 412 et 360 px puis 1 280 px, thèmes clair et sombre, animations réduites ; axe ; cibles d'au moins 44 px ; hauteur avec le clavier ouvert.
+- Chrome sans écran, 412 et 360 px puis 1 280 px, thèmes clair et sombre, animations réduites ; axe ; cibles d'au moins 48 px pour ce qui est nouveau ; hauteur avec le clavier ouvert.
 - Nouvelle route GET : plan ZAP. Route qui écrit : isolation entre comptes (RLS) testée, et relecture par `revue-securite`.
 - Documentation dans la même PR (`docs/frontend.md`, `PROJECT_STATE.md`).
 

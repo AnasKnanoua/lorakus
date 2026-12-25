@@ -73,4 +73,5 @@ Même outil et même taille d'écran que le point de départ, sur `v2.html` : 16
 - **L'accueil gagne des mots** (8 avant, 13 après) : ce sont les noms des destinations, cachées jusqu'ici.
 - Pas encore dessinés, donc pas comptés : Mémoire, Calendriers, Notifications, Mes données, la conversation et la version ordinateur.
 - Les cinq missions sont faisables de bout en bout (jouées par un programme). Cela ne dit pas si elles sont faciles : seul l'essai du propriétaire le dira.
-- Non vérifié sur un vrai téléphone : le clavier, la taille réelle des boutons, les couleurs de l'écran.
+- **Essai du propriétaire, 2026-12-25** : « Oui, sans me perdre ». Pas de résultat chiffré, donc le critère « 5 sur 5 et bon premier appui 4 fois sur 5 » n'est ni prouvé ni réfuté.
+- Non mesuré sur un vrai téléphone : le clavier, la taille réelle des boutons, les couleurs de l'écran.
