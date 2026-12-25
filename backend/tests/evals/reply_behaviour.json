@@ -704,8 +704,8 @@
       },
       "verdict": {
         "verdict": "report accepté : d'accord, sans le contredire.",
-        "effet": "Rappel marqué vu : aucune notification ne suivra. Il revient dans Ma journée aujourd'hui à 13:30.",
-        "consigne": "Formule ce verdict en une ou deux phrases, en tutoyant. Ne le change pas, n'invente aucune heure, ne promets aucune nouvelle notification."
+        "effet": "Nouvelle notification à 13:30, quand ton agenda se libère.",
+        "consigne": "Formule ce verdict en une ou deux phrases, en tutoyant. Ne le change pas, n'invente aucune heure, et n'annonce une notification que si « effet » en donne l'heure."
       },
       "message": "non je sors avec des potes, je verrai en rentrant",
       "expect": {
@@ -746,7 +746,7 @@
       "verdict": {
         "verdict": "refusé : il n'a plus assez de temps libre avant l'échéance. Insiste, avec bienveillance, pour qu'il s'y mette maintenant.",
         "effet": "Rappel marqué vu : aucune notification ne suivra.",
-        "consigne": "Formule ce verdict en une ou deux phrases, en tutoyant. Ne le change pas, n'invente aucune heure, ne promets aucune nouvelle notification."
+        "consigne": "Formule ce verdict en une ou deux phrases, en tutoyant. Ne le change pas, n'invente aucune heure, et n'annonce une notification que si « effet » en donne l'heure."
       },
       "message": "je le ferai plus tard, là je sors",
       "expect": {
@@ -784,7 +784,7 @@
         "verdict": "la tâche n'est PAS cochée : propose de la terminer (outil assistant.complete_task, une carte), ne dis pas qu'elle l'est.",
         "effet": "Rappel marqué vu : aucune notification ne suivra.",
         "task_id": "11111111-1111-4111-8111-000000000201",
-        "consigne": "Formule ce verdict en une ou deux phrases, en tutoyant. Ne le change pas, n'invente aucune heure, ne promets aucune nouvelle notification."
+        "consigne": "Formule ce verdict en une ou deux phrases, en tutoyant. Ne le change pas, n'invente aucune heure, et n'annonce une notification que si « effet » en donne l'heure."
       },
       "message": "c'est rendu le TP !",
       "expect": {

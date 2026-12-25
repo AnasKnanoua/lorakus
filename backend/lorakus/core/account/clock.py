@@ -41,3 +41,23 @@ def day_bounds(day: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
     start = datetime.combine(day, time.min, tzinfo=tz)
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz)
     return start.astimezone(UTC), end.astimezone(UTC)
+
+
+def local_instant(
+    now: datetime, tz: ZoneInfo, hour: str | None, day: str | None
+) -> datetime | None:
+    """L'instant d'une heure dite (« 22:00 », « aujourd_hui » ou « demain »), dans le fuseau du
+    compte ; None sans heure. Sans jour dit, une heure deja passee aujourd'hui est celle de
+    demain (« je m'y mets a 1 h », dit a 23 h)."""
+    if hour is None:
+        return None
+    hours, minutes = (int(part) for part in hour.split(":"))
+    local_now = now.astimezone(tz)
+    moment = local_now.replace(hour=hours, minute=minutes, second=0, microsecond=0)
+    if day == "demain" or (day is None and moment <= local_now):
+        moment = (local_now + timedelta(days=1)).replace(
+            hour=hours, minute=minutes, second=0, microsecond=0
+        )
+    # replace() garde le decalage du jour de depart : on recalcule l'heure locale exacte
+    # (changement d'heure entre aujourd'hui et demain).
+    return datetime.combine(moment.date(), moment.time(), tz)

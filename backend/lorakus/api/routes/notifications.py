@@ -1,9 +1,11 @@
 """Notifications : /api/v1/notifications/... (P5, ADR 0042).
 
 - Cartes (niveau 1) : `GET /cards` (3 au plus), et ce que l'utilisateur en fait :
-  `POST /cards/{id}/seen` (affichee), `/close` (« OK »), `/later` (« Plus tard », 3 h).
-  Toute reaction met fin a l'escalade de cette cause. `GET /cards/{id}/why` : la regle, les
-  faits et chaque decision (scenario 7), aussi pour une notification deja recue.
+  `POST /cards/{id}/seen` (affichee), `/close` (« OK ») : plus de notification pour cette
+  cause ; `/later` (« Plus tard ») : une nouvelle notification, a l'heure que Lorakus choisit
+  ou a celle donnee, et la reponse dit ce qui va vraiment se passer (D-Y).
+  `GET /cards/{id}/why` : la regle, les faits et chaque decision (scenario 7), aussi pour une
+  notification deja recue.
   `GET /cards/{id}` : un seul rappel et sa tache, meme ferme ou expire ; c'est l'ecran
   « Commence maintenant » ouvert par une notification (PR 65a).
 - Appareils (niveau 2, Web Push) : `GET /push` (cle publique VAPID et appareils, jamais leur
@@ -17,10 +19,11 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from lorakus.api.auth import current_user
 from lorakus.core.identity.service import CurrentUser
+from lorakus.core.signals.postpone import TooLateError, postpone_card
 from lorakus.core.signals.service import (
     MAX_DEVICES,
     CardDetail,
@@ -88,6 +91,24 @@ class ReminderDetailOut(ReminderOut):
     state: CardState
     returns_at: datetime | None
     task: ReminderTaskOut | None
+
+
+class LaterIn(BaseModel):
+    """L'heure choisie par l'utilisateur ; sans elle, Lorakus choisit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    hour: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class LaterOut(BaseModel):
+    """`returns_at` : la carte revient (null : le rappel s'arrete avant) ; `why` : pourquoi cette
+    heure (null si l'utilisateur l'a donnee) ; `notify_at` : la notification part (null :
+    aucune, plus tard que `returns_at` : les notifications du jour sont deja prises)."""
+
+    returns_at: datetime | None
+    why: str | None
+    notify_at: datetime | None
 
 
 class ReminderFactOut(BaseModel):
@@ -208,10 +229,26 @@ async def card(card_id: uuid.UUID, user: User, database: Db, now: Now) -> Remind
     return _detail(found)
 
 
+@router.post("/cards/{card_id}/later")
+async def later(
+    card_id: uuid.UUID, user: User, database: Db, now: Now, body: LaterIn | None = None
+) -> LaterOut:
+    async with database.transaction(user.id) as session:
+        try:
+            found = await postpone_card(session, card_id, body.hour if body else None, now)
+        except TooLateError:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Ce rappel s'arrête avant cette heure."
+            ) from None
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Carte inconnue.")
+    return LaterOut(returns_at=found.at, why=found.why, notify_at=found.notify_at)
+
+
 @router.post("/cards/{card_id}/{action}", status_code=status.HTTP_204_NO_CONTENT)
 async def act(
     card_id: uuid.UUID,
-    action: Literal["seen", "close", "later"],
+    action: Literal["seen", "close"],
     user: User,
     database: Db,
     now: Now,

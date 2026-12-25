@@ -134,7 +134,7 @@ def card_shown(now: datetime) -> None:
 
 
 # =================================================================== chat
-def test_owner_example_going_out_is_accepted_and_nothing_rings(
+def test_owner_example_going_out_is_accepted_and_comes_back_at_his_hour(
     owner: TestClient, vapid: VapidKeys
 ) -> None:
     task("CSEC507 : rapport", THURSDAY, 180)
@@ -148,16 +148,13 @@ def test_owner_example_going_out_is_accepted_and_nothing_rings(
     # « non je sors avec des potes, je m'y mets a 23 h »
     result = reply(owner, listed["id"], "reporter", at(20), hour="23:00")
     assert result["verdict"].startswith("report accepté")
-    assert result["effet"] == (
-        "Rappel marqué vu : aucune notification ne suivra. Il revient dans Ma journée "
-        "aujourd'hui à 23:00."
-    )
+    assert result["effet"] == "Il revient dans Ma journée à 23:00, sans notification."
     [(seen, snoozed, closed)] = state()
     assert seen == at(20) and snoozed == at(23) and closed is None
     # Cachee jusqu'a 23 h, puis de retour dans Ma journee.
     assert cards(owner, at(22)) == []
     assert len(cards(owner, at(23, 1))) == 1
-    # Aucune notification ne suit, meme reveille et le lendemain.
+    # Aucun appareil au moment du report : rien n'etait promis, rien ne part ensuite.
     add_device(owner)
     pusher = FakePusher()
     dispatch(at(10, 0, TUESDAY), pusher)
@@ -393,7 +390,7 @@ def test_owner_example_on_telegram(projects: TestClient, available: None) -> Non
     answer = say(bot, PollState(), "non je sors avec des potes", at(20, 0, TUESDAY), model)
     assert answer == "Ok, tu bosseras en rentrant."
     [(seen, snoozed, _)] = state()
-    assert seen == at(20, 0, TUESDAY) and snoozed == at(23, 0, TUESDAY)
+    assert seen == at(20, 0, TUESDAY) and snoozed == at(21, 0, TUESDAY)
     # Le modele n'a jamais recu le titre ni l'echeance : seulement la phrase et l'urgence.
     sent = "\n".join(request.model_dump_json() for _, request in model.calls)
     assert "CSEC507" not in sent and "secret" not in sent and "26 novembre" not in sent
@@ -437,7 +434,7 @@ def test_owner_example_by_voice_on_telegram(projects: TestClient, available: Non
         "J'ai entendu : « Non, je sors avec des potes. »\n\nOk, tu bosseras en rentrant."
     )
     [(seen, snoozed, _)] = state()
-    assert seen == at(20, 0, TUESDAY) and snoozed == at(23, 0, TUESDAY)
+    assert seen == at(20, 0, TUESDAY) and snoozed == at(21, 0, TUESDAY)
     assert "potes" in model.calls[0][1].messages[0].content
     assert asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.proj_ideas")) == [(0,)]
 

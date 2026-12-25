@@ -1,6 +1,6 @@
 """« Quoi faire ? » (PR 65b) : quelle tache commencer maintenant, et pourquoi. Sans IA.
 
-L'urgence est celle des rappels (urgency.assess, memes entrees que replies.task_urgency) : le
+L'urgence est celle des rappels (urgency.assess, memes entrees que postpone.task_urgency) : le
 bouton et les notifications ne se contredisent jamais. Des regles pures, dans l'ordre :
 
 1. les retards, le plus ancien d'abord ;

@@ -19,14 +19,14 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from lorakus.core.account.clock import local_instant
 from lorakus.core.account.dates import day_and_time, duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
+from lorakus.core.signals.postpone import TaskUrgency, describe
 from lorakus.core.signals.replies import (
     ReminderNotFoundError,
-    TaskUrgency,
     answer,
     answerable,
-    local_instant,
 )
 from lorakus.core.signals.verdict import Intent, latest_start
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
@@ -151,20 +151,18 @@ async def _answer(call: ToolCall, args: AnswerIn) -> dict[str, Any]:
     reply: dict[str, Any] = {
         "rappel": inert(result.title),
         "verdict": SAY[verdict.reason],
-        "effet": "Rappel marqué vu : aucune notification ne suivra.",
+        "effet": "Rappel marqué vu : aucune notification ne suivra."
+        if result.comeback is None
+        else describe(result.comeback, now, context.tz),
         **_facts(context, now),
     }
-    if verdict.snooze_until is not None:
-        reply["effet"] += (
-            f" Il revient dans Ma journée {_clock(verdict.snooze_until, context.tz, today)}."
-        )
     if verdict.latest_start is not None and verdict.decision == "insist":
         reply["commencer au plus tard"] = _clock(verdict.latest_start, context.tz, today)
     if context.task is not None and verdict.decision == "confirm":
         reply["task_id"] = str(context.task.id)
     reply["consigne"] = (
         "Formule ce verdict en une ou deux phrases, en tutoyant. Ne le change pas, n'invente "
-        "aucune heure, ne promets aucune nouvelle notification."
+        "aucune heure, et n'annonce une notification que si « effet » en donne l'heure."
     )
     return reply
 
