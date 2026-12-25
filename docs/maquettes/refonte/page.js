@@ -4,7 +4,7 @@ const PAGES=[["Accueil","home","accueil",1],["Menu","choses","menu",1.4],["Ma jo
 const LIKE={a:"Comme Rappels et Réglages d'Apple",b:"Comme Google Agenda",c:"Comme ChatGPT et Things"};
 const SLUG={a:"listes",b:"frise",c:"page"};
 let page=0,which="a",dark=(document.documentElement.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light"))==="dark";
-const show=(app,dir,at)=>{app.dark(dark);if(at==="add"){app.set(dir,"cours");app.sheet={k:"add",type:"devoir",due:2};app.draw()}else app.set(dir,at==="home"?undefined:at==="choses"&&dir==="a"?"convs":at)};
+const show=(app,dir,at)=>{app.dark(dark);if(at==="add"){app.set(dir,"cours");app.sheet={k:"add",type:"devoir",fixed:1,due:2};app.draw()}else app.set(dir,at==="home"?undefined:at==="choses"&&dir!=="c"?"convs":at)};
 const minis=[];const ro=new ResizeObserver(l=>{for(const e of l)e.target.firstElementChild.style.transform=`scale(${e.contentRect.width/412})`});
 const mini=(el,dir,at)=>{const d=document.createElement("div");d.inert=true;el.append(d);const app=new App(d,{still:true,dir});ro.observe(el);const m={app,dir,at};show(app,dir,at);minis.push(m);return m};
 $("pages").innerHTML=PAGES.map((p,i)=>`<button data-p="${i}">${p[0]}</button>`).join("");
