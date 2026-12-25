@@ -888,6 +888,70 @@
         "title": "CourseOut",
         "type": "object"
       },
+      "DecideRequest": {
+        "additionalProperties": false,
+        "description": "Une liste validee d'un clic : les lignes cochees, puis celles qui sont refusees.",
+        "properties": {
+          "confirm": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Confirm",
+            "type": "array"
+          },
+          "refuse": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Refuse",
+            "type": "array"
+          }
+        },
+        "title": "DecideRequest",
+        "type": "object"
+      },
+      "DecisionOut": {
+        "properties": {
+          "confirmation_id": {
+            "format": "uuid",
+            "title": "Confirmation Id",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "confirmed",
+              "cancelled",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmation_id",
+          "status"
+        ],
+        "title": "DecisionOut",
+        "type": "object"
+      },
       "DeletedOut": {
         "properties": {
           "deleted": {
@@ -6916,6 +6980,52 @@
           }
         },
         "summary": "List Tools",
+        "tags": [
+          "outils et specialistes"
+        ]
+      }
+    },
+    "/api/v1/tools/confirmations/decide": {
+      "post": {
+        "description": "Valide ou refuse plusieurs actions `write` d'un seul clic (PR 64c), dans l'ordre recu ;\nune ligne en echec n'arrete pas les autres. Une action `sensitive` n'y est jamais executee.",
+        "operationId": "decide_tools_api_v1_tools_confirmations_decide_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DecisionOut"
+                  },
+                  "title": "Response Decide Tools Api V1 Tools Confirmations Decide Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Tools",
         "tags": [
           "outils et specialistes"
         ]

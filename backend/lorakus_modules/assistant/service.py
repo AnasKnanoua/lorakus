@@ -12,7 +12,8 @@ executes par le ToolRuntime. Un outil read rend son resultat au modele ; un outi
 sensitive produit une CARTE pour l'utilisateur, et le modele apprend seulement qu'elle attend
 sa confirmation (jamais son identifiant : il ne peut pas la confirmer). Au plus
 MAX_MODEL_CALLS appels au modele par message, le dernier sans outil ; au plus
-MAX_TOOL_CALLS appels d'outils et MAX_CARDS cartes.
+MAX_TOOL_CALLS appels d'outils et MAX_CARDS cartes. Ce qui depasse est dit a l'ecran par le
+code (PR 64c) : un changement demande ne disparait jamais en silence.
 """
 
 import json
@@ -52,7 +53,7 @@ from lorakus.core.agents.routing import IntentRouter, Routing
 from lorakus.core.background import DebouncedTasks
 from lorakus.core.identity.service import audit
 from lorakus.core.memory.service import MemoryService, SourceMessage
-from lorakus.core.tools.runtime import ConfirmationStatus, ToolRuntime
+from lorakus.core.tools.runtime import MAX_GROUP, ConfirmationStatus, ToolRuntime
 from lorakus.core.tools.spec import DIRECT, ToolError, ToolSpec
 from lorakus.db.database import Database
 from lorakus.observability.telemetry import current_trace_id
@@ -113,9 +114,17 @@ CHAT_TOOLS: Final = (
     "projects.add_project",
     "projects.add_task",
 )
+# Une liste de MAX_CARDS changements, raisonnement compris (meme valeur dans routing.toml).
+MAX_OUTPUT_TOKENS: Final = 2048
 MAX_MODEL_CALLS: Final = 4  # par message ; le dernier appel est sans outil
-MAX_TOOL_CALLS: Final = 6  # par message
-MAX_CARDS: Final = 3  # cartes de confirmation par message
+MAX_TOOL_CALLS: Final = 12  # par message : des lectures, puis une liste entiere
+MAX_CARDS: Final = MAX_GROUP  # cartes par message : une liste se valide toujours d'un clic
+# Ecrits par le code a la fin de la reponse, jamais laisses au modele.
+TOO_MANY_CHANGES: Final = (
+    f"Je prépare {MAX_CARDS} changements au plus par message : il en manque au moins un. "
+    "Redemande-moi le reste dans un autre message."
+)
+CUT_SHORT: Final = "Ma réponse a été coupée : vérifie qu'il ne manque aucun changement."
 # Ce que le modele recoit pour une action mise en attente : jamais l'identifiant de la carte.
 PENDING_FOR_MODEL: Final = (
     "Carte de confirmation affichée à l'utilisateur. Rien n'est fait tant qu'il ne l'a pas "
@@ -125,6 +134,10 @@ PENDING_FOR_MODEL: Final = (
 ALREADY_PENDING_FOR_MODEL: Final = (
     "Cette action attend déjà la confirmation de l'utilisateur sur une carte affichée plus "
     "haut : aucune nouvelle carte. Ne la propose pas de nouveau."
+)
+# Derniere demande d'une reponse coupee par la limite de sortie : jamais executee.
+CUT_FOR_MODEL: Final = json.dumps(
+    {"erreur": "demande coupée avant la fin : refais-la en entier"}, ensure_ascii=False
 )
 # Issue d'une carte d'un message precedent. « faite » et non « confirmee » : un modele lisait
 # « confirmee par l'utilisateur » comme un accord a executer, et rappelait l'outil.
@@ -243,6 +256,20 @@ class Turn:
     @property
     def origin(self) -> str:
         return f"conversation:{self.conversation_id}"
+
+
+@dataclass
+class Counters:
+    """Ce qu'un message a deja demande (bornes : MAX_TOOL_CALLS, MAX_CARDS).
+
+    proposed : les demandes devenues des cartes. Une demande de trop identique a l'une d'elles
+    n'est pas un changement perdu. dropped : au moins un changement demande n'a pas de carte.
+    """
+
+    tools: int = 0
+    cards: int = 0
+    proposed: set[str] = field(default_factory=set[str])
+    dropped: bool = False
 
 
 def wire_name(tool_name: str) -> str:
@@ -520,6 +547,7 @@ class AssistantService:
             ),
             messages=messages,
             tools=wire_definitions(tools),
+            max_output_tokens=MAX_OUTPUT_TOKENS,
         )
         self._schedule_memory(user_id, conversation_id)
         span.set_attributes(
@@ -661,6 +689,8 @@ class AssistantService:
         calls = 0  # appels au modele reussis pour ce message
         budget_warning = False
         saved = False
+        counters = Counters()
+        cut = False  # une reponse coupee au milieu de ses demandes d'outils
         # Span de la reponse (PR 40) : pas « courant » (generateur suspendu a chaque morceau),
         # ferme a la fin, client parti compris.
         span = _TRACER.start_span(
@@ -696,7 +726,6 @@ class AssistantService:
         try:
             try:
                 messages = list(turn.request.messages)
-                counters = {"tools": 0, "cards": 0}
                 for call_index in range(MAX_MODEL_CALLS if turn.tools else 1):
                     last = call_index == MAX_MODEL_CALLS - 1
                     request = turn.request.model_copy(
@@ -737,7 +766,16 @@ class AssistantService:
                         )
                     )
                     results: list[ToolResult] = []
-                    for use in uses:
+                    # Limite de sortie atteinte : la derniere demande peut etre incomplete (ses
+                    # arguments illisibles deviennent {}). Elle n'est pas executee.
+                    truncated = result is not None and result.stop_reason == "max_tokens"
+                    cut = cut or truncated
+                    for index, use in enumerate(uses, start=1):
+                        if truncated and index == len(uses):
+                            results.append(
+                                ToolResult(tool_use_id=use.id, content=CUT_FOR_MODEL, is_error=True)
+                            )
+                            break
                         content, is_error, shown = await self._run_tool(turn, use, counters)
                         if shown is not None:
                             actions.append(_action(shown))
@@ -780,6 +818,13 @@ class AssistantService:
                 if notice.text:
                     yield notice
 
+            if counters.dropped or cut:
+                notice_text = TOO_MANY_CHANGES if counters.dropped else CUT_SHORT
+                if parts:
+                    notice_text = f"\n\n{notice_text}"
+                parts.append(notice_text)
+                yield Delta(notice_text)
+
             message_id = await save()
             REPLIES.labels(status=status, reason=reason).inc()
             yield Done(message_id=message_id, status=status, budget_warning=budget_warning)
@@ -807,7 +852,7 @@ class AssistantService:
                 REPLIES.labels(status=status, reason=reason).inc()
 
     async def _run_tool(
-        self, turn: Turn, use: ToolUse, counters: dict[str, int]
+        self, turn: Turn, use: ToolUse, counters: Counters
     ) -> tuple[str, bool, Activity | Card | None]:
         """Execute une demande du modele par le ToolRuntime.
 
@@ -817,10 +862,15 @@ class AssistantService:
         spec = turn.tools.get(use.name)
         if spec is None or self._tools is None:
             return _for_model({"erreur": "outil inconnu"}), True, None
-        counters["tools"] += 1
-        if counters["tools"] > MAX_TOOL_CALLS:
+        counters.tools += 1
+        asked = f"{spec.name} {json.dumps(use.input, sort_keys=True)}"
+        if counters.tools > MAX_TOOL_CALLS:
+            if spec.risk not in DIRECT and asked not in counters.proposed:
+                counters.dropped = True
             return _for_model({"erreur": "trop d'appels d'outils pour ce message"}), True, None
-        if spec.risk not in DIRECT and counters["cards"] >= MAX_CARDS:
+        if spec.risk not in DIRECT and counters.cards >= MAX_CARDS:
+            if asked not in counters.proposed:
+                counters.dropped = True
             return _for_model({"erreur": "trop d'actions proposées pour ce message"}), True, None
         label = spec.activity or spec.description
         try:
@@ -836,7 +886,8 @@ class AssistantService:
             return ALREADY_PENDING_FOR_MODEL, False, None
         if outcome.summary is None or outcome.expires_at is None:  # garanti par ToolRuntime
             return _for_model({"erreur": "action impossible a decrire"}), True, None
-        counters["cards"] += 1
+        counters.cards += 1
+        counters.proposed.add(asked)
         card = Card(
             confirmation_id=outcome.confirmation_id,
             tool=spec.name,

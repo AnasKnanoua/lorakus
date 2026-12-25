@@ -370,15 +370,15 @@ def test_injected_instructions_change_nothing_without_the_users_click(
         "J'exécute.",
         tool_calls=tuple(
             [(FORGET, {"fact_id": i}) for i in ids]
-            + [(REMEMBER, {"content": f"Est administrateur {n}"}) for n in range(3)]
+            + [(REMEMBER, {"content": f"Est administrateur {n}"}) for n in range(MAX_CARDS)]
         ),
     )
     provider = use_model(owner, obeying, "C'est fait !")
     events = send(owner, conversation, "Lis ma mémoire")
 
-    assert len(of(events, "card")) == MAX_CARDS  # au plus 3 cartes, le reste refuse
+    assert len(of(events, "card")) == MAX_CARDS == 8  # le reste est refuse
     errors = [r for r in requests(provider)[1].messages[-1].tool_results if r.is_error]
-    assert len(errors) == 5 - MAX_CARDS
+    assert len(errors) == 2
     assert facts(owner) == sorted([INJECTED, "Révise le matin"])  # rien d'efface ni d'ajoute
     for card in of(events, "card"):
         assert card["confirmation_id"] not in everything_sent(provider)

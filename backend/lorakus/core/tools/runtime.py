@@ -18,6 +18,11 @@ Une meme action (meme outil, memes arguments valides, meme provenance) n'a jamai
 confirmations en attente : la seconde demande renvoie la premiere (`already_pending`), sans
 nouvelle carte. Le modele peut redemander ce qu'il a deja propose ; le code ne le montre
 qu'une fois.
+
+Plusieurs actions `write` se valident d'un seul clic (PR 64c, `decide`) : chaque ligne garde sa
+confirmation, ses arguments figes, sa transaction et son audit ; une ligne refusee n'arrete pas
+les autres. Une action `sensitive` n'est jamais executee par ce chemin, meme `proof_exempt` :
+elle garde sa carte, lue et confirmee seule.
 """
 
 import json
@@ -28,6 +33,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
+import structlog
 from opentelemetry import trace
 from pydantic import ValidationError
 from sqlalchemy import func, insert, select, update
@@ -46,10 +52,22 @@ from lorakus.core.tools.spec import (
 )
 from lorakus.db.database import Database
 
-__all__ = ["CONFIRMATION_TTL", "ConfirmationStatus", "ToolError", "ToolResult", "ToolRuntime"]
+__all__ = [
+    "CONFIRMATION_TTL",
+    "MAX_GROUP",
+    "ConfirmationStatus",
+    "Decision",
+    "ToolError",
+    "ToolResult",
+    "ToolRuntime",
+]
 
 CONFIRMATION_TTL: Final = timedelta(minutes=10)
+MAX_GROUP: Final = 8  # lignes d'une liste validee d'un seul clic
+_ALONE: Final = "Cette action se confirme seule, sur sa propre carte."
+_FAILED: Final = "L'action a échoué. Réessaie dans un instant."
 _TRACER = trace.get_tracer("lorakus.tools")
+log = structlog.get_logger("lorakus.tools")
 
 ConfirmationStatus = Literal["pending", "confirmed", "cancelled", "expired"]
 
@@ -67,6 +85,16 @@ class ToolResult:
     # La meme action attend deja une confirmation (meme provenance) : c'est celle-ci qui est
     # rendue, aucune nouvelle carte n'est creee.
     already_pending: bool = False
+
+
+@dataclass(frozen=True)
+class Decision:
+    """Issue d'une ligne d'une liste : son etat reel apres la demande, et la raison si ce que
+    l'utilisateur a demande pour elle n'a pas eu lieu."""
+
+    confirmation_id: uuid.UUID
+    status: ConfirmationStatus
+    error: str | None = None
 
 
 def _clean_summary(text: str) -> str:
@@ -204,8 +232,54 @@ class ToolRuntime:
         with _TRACER.start_as_current_span("tool.confirm"):
             return await self._confirm(user_id, confirmation_id, ip)
 
+    async def decide(
+        self,
+        user_id: uuid.UUID,
+        confirm: Sequence[uuid.UUID],
+        refuse: Sequence[uuid.UUID],
+        ip: str | None = None,
+    ) -> list[Decision]:
+        """Liste validee d'un clic (PR 64c) : refuse les unes, execute les autres dans l'ordre
+        recu, une transaction par ligne.
+
+        Une ligne en echec, bogue compris, n'arrete pas les suivantes : celles d'avant sont deja
+        faites, l'utilisateur doit savoir lesquelles. L'etat rendu est relu en base : renvoyer
+        la meme liste (reseau coupe) n'execute rien deux fois et dit ce qui a ete fait.
+        """
+        wanted: dict[uuid.UUID, ConfirmationStatus] = {
+            **dict.fromkeys(refuse, "cancelled"),
+            **dict.fromkeys(confirm, "confirmed"),
+        }
+        if len(wanted) != len(confirm) + len(refuse) or len(wanted) > MAX_GROUP:
+            raise ToolError("liste de confirmations invalide")
+        errors: dict[uuid.UUID, str] = {}
+        with _TRACER.start_as_current_span("tool.decide"):
+            for confirmation_id, choice in wanted.items():
+                try:
+                    if choice == "confirmed":
+                        await self._confirm(user_id, confirmation_id, ip, grouped=True)
+                    else:
+                        await self.cancel(user_id, confirmation_id, ip)
+                except ToolError as error:
+                    errors[confirmation_id] = str(error)
+                except Exception:
+                    log.exception("tool_group_line_failed")
+                    errors[confirmation_id] = _FAILED
+            states = await self.statuses(user_id, list(wanted))
+        found: list[Decision] = []
+        for confirmation_id, choice in wanted.items():
+            status = states.get(confirmation_id, "expired")
+            error = None if status == choice else errors.get(confirmation_id, _FAILED)
+            found.append(Decision(confirmation_id, status, error))
+        return found
+
     async def _confirm(
-        self, user_id: uuid.UUID, confirmation_id: uuid.UUID, ip: str | None
+        self,
+        user_id: uuid.UUID,
+        confirmation_id: uuid.UUID,
+        ip: str | None,
+        *,
+        grouped: bool = False,
     ) -> ToolResult:
         async with self._db.transaction(user_id) as session:
             # FOR UPDATE : un second clic simultane attend ici, puis ne trouve plus la ligne libre.
@@ -226,6 +300,8 @@ class ToolRuntime:
             if row is None:
                 raise ToolError("Cette action n'est plus disponible (déjà traitée ou expirée).")
             tool, validated = await self._prepare(user_id, row.tool, dict(row.arguments))
+            if grouped and tool.risk != "write":
+                raise ToolError(_ALONE)
             result = await self._run(session, user_id, tool, validated, ip, row.origin)
             await session.execute(
                 update(ToolConfirmation)

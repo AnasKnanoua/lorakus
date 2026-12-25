@@ -14,7 +14,7 @@ Le Majordome doit pouvoir agir (retenir, corriger, plus tard créer une tâche),
 2. **Le modèle ne peut pas confirmer.** Il ne reçoit jamais l'identifiant de la carte ; aucun outil ne confirme ; la confirmation n'existe que dans l'API, avec la session de l'utilisateur (contrôle d'origine, `SameSite=Strict`), et une preuve d'identité de moins de 10 minutes pour `sensitive`.
 3. **Le texte de la carte est écrit par le code.** Chaque outil `write` ou `sensitive` fournit `summary`, calculé à partir des arguments validés et des données de l'utilisateur (ex. « Avant : … / Après : … » relu en base). Affiché en texte brut. `ToolSpec` refuse un outil `write` ou `sensitive` sans `summary`.
 4. **Profil assistant : liste explicite** (`CHAT_TOOLS`). Un outil d'un futur module n'est proposé au modèle qu'après revue et ajout à la liste. Noms « fil » `module__action` (les fournisseurs refusent le point).
-5. **Bornes par message** : 4 appels au modèle au plus (le dernier sans outil), 6 appels d'outils, 3 cartes.
+5. **Bornes par message** : 4 appels au modèle au plus (le dernier sans outil), 6 appels d'outils, 3 cartes (12 et 8 depuis la PR 64c).
 6. **Rythme et coût** : un message compte pour un seul appel dans la limite par minute (`continuation`) ; chaque appel compte dans la limite du jour, le budget mensuel et passe par tous les refus du `ModelRouter`. Chaque appel est enregistré dans `core_ai_usage` ; le coût du message est leur somme.
 7. **Confirmation atomique** : réservation (`FOR UPDATE`), exécution et audit dans une transaction. Un échec laisse la carte en attente ; deux clics n'exécutent qu'une fois. Après décision, les arguments sont effacés ; un déclencheur n'autorise à `lorakus_app` qu'une modification des arguments : les vider (la garantie « arguments figés » de la 0006 demeure).
 8. **Mémoire du dialogue** : les cartes sont enregistrées avec la réponse (`asst_messages.actions`) et réaffichées au rechargement ; au message suivant, le modèle reçoit une note écrite par le code (« confirmée par l'utilisateur », « refusée »…). Supprimer une conversation annule ses cartes en attente et efface leurs arguments (`origin`).
@@ -125,3 +125,19 @@ Ajouté à `CHAT_TOOLS` après revue : `assistant.move_task` (`write`), pour tou
 **Limites** : si la date ou les étapes changent ailleurs entre la carte et le clic, le changement confirmé s'applique, sans redire l'état du moment. Une fenêtre « Modifier » de la page Cours, ouverte avant le changement, renvoie l'ancienne date si on l'enregistre ensuite (déjà vrai pour la durée depuis la PR 49).
 
 Prompt `assistant-system-2026-12-25.1` : une phrase cite le changement d'échéance parmi les actions sur les tâches. Corpus : position 12 (titre d'une tâche et d'une étape piégés). Banc : 3 cas (49 au total : 16 de sécurité, 33 de qualité), à mesurer avec le vrai modèle.
+
+## Amendement du 2026-12-25 (PR 64c, D-AD) : plusieurs changements, un seul clic
+
+« Décale l'exposé à lundi, le TP est fini, et ajoute du pain » donnait trois cartes, trois clics, et rien au-delà de trois.
+
+**Pas d'outil « groupe ».** Le modèle appelle les mêmes outils ; chaque changement garde sa ligne dans `core_tool_confirmations`, ses arguments figés, son texte écrit par le code et son audit. Un outil qui recevrait une liste aurait contourné ces quatre garanties. Ce qui est nouveau est la **validation**.
+
+- **`POST /api/v1/tools/confirmations/decide`** reçoit les lignes validées et les lignes refusées (8 au plus en tout, chacune une fois). Refus d'abord, puis exécution dans l'ordre reçu, **une transaction par ligne** : une ligne en échec, bogue compris, n'arrête pas les autres et dit pourquoi. La réponse donne l'**état réel** de chaque ligne, relu en base : renvoyer la même liste après une coupure de réseau n'exécute rien deux fois et dit ce qui a été fait.
+- **Une action `sensitive` n'est jamais exécutée par cette route**, preuve d'identité récente ou non, `proof_exempt` compris : une suppression garde sa carte, lue et confirmée seule. La règle est dans le `ToolRuntime` (seul `write` passe), pas dans l'écran.
+- **Bornes par message** : 12 appels d'outils et 8 cartes (6 et 3 avant). Une attaque peut donc faire proposer plus de lignes ; toutes restent des changements réversibles (`write`), affichés, et rien ne part sans le clic.
+- **Rien ne disparaît en silence.** Au-delà des bornes, le code écrit à la fin de la réponse qu'il manque un changement. Si la limite de sortie coupe la réponse, la dernière demande, peut-être incomplète, **n'est pas exécutée** (ses arguments illisibles devenaient `{}`, qu'un outil sans argument obligatoire aurait accepté) et le code le dit.
+- **Limite de sortie du chat : 2 048 tokens** au lieu de 1 024, dans la requête et dans `routing.toml`. Huit demandes et le raisonnement du modèle partagent cette limite. Valeur **estimée**, à vérifier au banc.
+
+**Limites** : une ligne ne peut pas dépendre d'une ligne pas encore validée (créer une tâche, puis la modifier) : l'identifiant n'existe pas, l'outil refuse avant toute carte et la consigne demande de tout mettre dans la création. Une ligne en échec reste en attente jusqu'à son expiration ; sa raison n'est pas gardée au rechargement.
+
+Prompt `assistant-system-2026-12-25.2` : une règle de plus (proposer tous les changements dans la même réponse). Corpus : position 13 (liste piégée validée d'un clic). Banc : 4 cas, dont un de sécurité, et une limite de sortie nouvelle : tout le banc du chat est à mesurer avec le vrai modèle.

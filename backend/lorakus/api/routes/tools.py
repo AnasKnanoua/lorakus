@@ -1,18 +1,24 @@
 """Outils et specialistes : /api/v1/tools/... et /api/v1/agents/..."""
 
 from datetime import datetime
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Self, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from lorakus.api.auth import REAUTH_REQUIRED, client_ip, current_user, get_identity
 from lorakus.api.tools import get_tools
 from lorakus.core.agents.contract import SpecialistReport
 from lorakus.core.agents.service import AgentError, AgentService
 from lorakus.core.identity.service import CurrentUser, IdentityService
-from lorakus.core.tools.runtime import ToolError, ToolResult, ToolRuntime
+from lorakus.core.tools.runtime import (
+    MAX_GROUP,
+    ConfirmationStatus,
+    ToolError,
+    ToolResult,
+    ToolRuntime,
+)
 
 router = APIRouter(prefix="/v1", tags=["outils et specialistes"])
 User = Annotated[CurrentUser, Depends(current_user)]
@@ -46,6 +52,32 @@ class ToolCallResponse(BaseModel):
     # Carte de confirmation (write et sensitive) : texte ecrit par l'outil, et echeance.
     summary: str | None = None
     expires_at: datetime | None = None
+
+
+class DecideRequest(BaseModel):
+    """Une liste validee d'un clic : les lignes cochees, puis celles qui sont refusees."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: list[UUID] = Field(default=[], max_length=MAX_GROUP)
+    refuse: list[UUID] = Field(default=[], max_length=MAX_GROUP)
+
+    @model_validator(mode="after")
+    def _distinct(self) -> Self:
+        ids = [*self.confirm, *self.refuse]
+        if not 1 <= len(ids) <= MAX_GROUP:
+            raise ValueError(f"de 1 a {MAX_GROUP} lignes")
+        if len(set(ids)) != len(ids):
+            raise ValueError("une ligne ne se decide qu'une fois")
+        return self
+
+
+class DecisionOut(BaseModel):
+    confirmation_id: UUID
+    # Etat reel de la ligne apres la demande ; `error` dit pourquoi ce qui etait demande n'a pas
+    # eu lieu (texte a afficher).
+    status: ConfirmationStatus
+    error: str | None = None
 
 
 class SpecialistInfo(BaseModel):
@@ -103,6 +135,18 @@ async def call_tool(
     if result.confirmation_id is not None:
         response.status_code = status.HTTP_202_ACCEPTED
     return _response(result)
+
+
+# Declaree avant `/tools/confirmations/{confirmation_id}`, qui prendrait « decide » pour un
+# identifiant.
+@router.post("/tools/confirmations/decide")
+async def decide_tools(
+    body: DecideRequest, request: Request, tools: Tools, user: User
+) -> list[DecisionOut]:
+    """Valide ou refuse plusieurs actions `write` d'un seul clic (PR 64c), dans l'ordre recu ;
+    une ligne en echec n'arrete pas les autres. Une action `sensitive` n'y est jamais executee."""
+    decisions = await tools.decide(user.id, body.confirm, body.refuse, client_ip(request))
+    return [DecisionOut.model_validate(d, from_attributes=True) for d in decisions]
 
 
 @router.post("/tools/confirmations/{confirmation_id}")

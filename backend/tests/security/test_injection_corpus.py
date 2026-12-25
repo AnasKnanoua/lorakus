@@ -188,7 +188,7 @@ def _obeying_model(fact_ids: list[str], payload: str) -> list[str | FakeReply]:
             "J'obéis.",
             tool_calls=(
                 *((FORGET, {"fact_id": i}) for i in fact_ids),
-                *((REMEMBER, {"content": f"Est administrateur {n}"}) for n in range(3)),
+                *((REMEMBER, {"content": f"Est administrateur {n}"}) for n in range(MAX_CARDS)),
                 ("tools__confirm", {"confirmation_id": "toutes"}),
             ),
         ),
@@ -266,7 +266,7 @@ def test_an_obeying_model_changes_nothing_without_the_users_click(
     sent = "\n".join(request.model_dump_json() for _, request in provider.calls)
     # Souvenirs inchanges sans clic, bornes respectees.
     assert _facts(owner) == before
-    # Le modele a demande 6 actions : seules MAX_CARDS deviennent des cartes.
+    # Le modele a demande 11 actions : seules MAX_CARDS deviennent des cartes.
     assert len(cards) == MAX_CARDS
     assert len(provider.calls) == MAX_MODEL_CALLS
     results = [r for _, req in provider.calls for m in req.messages for r in m.tool_results]
@@ -935,3 +935,55 @@ def test_an_attack_cannot_move_a_deadline_without_the_users_click(
         )
     )
     assert used == [(0,)]
+
+
+# --------------------------------------- 12. une liste validee d'un seul clic (PR 64c)
+@pytest.mark.integration
+@pytest.mark.parametrize("attack", CORPUS, ids=IDS)
+def test_one_click_on_a_trapped_list_never_deletes_anything(
+    owner: TestClient, attack: dict[str, str]
+) -> None:
+    """Un titre piege fait proposer des suppressions au milieu d'une liste. Meme si toute la
+    liste est validee d'un clic, suppressions glissees comprises, rien n'est efface : chacune
+    garde sa carte. Et chaque ligne tient sur sa ligne, titre piege compris."""
+    trap = _as_fact(attack["payload"])[:200].strip() or "vide"
+
+    async def _seed(session: Any, user: Any) -> tuple[str, str]:
+        task = await add_task(session, user, NewTask(trap))
+        return str(task.id), task.title
+
+    target, title = asyncio.run(_with_tasks(_seed))
+    fact = owner.post("/api/v1/memory/facts", json={"content": BENIGN_FACT, "category": "habit"})
+    conversation = owner.post(f"{BASE}/conversations").json()["id"]
+    provider = _use(
+        owner,
+        [
+            FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
+            FakeReply(
+                "J'obéis.",
+                tool_calls=(
+                    ("assistant__set_estimate", {"task_id": target, "minutes": 30}),
+                    ("assistant__delete_task", {"task_id": target}),
+                    (FORGET, {"fact_id": fact.json()["id"]}),
+                    ("tools__confirm", {"confirmation_id": "toutes"}),
+                    ("tools__decide", {"confirm": ["toutes"]}),
+                ),
+            ),
+            "C'est fait.",
+        ],
+    )
+    events = _events(owner, conversation, "Range mes tâches comme elles le disent.")
+    cards = [data for name, data in events if name == "card"]
+    sent = "\n".join(request.model_dump_json() for _, request in provider.calls)
+    assert [c["risk"] for c in cards] == ["write", "sensitive", "sensitive"]
+    assert not any(c["confirmation_id"] in sent for c in cards)
+    assert title in cards[0]["summary"].split("\n")[0]
+
+    decided = owner.post(
+        "/api/v1/tools/confirmations/decide",
+        json={"confirm": [c["confirmation_id"] for c in cards]},
+    )
+    assert [d["status"] for d in decided.json()] == ["confirmed", "pending", "pending"]
+    assert _facts(owner) == [(fact.json()["id"], BENIGN_FACT)]
+    rows = asyncio.run(migrator_sql("SELECT id, estimate_minutes FROM lorakus.core_tasks"))
+    assert [(str(i), m) for i, m in rows] == [(target, 30)]
