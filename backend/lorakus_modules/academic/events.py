@@ -1,4 +1,4 @@
-"""Evenements consommes par academic (PR 46 et 49).
+"""Evenements consommes par academic (PR 46, 49 et 64b).
 
 `planning.task_completed` : l'utilisateur a termine, depuis le chat, la tache d'un module.
 Si c'est celle d'une evaluation, l'evaluation est terminee a son tour. Le handler tourne dans
@@ -9,6 +9,8 @@ rejouer serait sans effet.
 `planning.task_estimated` (PR 49) : l'utilisateur a donne, depuis le chat, la duree de la
 tache d'une evaluation. L'evaluation prend la meme : sa page et sa tache ne divergent pas.
 
+`planning.task_moved` (PR 64b) : de meme pour l'echeance, decalee depuis le chat.
+
 Ils agissent meme si le module est desactive pour l'utilisateur : desactiver ne supprime pas les
 donnees (comme pour l'export), et une evaluation restee ouverte alors que sa tache est
 terminee serait fausse au retour.
@@ -17,8 +19,13 @@ terminee serait fausse au retour.
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.events.bus import Event, on
-from lorakus.core.planning.service import TASK_COMPLETED, TASK_ESTIMATED
-from lorakus_modules.academic.service import MODULE_ID, on_task_completed, on_task_estimated
+from lorakus.core.planning.service import TASK_COMPLETED, TASK_ESTIMATED, TASK_MOVED
+from lorakus_modules.academic.service import (
+    MODULE_ID,
+    on_task_completed,
+    on_task_estimated,
+    on_task_moved,
+)
 
 
 @on(TASK_COMPLETED, name="academic.task_completed")
@@ -35,3 +42,11 @@ async def task_estimated(event: Event, session: AsyncSession) -> None:
     if event.payload.get("owner_module") != MODULE_ID or not isinstance(ref, str):
         return
     await on_task_estimated(session, ref)
+
+
+@on(TASK_MOVED, name="academic.task_moved")
+async def task_moved(event: Event, session: AsyncSession) -> None:
+    ref = event.payload.get("owner_ref")
+    if event.payload.get("owner_module") != MODULE_ID or not isinstance(ref, str):
+        return
+    await on_task_moved(session, ref)

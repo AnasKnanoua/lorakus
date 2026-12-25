@@ -518,6 +518,29 @@ async def on_task_completed(session: AsyncSession, owner_ref: str) -> bool:
     return True
 
 
+async def on_task_moved(session: AsyncSession, owner_ref: str) -> bool:
+    """L'utilisateur a change l'echeance de la tache d'une evaluation (PR 64b) : l'evaluation
+    prend la meme, pour que sa page montre la bonne date et ne remette pas l'ancienne.
+    L'evenement n'est qu'un signal : la date est relue dans le planning. Rejouable sans effet ;
+    rend True si l'evaluation a change."""
+    try:
+        assessment_id = uuid.UUID(owner_ref)
+    except ValueError:
+        return False
+    # L'evaluation d'abord, puis sa tache : le meme ordre que `update_assessment`, pour ne pas
+    # lire une date qu'une correction en cours est en train de remplacer.
+    row = await session.get(Assessment, assessment_id, with_for_update=True)
+    if row is None or row.status != "open":
+        return False
+    task = await TASKS.get(session, str(assessment_id))
+    if task is None or task.due_on is None or row.due_on == task.due_on:
+        return False
+    row.due_on = task.due_on
+    row.updated_at = datetime.now(UTC)
+    await session.flush()
+    return True
+
+
 async def on_task_estimated(session: AsyncSession, owner_ref: str) -> bool:
     """L'utilisateur a donne la duree de la tache d'une evaluation (PR 49) : l'evaluation
     prend la meme. L'evenement n'est qu'un signal : la duree est relue dans le planning.

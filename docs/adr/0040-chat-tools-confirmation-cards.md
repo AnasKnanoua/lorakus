@@ -113,3 +113,15 @@ Trois outils `write`, avec carte : `assistant.set_reminder`, `assistant.move_rem
 **Arguments figés avant la carte.** Le modèle donne « demain » ; une carte vit plusieurs minutes et peut être confirmée après minuit. Nouveau champ `ToolSpec.freeze` : le `ToolRuntime` remplace les arguments relatifs par leur valeur exacte (date avec l'année, heure) **avant** d'écrire la carte et de garder les arguments. Ce qui est exécuté est donc ce qui était affiché. Refusé au chargement pour un outil sans carte.
 
 Heure absente ou passée : aucune carte ; le modèle reçoit la question à poser. Pas de changement du prompt système. Corpus : position 11 (texte du rappel piégé). Banc : 5 cas (46 au total : 15 de sécurité, 31 de qualité), à mesurer avec le vrai modèle.
+
+## Amendement du 2026-12-25 (PR 64b, D-AB) : changer une échéance
+
+Ajouté à `CHAT_TOOLS` après revue : `assistant.move_task` (`write`), pour toute tâche ouverte, celle d'un devoir, d'un examen ou d'un projet comprise. Avant, le chat ne savait qu'ajouter, terminer ou supprimer.
+
+- **La carte** est écrite par le code : l'ancienne date, la nouvelle, et **ce qui la suit** quand le code le sait. Le rappel déjà affiché ou annoncé de l'ancienne échéance (retiré au clic, ADR 0044) ; les étapes sans date (elles suivent) ; les étapes datées **après** la nouvelle échéance, nommées (2 au plus, puis un nombre). Celles-ci ne sont **jamais déplacées** : la carte le dit, l'utilisateur décide.
+- **Refus avant toute carte**, et de nouveau au clic : date passée ou à plus de 5 ans, date identique, même tâche déjà notée pour cette date, tâche finie, étape qui finirait après sa tâche.
+- **Date obligatoire** dans le schéma : sans elle, le modèle doit la demander. Retirer une échéance n'est pas possible depuis le chat.
+
+**Limites** : si la date ou les étapes changent ailleurs entre la carte et le clic, le changement confirmé s'applique, sans redire l'état du moment. Une fenêtre « Modifier » de la page Cours, ouverte avant le changement, renvoie l'ancienne date si on l'enregistre ensuite (déjà vrai pour la durée depuis la PR 49).
+
+Prompt `assistant-system-2026-12-25.1` : une phrase cite le changement d'échéance parmi les actions sur les tâches. Corpus : position 12 (titre d'une tâche et d'une étape piégés). Banc : 3 cas (49 au total : 16 de sécurité, 33 de qualité), à mesurer avec le vrai modèle.
