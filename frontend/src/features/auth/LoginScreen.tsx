@@ -53,7 +53,6 @@ export function LoginScreen() {
 
   return (
     <main className="relative flex min-h-full items-center justify-center overflow-hidden px-5 py-12">
-      <div className="aurora" aria-hidden="true" />
       <form
         onSubmit={(event) => void submit(event)}
         className="relative w-full max-w-[380px] animate-fade-up space-y-6"

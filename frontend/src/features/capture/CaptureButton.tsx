@@ -5,6 +5,7 @@ import { useEffect, useId, useState, type KeyboardEvent } from "react";
 
 import { CaptureRefusedError, captureText } from "@/api/capture";
 import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 import { DictationButton } from "@/features/speech/DictationButton";
 
 /** Propriété CSS posée par le champ de la conversation : le bouton flotte au-dessus. */
@@ -94,68 +95,58 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
               type="button"
               aria-label="Noter une idée"
               title="Noter une idée"
-              className="pointer-events-auto grid size-14 place-items-center rounded-full border border-line bg-raised text-accent shadow-float transition-[transform,background-color] duration-150 hover:bg-hover active:scale-95"
+              className="pointer-events-auto grid size-14 place-items-center rounded-full bg-raised text-accent shadow-float dark:bg-soft transition-[transform,background-color] duration-150 hover:bg-hover active:scale-95"
             >
               <Lightbulb aria-hidden="true" className="size-6" />
             </button>
           </Dialog.Trigger>
-          <Dialog.Portal>
-            <Dialog.Overlay className="scrim fixed inset-0 z-40 bg-[var(--scrim)] backdrop-blur-[2px]" />
-            <Dialog.Content className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md animate-fade-up rounded-3xl border border-line bg-raised p-6 shadow-float sm:top-1/3 sm:bottom-auto">
-              <Dialog.Title className="text-lg font-semibold tracking-[-0.01em]">Noter une idée</Dialog.Title>
-              <Dialog.Description className="mt-1 text-sm text-ink-muted">
-                Elle va dans ta boîte à idées. Entrée pour noter.
-              </Dialog.Description>
-              <form
-                className="mt-4 flex flex-col gap-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void submit();
+          <Sheet title="Noter une idée" description="Elle va dans ta boîte à idées. Entrée pour noter.">
+            <form
+              className="mt-4 flex flex-col gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit();
+              }}
+            >
+              <label htmlFor={fieldId} className="sr-only">
+                Ton idée
+              </label>
+              <textarea
+                id={fieldId}
+                autoFocus
+                rows={3}
+                maxLength={4096}
+                enterKeyHint="done"
+                value={text}
+                aria-invalid={error !== null}
+                aria-describedby={error ? errorId : undefined}
+                placeholder="Une appli pour réviser les partiels…"
+                onChange={(event) => {
+                  setText(event.target.value);
                 }}
-              >
-                <label htmlFor={fieldId} className="sr-only">
-                  Ton idée
-                </label>
-                <textarea
-                  id={fieldId}
-                  autoFocus
-                  rows={3}
-                  maxLength={4096}
-                  enterKeyHint="done"
-                  value={text}
-                  aria-invalid={error !== null}
-                  aria-describedby={error ? errorId : undefined}
-                  placeholder="Une appli pour réviser les partiels…"
-                  onChange={(event) => {
-                    setText(event.target.value);
+                onKeyDown={onKeyDown}
+                className="w-full resize-none rounded-field bg-soft px-4 py-3.5 text-lg leading-7 text-ink outline-none placeholder:text-ink-muted focus:shadow-[inset_0_0_0_2px_var(--accent)]"
+              />
+              {error && (
+                <p id={errorId} role="alert" className="text-sm text-danger">
+                  {error}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <DictationButton
+                  className="mr-auto"
+                  disabled={busy}
+                  onText={(heard) => {
+                    setText((current) => (current.trim() === "" ? heard : `${current.trimEnd()} ${heard}`));
                   }}
-                  onKeyDown={onKeyDown}
-                  className="w-full resize-none rounded-xl border border-line bg-background px-3 py-2 text-reading leading-6 text-ink outline-none placeholder:text-ink-faint focus:border-[color-mix(in_srgb,var(--ink)_22%,var(--line))]"
+                  onError={setError}
                 />
-                {error && (
-                  <p id={errorId} role="alert" className="text-sm text-danger">
-                    {error}
-                  </p>
-                )}
-                <div className="flex items-center justify-end gap-2">
-                  <DictationButton
-                    className="mr-auto"
-                    disabled={busy}
-                    onText={(heard) => {
-                      setText((current) => (current.trim() === "" ? heard : `${current.trimEnd()} ${heard}`));
-                    }}
-                    onError={setError}
-                  />
-                  <Dialog.Close asChild>
-                    <Button variant="outline">Annuler</Button>
-                  </Dialog.Close>
-                  <Button type="submit" disabled={busy || text.trim() === ""}>
-                    Noter
-                  </Button>
-                </div>
-              </form>
-            </Dialog.Content>
-          </Dialog.Portal>
+                <Button type="submit" className="min-w-36" disabled={busy || text.trim() === ""}>
+                  Noter
+                </Button>
+              </div>
+            </form>
+          </Sheet>
         </Dialog.Root>
       </div>
   );

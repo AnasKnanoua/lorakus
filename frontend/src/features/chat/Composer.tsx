@@ -104,7 +104,7 @@ export function Composer({
     <div
       style={{ viewTransitionName: "composer" }}
       className={cn(
-        "group/composer flex items-end gap-1 rounded-[26px] border border-line bg-raised p-2 pl-4 shadow-float",
+        "group/composer flex items-end gap-1 rounded-[30px] border border-line bg-raised p-1 pl-5 shadow-float",
         "transition-[border-color,box-shadow] duration-200",
         // Focus calme : la bordure s'eclaircit a peine, sans halo colore. Le champ est souvent
         // focalise d'office (ecran d'accueil) : un cadre vert permanent attirait l'oeil a tort.
@@ -130,7 +130,7 @@ export function Composer({
           setText(e.target.value);
         }}
         onKeyDown={onKeyDown}
-        className="max-h-56 min-h-10 flex-1 resize-none bg-transparent py-2 text-reading leading-6 text-ink outline-none placeholder:text-ink-faint disabled:opacity-60"
+        className="max-h-56 min-h-12 flex-1 resize-none bg-transparent py-3 text-reading leading-6 text-ink outline-none placeholder:text-ink-faint disabled:opacity-60"
       />
       {trailing}
       <DictationButton onText={dictated} onError={setDictationError} disabled={disabled} />
@@ -140,7 +140,7 @@ export function Composer({
         onClick={send}
         disabled={!canSend}
         className={cn(
-          "grid size-10 shrink-0 place-items-center rounded-full transition-[background-color,color,transform] duration-200",
+          "grid size-12 shrink-0 place-items-center rounded-full transition-[background-color,color,transform] duration-200",
           "active:scale-95 disabled:cursor-not-allowed",
           canSend ? "bg-accent text-accent-ink hover:brightness-110" : "bg-hover text-ink-faint",
         )}

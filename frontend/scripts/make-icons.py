@@ -1,4 +1,4 @@
-"""Genere les icones de l'application installee : l'orbe de Lorakus sur fond Lagon.
+"""Genere les icones de l'application installee : l'orbe de Lorakus sur fond noir.
 
     python3 scripts/make-icons.py      (necessite Pillow ; sortie dans public/icons/)
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-LAGOON = (10, 58, 74)  # --background (theme sombre)
+NIGHT = (0, 0, 0)  # --background (theme sombre)
 WARM = (255, 203, 71)  # --orb-warm
 CORAL = (255, 148, 128)  # --orb-coral
 BLUE = (111, 185, 255)  # --orb-blue
@@ -56,7 +56,7 @@ def draw(size: int, maskable: bool) -> Image.Image:
     scale = 2  # sur-echantillonnage pour des bords nets
     big = size * scale
     canvas = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    background = Image.new("RGBA", (big, big), (*LAGOON, 255))
+    background = Image.new("RGBA", (big, big), (*NIGHT, 255))
     if maskable:
         canvas = background
     else:
@@ -88,7 +88,7 @@ SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
 <radialGradient id="c" cx="36%" cy="32%" r="75%"><stop offset=".25" stop-color="#ffcb47"/><stop offset=".65" stop-color="#ff9480"/><stop offset="1" stop-color="#6fb9ff"/></radialGradient>
 <radialGradient id="g" cx="35%" cy="28%" r="25%"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
 </defs>
-<rect width="32" height="32" rx="7.5" fill="#0a3a4a"/>
+<rect width="32" height="32" rx="7.5" fill="#000000"/>
 <circle cx="16" cy="16" r="9" fill="url(#c)"/>
 <circle cx="16" cy="16" r="9" fill="url(#g)"/>
 </svg>

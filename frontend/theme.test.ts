@@ -30,8 +30,8 @@ function contrast(a: string, b: string): number {
 
 const GROUNDS = ["background", "surface", "raised", "hover"];
 const PAIRS: [text: string, grounds: string[]][] = [
-  ["ink", [...GROUNDS, "accent-soft"]],
-  ["ink-muted", GROUNDS],
+  ["ink", [...GROUNDS, "soft", "accent-soft"]],
+  ["ink-muted", [...GROUNDS, "soft"]],
   ["ink-faint", GROUNDS],
   ["accent", [...GROUNDS, "accent-soft"]],
   ["accent-ink", ["accent"]],
