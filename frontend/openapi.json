@@ -1654,6 +1654,17 @@
             ],
             "title": "Part Of"
           },
+          "planned": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -1670,6 +1681,18 @@
             ],
             "title": "Signal Id"
           },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1683,7 +1706,9 @@
           "overdue",
           "estimate_minutes",
           "open_steps",
-          "signal_id"
+          "signal_id",
+          "starts_at",
+          "planned"
         ],
         "title": "NextTaskOut",
         "type": "object"

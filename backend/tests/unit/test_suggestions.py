@@ -11,8 +11,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from lorakus.core.planning.planner import Block
 from lorakus.core.planning.service import AgendaView, TaskView
-from lorakus.core.signals.suggestions import Suggestion, rank
+from lorakus.core.signals.suggestions import Suggestion, follow, rank
 
 TZ = ZoneInfo("Europe/Istanbul")
 TODAY = date(2026, 11, 23)
@@ -144,3 +145,61 @@ def test_the_day_is_the_one_of_the_account() -> None:
     late = datetime(2026, 11, 22, 21, 30, tzinfo=UTC)
     [found] = rank(late, [task("T", -1)], [], TZ)
     assert found.urgency.overdue and found.reason.startswith("En retard : c'était à rendre hier")
+
+
+# ------------------------------------------------- le plan d'abord (D-AD)
+def followed(
+    tasks: list[TaskView], *plan: tuple[TaskView, int], agenda: tuple[AgendaView, ...] = ()
+) -> list[tuple[str, str | None]]:
+    """(titre, quand) ; `plan` : la tache et le debut de son bloc, en minutes apres 14 h."""
+    blocks = [
+        Block(t.id, NOW + timedelta(minutes=m), NOW + timedelta(minutes=m + 30)) for t, m in plan
+    ]
+    by_id = {str(t.id): t for t in tasks}
+    found = follow(NOW, rank(NOW, tasks, agenda, TZ), blocks, by_id, agenda, TZ)
+    starts = [s.starts_at for s in found]
+    assert starts[: len(set(t.parent_id or t.id for t, _ in plan))] == sorted(
+        s for s in starts if s is not None
+    )
+    return [(s.task.title, s.planned) for s in found]
+
+
+def test_the_plan_comes_first_in_its_order_then_the_rest() -> None:
+    late, soon, idea = task("Retard", -3), task("Exposé", 1), task("Idée")
+    assert followed([late, soon, idea], (soon, 15), (idea, 90)) == [
+        ("Exposé", None),  # dans un quart d'heure : maintenant
+        ("Idée", "Prévu à 15 h 30."),
+        ("Retard", None),  # pas de place dans le plan : apres, sans heure
+    ]
+    # Plusieurs blocs de la meme tache : une seule proposition, a sa premiere heure.
+    assert followed([late, soon], (soon, 30), (late, 60), (soon, 120)) == [
+        ("Exposé", "Prévu à 14 h 30."),
+        ("Retard", "Prévu à 15 h."),
+    ]
+    assert followed([late, soon]) == [("Retard", None), ("Exposé", None)]  # aucun plan
+
+
+def test_a_planned_step_stands_for_its_task() -> None:
+    whole = task("Rapport", 2, None, subtasks=2, open_subtasks=2)
+    steps = [task(f"Étape {n}", None, parent_id=whole.id, step_number=n) for n in (1, 2)]
+    found = followed([whole, *steps, task("Retard", -1)], (steps[1], 0), (steps[0], 45))
+    assert found == [("Étape 2", None), ("Retard", None)]  # celle que montre Ma journee
+
+
+def test_the_hour_says_the_day_and_what_comes_before() -> None:
+    def lesson(title: str, start: int, end: int) -> AgendaView:
+        a, b = NOW + timedelta(minutes=start), NOW + timedelta(minutes=end)
+        return AgendaView(uuid.uuid4(), title, None, a, b, None, None, "calendars")
+
+    work = task("TP")
+    agenda = (lesson("Matin", -120, -10), lesson("Algèbre", 0, 60), lesson("Physique", 30, 75))
+    assert followed([work], (work, 105), agenda=agenda) == [
+        ("TP", "Prévu à 15 h 45, après « Physique ».")
+    ]
+    assert followed([work], (work, 135), agenda=agenda) == [("TP", "Prévu à 16 h 15.")]
+    # « Matin » est deja fini : ce n'est pas lui qu'on attend.
+    assert followed([work], (work, 40), agenda=agenda[:1]) == [("TP", "Prévu à 14 h 40.")]
+    assert followed([work], (work, 20 * 60)) == [("TP", "Prévu demain à 10 h.")]
+    assert followed([work], (work, 44 * 60)) == [
+        ("TP", "Prévu le mercredi 25 novembre 2026 à 10 h.")
+    ]
