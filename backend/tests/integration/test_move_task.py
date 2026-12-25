@@ -225,7 +225,8 @@ def test_steps_are_told_on_the_card_and_never_moved(owner: TestClient, conversat
     step(ident, "Lire", 1)
     step(ident, "Plan", 2)
     step(ident, "Rédiger", 3, WEDNESDAY)
-    step(ident, "Relire", 4, NEXT_MONDAY - timedelta(days=1))
+    step(ident, "Corriger", 4, THURSDAY)  # le jour meme : rien a signaler
+    step(ident, "Relire", 5, NEXT_MONDAY - timedelta(days=1))
     before = due_dates()
     [card], _ = ask(owner, conversation, ident, THURSDAY)
     assert card["summary"].split("\n")[3:] == [
@@ -385,13 +386,16 @@ def test_the_watch_never_revives_the_old_date_during_a_move(owner: TestClient) -
     assert signals() == []
 
 
-@pytest.mark.parametrize("asked", [WEDNESDAY, NEXT_MONDAY])
+@pytest.mark.parametrize(
+    ("due", "asked"),
+    [(THURSDAY, WEDNESDAY), (THURSDAY, NEXT_MONDAY), (MONDAY - timedelta(days=1), NEXT_MONDAY)],
+)
 def test_the_watch_ignores_a_date_changed_since_its_reading(
-    owner: TestClient, monkeypatch: pytest.MonkeyPatch, asked: date
+    owner: TestClient, monkeypatch: pytest.MonkeyPatch, due: date, asked: date
 ) -> None:
     """Decalage valide juste entre la lecture des taches et l'emission : ni l'ancienne date, ni
     une echeance qu'elle n'a pas encore lue ; le passage suivant s'en occupe."""
-    ident = task("Exposé", THURSDAY)
+    ident = task("Exposé", due)
     user = owner_id()
 
     async def overlap(db: Database) -> None:

@@ -470,7 +470,7 @@ async def move_task(
     changent jamais ici : sans date elles suivent la tache, avec une date elles la gardent (la
     carte l'a dit). Le module de la tache est prevenu par `planning.task_moved` (outbox).
     """
-    task = await session.get(Task, task_id, with_for_update=True, populate_existing=True)
+    task = await session.get(Task, task_id, with_for_update=True)
     if task is None:
         raise TaskNotFoundError(task_id)
     if task.status != "open":
