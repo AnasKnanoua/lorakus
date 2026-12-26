@@ -10,7 +10,8 @@ import { defineConfig } from "vitest/config";
 const apiTarget = process.env["LORAKUS_API_URL"] ?? "http://localhost:8001";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  // Tout texte affiche passe par src/typo : les espaces insecables du francais.
+  plugins: [react({ jsxImportSource: "@/typo" }), tailwindcss()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
