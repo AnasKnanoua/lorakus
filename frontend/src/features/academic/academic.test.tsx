@@ -54,7 +54,16 @@ describe("format des évaluations", () => {
 
   it("convertit les heures saisies en minutes, et inversement", () => {
     expect(["3", "1,5", "1.25", " 0,5 ", "0.01"].map(hoursToMinutes)).toEqual([180, 90, 75, 30, 1]);
-    expect(["", "  ", "abc", "0", "-2"].map(hoursToMinutes)).toEqual([null, null, null, null, null]);
+    expect(["1h30", "1 h 30", "1\u00a0h\u00a030", "2 H", "1h05", "45 min", "90min"].map(hoursToMinutes)).toEqual([
+      90, 90, 90, 120, 65, 45, 90,
+    ]);
+    // Ce que l'interface écrit elle-même se relit tel quel.
+    for (const minutes of [45, 60, 90, 65, 605]) expect(hoursToMinutes(duration(minutes))).toBe(minutes);
+    expect(["", "  "].map(hoursToMinutes)).toEqual([null, null]);
+    // Refusé, et surtout pas « aucune durée ».
+    for (const text of ["abc", "0", "-2", "1h75", "1,5 h 30", "deux heures", "200"]) {
+      expect(hoursToMinutes(text)).toBeUndefined();
+    }
     expect([null, 180, 90, 75].map(minutesToHours)).toEqual(["", "3", "1,5", "1,25"]);
   });
 });
@@ -251,6 +260,32 @@ describe("cours", () => {
       due_on: "2026-11-27",
       weight: 2.5,
       estimate_minutes: null,
+    });
+  });
+
+  it("comprend « 1 h 30 » dans « Modifier », et refuse une durée illisible sans rien enregistrer", async () => {
+    const state = installFakeApi({ loggedIn: true, courses: [ML], assessments: [homework({ estimate_minutes: 60 })] });
+    renderApp("/academic");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^TP 2 Machine/ }));
+    await user.click(within(await screen.findByRole("dialog", { name: "TP 2" })).getByRole("button", { name: "Modifier" }));
+    const form = within(await screen.findByRole("form", { name: "Modifier « TP 2 »" }));
+    const field = form.getByLabelText("Durée, en heures");
+
+    await user.clear(field);
+    await user.type(field, "une heure");
+    await user.click(form.getByRole("button", { name: "Enregistrer" }));
+    expect(form.getByRole("alert")).toHaveTextContent("Écris par exemple 1,5 ou 1 h 30 ou 45 min.");
+    expect(field).toHaveFocus();
+    expect(field).toHaveAccessibleDescription(/Écris par exemple/);
+    expect(state.requests.some((r) => r.method === "PUT")).toBe(false);
+
+    await user.clear(field);
+    await user.type(field, "1 h 30");
+    expect(form.queryByRole("alert")).toBeNull();
+    await user.click(form.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => {
+      expect(state.requests.find((r) => r.method === "PUT")?.body).toMatchObject({ estimate_minutes: 90 });
     });
   });
 
