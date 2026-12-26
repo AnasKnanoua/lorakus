@@ -5,24 +5,28 @@ import { ApiError } from "@/api/client";
 import { postponeReminder, type Comeback } from "@/api/notifications";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/cn";
 
 import { comebackParts } from "./comeback";
 import { Failure, MAIN, SIDE } from "./parts";
 
 /**
  * La réponse à « Plus tard » : l'heure en grand, la raison dessous, une autre heure en un geste.
- * La même à l'arrivée d'une notification et à la place de la carte dans Ma journée.
+ * La même à l'arrivée d'une notification et, en plus court (`compact`), à la place du rappel dans
+ * Ma journée.
  */
 export function Later({
   id,
   comeback,
   onChange,
   timeZone,
+  compact = false,
 }: {
   id: string;
   comeback: Comeback;
   onChange: (next: Comeback) => void;
   timeZone: string | undefined;
+  compact?: boolean;
 }) {
   const [hour, setHour] = useState<string | null>(null);
   const change = useMutation({
@@ -36,12 +40,12 @@ export function Later({
   const { what, when, reason } = comebackParts(comeback, timeZone);
   return (
     <>
-      <p role="status" className="text-md text-ink-muted">
+      <p role="status" className={cn("text-ink-muted", compact ? "min-w-0 flex-1 text-sm" : "text-md")}>
         {what}
         {when && (
           <>
             {" "}
-            <span className="block text-2xl font-semibold text-ink">{when}</span>
+            <span className={cn("block font-semibold text-ink", compact ? "text-xl" : "text-2xl")}>{when}</span>
           </>
         )}
         {reason && <> {reason}</>}
@@ -50,7 +54,8 @@ export function Later({
         (hour === null ? (
           <Button
             variant="secondary"
-            className={MAIN}
+            size={compact ? "sm" : "md"}
+            className={compact ? undefined : MAIN}
             onClick={() => {
               setHour("");
             }}
@@ -59,7 +64,7 @@ export function Later({
           </Button>
         ) : (
           <form
-            className="flex gap-2"
+            className={cn("flex gap-2", compact && "w-full")}
             onSubmit={(event) => {
               event.preventDefault();
               change.mutate(hour);

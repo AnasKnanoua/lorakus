@@ -181,7 +181,7 @@ function IdeaBox({ items }: { items: Idea[] }) {
           />
           <Button type="submit" variant="secondary" className="h-11" disabled={add.isPending || !text.trim()}>
             <Plus aria-hidden="true" />
-            Noter
+            Ajouter
           </Button>
         </div>
         <Alert text={message(add.error)} />

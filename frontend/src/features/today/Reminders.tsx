@@ -1,13 +1,17 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { answerReminder, postponeReminder, reminderPage, type Comeback, type Reminder } from "@/api/notifications";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 import { Later } from "@/features/now/Later";
+import { cn } from "@/lib/cn";
 import { remindersQuery } from "@/lib/queries";
 
-import { WhyDialog } from "./WhyDialog";
+import { WhyContent } from "./WhyDialog";
 
 /** Une carte repoussée : la réponse prend sa place, jusqu'à ce que le serveur la rende. */
 interface Postponed {
@@ -18,29 +22,24 @@ interface Postponed {
 }
 
 /**
- * « À noter » (P5, ADR 0042) : les rappels de niveau 1, en tête de Ma journée. Une carte
- * affichée compte comme vue : aucune notification ne la suivra, sauf après « Plus tard », qui
- * en demande une et met à la place de la carte l'heure choisie et sa raison ; chaque rappel
- * garde la sienne. Trois cartes au plus, choisies par le serveur.
+ * Les rappels de niveau 1 (P5, ADR 0042), en tête de Ma journée : un seul à la fois, en deux ou
+ * trois lignes, les autres derrière « 2 autres rappels ». Le toucher ouvre une feuille qui dit
+ * tout. Un rappel affiché compte comme vu : aucune notification ne le suivra. Un rappel replié
+ * n'est donc pas marqué. « Plus tard » demande une notification et met à la place du rappel
+ * l'heure choisie et sa raison ; chaque rappel garde la sienne. Trois au plus, choisis par le
+ * serveur.
  */
 export function Reminders({ timeZone }: { timeZone: string }) {
   const reminders = useQuery(remindersQuery);
   const queryClient = useQueryClient();
   const marked = useRef(new Set<string>());
+  const list = useRef<HTMLUListElement>(null);
+  const closed = useRef(false);
+  const [unfolded, setUnfolded] = useState(false);
+  const [opened, setOpened] = useState<Reminder | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [postponed, setPostponed] = useState<Postponed[]>([]);
-  const titleId = useId();
-
-  useEffect(() => {
-    for (const reminder of reminders.data ?? []) {
-      if (!marked.current.has(reminder.id)) {
-        marked.current.add(reminder.id);
-        // Affichée = vue. Un échec ici n'a rien de grave : au pire, une notification suivra.
-        void answerReminder(reminder.id, "seen").catch(() => undefined);
-      }
-    }
-  }, [reminders.data]);
 
   const cards = reminders.data ?? [];
   // Une réponse vaut jusqu'à l'heure dite : ensuite, seul le serveur sait si la carte revient. Elle
@@ -52,6 +51,22 @@ export function Reminders({ timeZone }: { timeZone: string }) {
   });
   const shown: (Reminder | Postponed)[] = cards.filter((card) => !waiting.some((w) => w.reminder.id === card.id));
   for (const item of [...waiting].sort((a, b) => a.place - b.place)) shown.splice(item.place, 0, item);
+  const visible = unfolded ? shown : shown.slice(0, 1);
+  const others = shown.length - 1;
+
+  const onScreen = visible.flatMap((item) => ("comeback" in item ? [] : [item.id])).join(" ");
+  useEffect(() => {
+    for (const id of onScreen.split(" ").filter(Boolean)) {
+      if (marked.current.has(id)) continue;
+      marked.current.add(id);
+      // Affiché = vu. Un échec ici n'a rien de grave : au pire, une notification suivra.
+      void answerReminder(id, "seen").catch(() => undefined);
+    }
+    // Le bouton touché est parti avec son rappel : le focus va au suivant, s'il y en a un.
+    if (closed.current) list.current?.querySelector("button")?.focus();
+    closed.current = false;
+  }, [onScreen]);
+
   if (shown.length === 0) return null;
 
   async function answer(reminder: Reminder, place: number, action: "close" | "later") {
@@ -66,6 +81,7 @@ export function Reminders({ timeZone }: { timeZone: string }) {
         ]);
       } else {
         await answerReminder(reminder.id, action);
+        closed.current = true;
         setPostponed((all) => all.map((p) => (p.place > place ? { ...p, place: p.place - 1 } : p)));
       }
       await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
@@ -81,66 +97,158 @@ export function Reminders({ timeZone }: { timeZone: string }) {
   }
 
   return (
-    <section aria-labelledby={titleId}>
-      <h2 id={titleId} className="px-3 pb-1 text-sm font-medium text-ink-faint">
-        À noter
-      </h2>
-      <ul aria-label="À noter" className="flex flex-col gap-2">
-        {shown.map((item, place) =>
-          "comeback" in item ? (
-            <li key={item.reminder.id} className="flex flex-col gap-3 rounded-2xl border border-line px-4 py-3">
-              <PostponedTitle>{item.reminder.title}</PostponedTitle>
-              <Later
-                id={item.reminder.id}
-                comeback={item.comeback}
-                timeZone={timeZone}
-                onChange={(comeback) => {
-                  changeHour(item.reminder.id, comeback);
-                }}
-              />
-            </li>
-          ) : (
-            <li key={item.id} className="rounded-2xl border border-line px-4 py-3">
-              <p className="text-base font-medium text-ink">{item.title}</p>
-              <p className="mt-0.5 text-sm text-ink-muted [overflow-wrap:anywhere]">{item.body}</p>
-              <div className="mt-2 flex flex-wrap items-center gap-1">
-                {reminderPage(item.url) && (
-                  <Link
-                    to={reminderPage(item.url) ?? "/today"}
-                    aria-label={`Ouvrir : ${item.title}`}
-                    className={buttonVariants({ variant: "primary", size: "sm" })}
-                  >
-                    Ouvrir
-                  </Link>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy === item.id}
-                  onClick={() => void answer(item, place, "close")}
+    <section aria-label="Rappels">
+      <div className="overflow-hidden rounded-card bg-raised">
+        <ul ref={list} aria-label="Rappels" className="divide-y divide-line">
+          {visible.map((item, place) =>
+            "comeback" in item ? (
+              <li key={item.reminder.id} className="px-4 py-3">
+                <PostponedTitle>{item.reminder.title}</PostponedTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Later
+                    compact
+                    id={item.reminder.id}
+                    comeback={item.comeback}
+                    timeZone={timeZone}
+                    onChange={(comeback) => {
+                      changeHour(item.reminder.id, comeback);
+                    }}
+                  />
+                </div>
+              </li>
+            ) : (
+              <li key={item.id} className="flex items-center pr-1">
+                <button
+                  type="button"
+                  className="min-h-15.5 min-w-0 flex-1 py-2 pl-4 text-left"
+                  onClick={() => {
+                    setOpened(item);
+                  }}
                 >
-                  OK
-                </Button>
+                  {/* Trois lignes en tout : la tâche suit le nom de son cours, parfois long. */}
+                  <span className="line-clamp-3 [overflow-wrap:anywhere]">
+                    <span className="block font-semibold">{item.title}</span>{" "}
+                    <span className="block text-sm text-ink-muted">{item.body}</span>
+                  </span>
+                </button>
                 <Button
                   variant="quiet"
                   size="sm"
+                  className="px-3 text-accent"
                   disabled={busy === item.id}
                   onClick={() => void answer(item, place, "later")}
                 >
                   Plus tard
                 </Button>
-                <WhyDialog reminder={item} timeZone={timeZone} />
-              </div>
-            </li>
-          ),
+                <Button
+                  variant="quiet"
+                  size="icon"
+                  aria-label={`Fermer le rappel : ${item.title}`}
+                  disabled={busy === item.id}
+                  onClick={() => void answer(item, place, "close")}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </li>
+            ),
+          )}
+        </ul>
+        {others > 0 && (
+          <button
+            type="button"
+            aria-expanded={unfolded}
+            className="flex min-h-12 w-full items-center border-t border-line pr-4 pl-4 text-sm font-medium text-ink-muted"
+            onClick={() => {
+              setUnfolded(!unfolded);
+            }}
+          >
+            <span className="flex-1 text-left">{others === 1 ? "1 autre rappel" : `${String(others)} autres rappels`}</span>
+            <ChevronDown aria-hidden="true" className={cn("size-5 transition-transform", unfolded && "rotate-180")} />
+          </button>
         )}
-      </ul>
+      </div>
       {failed && (
-        <p role="alert" className="px-3 pt-2 text-sm text-danger">
+        <p role="alert" className="px-4 pt-2 text-sm text-danger">
           Ta réponse n'a pas pu être enregistrée. Réessaie.
         </p>
       )}
+      <Dialog.Root
+        open={opened !== null}
+        onOpenChange={(next) => {
+          if (!next) setOpened(null);
+        }}
+      >
+        {opened && (
+          <ReminderContent
+            reminder={opened}
+            timeZone={timeZone}
+            onAnswer={(action) => {
+              setOpened(null);
+              const place = shown.findIndex((item) => !("comeback" in item) && item.id === opened.id);
+              void answer(opened, Math.max(place, 0), action);
+            }}
+          />
+        )}
+      </Dialog.Root>
     </section>
+  );
+}
+
+/** Un rappel touché : son texte entier, où il mène, et pourquoi il est là. */
+function ReminderContent({
+  reminder,
+  timeZone,
+  onAnswer,
+}: {
+  reminder: Reminder;
+  timeZone: string;
+  onAnswer: (action: "close" | "later") => void;
+}) {
+  const [why, setWhy] = useState(false);
+  const page = reminderPage(reminder.url);
+  return (
+    <Sheet title={reminder.title} description={reminder.body}>
+      <div className="mt-5 flex flex-col gap-2.5">
+        {page && (
+          <Link to={page} className={cn(buttonVariants({ variant: "primary" }), "w-full")}>
+            Ouvrir
+          </Link>
+        )}
+        <div className="flex gap-2.5">
+          <Button
+            variant="secondary"
+            className="flex-1"
+            onClick={() => {
+              onAnswer("later");
+            }}
+          >
+            Plus tard
+          </Button>
+          <Button
+            variant={page ? "secondary" : "primary"}
+            className="flex-1"
+            onClick={() => {
+              onAnswer("close");
+            }}
+          >
+            OK
+          </Button>
+        </div>
+      </div>
+      {why ? (
+        <WhyContent id={reminder.id} timeZone={timeZone} />
+      ) : (
+        <Button
+          variant="quiet"
+          className="mt-2 w-full"
+          onClick={() => {
+            setWhy(true);
+          }}
+        >
+          Pourquoi ce rappel ?
+        </Button>
+      )}
+    </Sheet>
   );
 }
 
@@ -151,7 +259,7 @@ function PostponedTitle({ children }: { children: string }) {
     title.current?.focus();
   }, []);
   return (
-    <p ref={title} tabIndex={-1} className="text-base font-medium text-ink outline-none [overflow-wrap:anywhere]">
+    <p ref={title} tabIndex={-1} className="font-semibold outline-none [overflow-wrap:anywhere]">
       {children}
     </p>
   );

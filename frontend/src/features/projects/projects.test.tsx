@@ -47,12 +47,6 @@ function project(overrides: Partial<FakeProject> = {}): FakeProject {
   };
 }
 
-/** Le « Noter » du formulaire de la page, pas le bouton présent partout. */
-function noteInPage(): HTMLElement {
-  const form = screen.getByLabelText("Nouvelle idée").closest("form") as HTMLElement;
-  return within(form).getByRole("button", { name: "Noter" });
-}
-
 describe("boîte d'idées", () => {
   it("propose d'activer le module, puis note une idée et vide le champ", async () => {
     const state = installFakeApi({ loggedIn: true, projectsEnabled: false });
@@ -64,7 +58,7 @@ describe("boîte d'idées", () => {
 
     const field = await screen.findByLabelText("Nouvelle idée");
     await user.type(field, "  Apprendre Rust  ");
-    await user.click(noteInPage());
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
 
     const box = await screen.findByRole("list", { name: "Boîte d'idées" });
     expect(within(box).getByText("Apprendre Rust")).toBeVisible();
@@ -79,7 +73,7 @@ describe("boîte d'idées", () => {
     const user = userEvent.setup();
 
     await user.type(await screen.findByLabelText("Nouvelle idée"), "apprendre rust");
-    await user.click(noteInPage());
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
 
     expect(await screen.findByText("Cette idée est déjà dans ta boîte.")).toBeVisible();
     expect(screen.getByLabelText("Nouvelle idée")).toHaveValue("apprendre rust");

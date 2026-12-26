@@ -1,5 +1,5 @@
 /**
- * Notifications (P5, ADR 0042) : les cartes « À noter » de Ma journée (niveau 1), leur
+ * Notifications (P5, ADR 0042) : les rappels de Ma journée (niveau 1), leur
  * explication (« Pourquoi ? »), et les appareils qui reçoivent les notifications (niveau 2,
  * Web Push). Tout est décidé par le serveur ; ici, on lit et on répond aux cartes.
  */
