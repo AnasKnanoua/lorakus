@@ -107,6 +107,9 @@ class ModuleManifest(BaseModel):
     # Capture rapide (P5, PR 54) : async (CaptureRequest) -> str, voir lorakus.core.capture.
     # Un seul module la declare (aujourd'hui projects : la boite a idees).
     capture: Any | None = None
+    # Cours ou projet de ses taches du planning : async (session, owner_refs) -> dict, voir
+    # lorakus.core.planning.groups.
+    task_groups: Any | None = None
     # Module indispensable (PR 59) : ce que l'utilisateur perd s'il est desactive, en une
     # phrase montree dans l'interface. Un module indispensable est active a la creation du
     # compte (ModuleService.enable_essentials) et l'interface avertit tant qu'il est desactive.

@@ -8,6 +8,7 @@ from lorakus_modules.projects.capture import capture_idea
 from lorakus_modules.projects.events import task_completed
 from lorakus_modules.projects.export import export_projects
 from lorakus_modules.projects.router import router
+from lorakus_modules.projects.service import project_groups
 from lorakus_modules.projects.tools import TOOLS
 
 __all__ = ["manifest", "task_completed"]
@@ -42,5 +43,7 @@ manifest = ModuleManifest(
     data_exporter=export_projects,
     # Capture rapide (P5, scenario 5) : un texte envoye au bot Telegram devient une idee.
     capture=capture_idea,
+    # Ma journee : le projet d'une tache.
+    task_groups=project_groups,
     health=check_health,
 )

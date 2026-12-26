@@ -17,6 +17,7 @@ son module est prevenu comme depuis le chat. Rejouer l'appel ne change rien.
 """
 
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from typing import Annotated, cast
 
@@ -26,7 +27,9 @@ from sqlalchemy import text
 
 from lorakus.api.auth import client_ip, current_user
 from lorakus.core.identity.service import CurrentUser
+from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.planning.days import BREAK_LABEL, BreakKind, DayFrame, clear_frame
+from lorakus.core.planning.groups import TaskGroup, groups_of
 from lorakus.core.planning.planner import DayPlan
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
@@ -47,6 +50,10 @@ def get_database(request: Request) -> Database:
     return cast(Database, request.app.state.database)
 
 
+def get_registry(request: Request) -> ModuleRegistry:
+    return cast(ModuleRegistry, request.app.state.registry)
+
+
 def get_now() -> datetime:
     """L'instant present ; remplace dans les tests pour fixer « maintenant »."""
     return datetime.now(UTC)
@@ -54,6 +61,7 @@ def get_now() -> datetime:
 
 User = Annotated[CurrentUser, Depends(current_user)]
 Db = Annotated[Database, Depends(get_database)]
+Registry = Annotated[ModuleRegistry, Depends(get_registry)]
 Now = Annotated[datetime, Depends(get_now)]
 
 
@@ -68,6 +76,13 @@ class AgendaEntryOut(BaseModel):
     module: str | None
 
 
+class TaskGroupOut(BaseModel):
+    """Le cours ou le projet d'une tache."""
+
+    id: uuid.UUID
+    name: str
+
+
 class TaskOut(BaseModel):
     id: uuid.UUID
     title: str
@@ -77,6 +92,10 @@ class TaskOut(BaseModel):
     estimate_minutes: int | None
     priority: int
     module: str | None  # module proprietaire (ex. academic), None : tache personnelle
+    # Son cours ou son projet (celui de sa tache, pour une etape) ; None : aucun, ou module
+    # desactive. `title` commence toujours par son nom (« Projet : tache »), sauf une etape.
+    group: TaskGroupOut | None
+    open_steps: int  # etapes encore ouvertes : terminer la tache les termine aussi
 
 
 class TaskDoneIn(BaseModel):
@@ -172,7 +191,11 @@ class TodayOut(BaseModel):
     upcoming: list[TaskOut]
 
 
-def _task(task: TaskView, today: date) -> TaskOut:
+Groups = Mapping[uuid.UUID, TaskGroup]
+
+
+def _task(task: TaskView, today: date, groups: Groups) -> TaskOut:
+    group = groups.get(task.id)
     return TaskOut(
         id=task.id,
         title=task.title,
@@ -182,6 +205,8 @@ def _task(task: TaskView, today: date) -> TaskOut:
         estimate_minutes=task.estimate_minutes,
         priority=task.priority,
         module=task.owner_module,
+        group=None if group is None else TaskGroupOut(id=group.id, name=group.name),
+        open_steps=task.open_subtasks,
     )
 
 
@@ -211,10 +236,10 @@ def _frame(frame: DayFrame | None) -> FrameOut | None:
     )
 
 
-def _blocks(view: TodayView, plan: DayPlan) -> list[PlanBlockOut]:
+def _blocks(view: TodayView, plan: DayPlan, groups: Groups) -> list[PlanBlockOut]:
     return [
         PlanBlockOut(
-            task=_task(view.tasks[str(b.task_id)], view.day),
+            task=_task(view.tasks[str(b.task_id)], view.day, groups),
             starts_at=b.start,
             ends_at=b.end,
             minutes=b.minutes,
@@ -223,16 +248,20 @@ def _blocks(view: TodayView, plan: DayPlan) -> list[PlanBlockOut]:
     ]
 
 
-def _tomorrow(view: TodayView) -> TomorrowOut | None:
+def _tomorrow(view: TodayView, groups: Groups) -> TomorrowOut | None:
     plan = view.following
     frame = None if plan is None else _frame(plan.frame)
     if plan is None or plan.frame is None or frame is None:
         return None
-    return TomorrowOut(day=plan.frame.day, frame=frame, plan=_blocks(view, plan))
+    return TomorrowOut(day=plan.frame.day, frame=frame, plan=_blocks(view, plan, groups))
 
 
-def _out(view: TodayView) -> TodayOut:
+def _out(view: TodayView, groups: Groups) -> TodayOut:
     frame = view.plan.frame
+
+    def task(found: TaskView) -> TaskOut:
+        return _task(found, view.day, groups)
+
     return TodayOut(
         day=view.day,
         timezone=view.timezone,
@@ -241,25 +270,26 @@ def _out(view: TodayView) -> TodayOut:
         note=view.note,
         warning=view.warning,
         agenda=[_entry(e) for e in view.agenda],
-        plan=_blocks(view, view.plan),
+        plan=_blocks(view, view.plan, groups),
         planned_minutes=view.plan.planned_minutes,
-        tomorrow=_tomorrow(view),
+        tomorrow=_tomorrow(view, groups),
         unplanned=[
-            LeftoverOut(task=_task(view.tasks[str(left.task_id)], view.day), minutes=left.minutes)
+            LeftoverOut(task=task(view.tasks[str(left.task_id)]), minutes=left.minutes)
             for left in view.plan.leftovers
             if view.plan.window is not None and not (frame is None or frame.proposed)
         ],
-        unestimated=[_task(c.task, view.day) for c in view.plan.unestimated],
-        overdue=[_task(t, view.day) for t in view.overdue],
-        upcoming=[_task(t, view.day) for t in view.upcoming],
+        unestimated=[task(c.task) for c in view.plan.unestimated],
+        overdue=[task(t) for t in view.overdue],
+        upcoming=[task(t) for t in view.upcoming],
     )
 
 
 @router.get("/today")
-async def today(user: User, database: Db, now: Now) -> TodayOut:
+async def today(user: User, database: Db, registry: Registry, now: Now) -> TodayOut:
     async with database.transaction(user.id) as session:
         await session.execute(text("SET TRANSACTION READ ONLY"))
-        return _out(await read_today(session, now))
+        view = await read_today(session, now)
+        return _out(view, await groups_of(session, registry, view.tasks))
 
 
 @router.get("/next")
