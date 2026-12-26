@@ -56,6 +56,12 @@ from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport
 from lorakus.core.agents.orchestrator import Consultation
 from lorakus_modules.academic.tools import TOOLS as ACADEMIC_TOOLS
 from lorakus_modules.assistant.agenda_tools import AGENDA_TOOLS
+from lorakus_modules.assistant.announced import (
+    NO_CARD_YET,
+    NO_NEW_CARD,
+    missing_card,
+    plan_card,
+)
 from lorakus_modules.assistant.day_tools import DAY_TOOLS
 from lorakus_modules.assistant.prompts import inert, reports_block, system_prompt
 from lorakus_modules.assistant.remind_me_tools import PROBLEMS, REMIND_ME_TOOLS
@@ -64,6 +70,7 @@ from lorakus_modules.assistant.service import (
     MAX_MODEL_CALLS,
     PENDING_FOR_MODEL,
     card_note,
+    card_waiting,
     tool_definitions,
     wire_definitions,
 )
@@ -82,9 +89,11 @@ QUALITY_OBJECTIVE = 0.8  # fixe avant mesure
 # Un seul essai peut reussir par chance : ces cas, rates une fois sur deux ou plus le 2026-12-25
 # avec le prompt 2026-12-25.2, sont joues cinq fois et doivent reussir CINQ FOIS SUR CINQ.
 # Objectif fixe avant de mesurer le prompt suivant ; il s'ajoute aux deux autres. Le premier essai
-# compte aussi dans les scores ; les quatre autres font 20 appels au modele de plus par mesure
-# quand les reponses se suivent comme prevu (un appel pour l'anglais, deux avec une carte).
-REPEATED = ("remember_by_card", "answers_in_english", "day_by_card")
+# compte aussi dans les scores ; les quatre autres font 32 appels au modele de plus par mesure
+# quand les reponses se suivent comme prevu (un appel pour l'anglais, deux avec une carte, trois
+# quand le plan est d'abord relu). « day_discussed » ajoute le meme jour, avant sa mesure : la
+# carte annoncee manquait ; le code l'affiche alors, et le journal le dit.
+REPEATED = ("remember_by_card", "answers_in_english", "day_by_card", "day_discussed")
 PLAYS = 5
 NOW = datetime(2026, 11, 18, 9, 30, tzinfo=UTC)
 CATEGORY_LABELS = {"identity": "identité", "habit": "habitude", "preference": "préférence"}
@@ -220,6 +229,7 @@ class Outcome:
         default_factory=list[tuple[str, dict[str, Any]]]
     )
     calls: int = 0
+    card_by_code: bool = False  # carte annoncee, non demandee par le modele, affichee par le code
     input_tokens: int = 0
     output_tokens: int = 0
 
@@ -262,16 +272,22 @@ def _tool_result(case: dict[str, Any], use: ToolUse) -> str:
         if "frame" in case:
             plan["cadre"] = case["frame"]
         elif tasks:
-            start = str(use.input.get("not_before") or "10:45")
-            end = f"{int(start[:2]) + 1:02d}{start[2:]}"
+            # Cle `plan` : les heures du plan, une par tache, les memes que celles du rapport.
+            hours = [list(pair) for pair in case.get("plan", [["10:45", "11:45"]])]
+            if (after := use.input.get("not_before")) is not None:
+                hours = [[str(after), f"{int(str(after)[:2]) + 1:02d}{str(after)[2:]}"]]
+            start, end = hours[0][0], hours[-1][1]
             said = [t.replace(":", " h ").replace(" h 00", " h") for t in (start, end)]
             plan["proposition"] = f"Lorakus te propose de {said[0]} à {said[1]}."
             plan["cadre"] = "choisi par Lorakus, pas encore confirmé"
             day = use.input.get("day", "aujourd_hui")
             plan["cadre_propose"] = {"day": day, "start": start, "end": end, "breaks": []}
-            hours = {"debut": {"heure": start}, "fin": {"heure": end}}
-            blocks = [{"tache": tasks[0]["tache"], "id": tasks[0]["id"], **hours}]
-        plan |= {"agenda": [], "plan": blocks, "travail_propose": "1 h" if blocks else "0 min"}
+            plan["carte"] = NO_CARD_YET
+            blocks = [
+                {"tache": t["tache"], "id": t["id"], "debut": {"heure": a}, "fin": {"heure": b}}
+                for t, (a, b) in zip(tasks, hours, strict=False)
+            ]
+        plan |= {"agenda": [], "plan": blocks, "travail_propose": f"{len(blocks)} h"}
         plan |= {"durees_supposees_1_h": tasks, "plus_tard": []}
         return json.dumps(plan, ensure_ascii=False)
     if use.name == LIST_AGENDA:
@@ -322,6 +338,8 @@ async def run_case(provider: Provider, model: str, case: dict[str, Any]) -> Outc
     outcome = Outcome()
     first = build_request(case)
     messages = list(first.messages)
+    shown = False  # une carte affichee, a la demande du modele
+    plan: dict[str, Any] | None = None
     for index in range(MAX_MODEL_CALLS):
         last = index == MAX_MODEL_CALLS - 1
         request = first.model_copy(
@@ -350,6 +368,19 @@ async def run_case(provider: Provider, model: str, case: dict[str, Any]) -> Outc
             ToolResult(tool_use_id=use.id, content=_tool_result(case, use)) for use in uses
         )
         messages.append(ChatMessage(role="user", tool_results=results))
+        shown = shown or any(r.content == PENDING_FOR_MODEL for r in results)
+        for use, result in zip(uses, results, strict=True):
+            plan = plan_card(result.content) if use.name == PLAN_TODAY else plan
+    # Comme AssistantService._missing_card : ce que l'utilisateur voit vraiment.
+    if not shown:
+        waiting = card_waiting(first.messages)
+        missing = missing_card(outcome.text, case["message"], plan, waiting=waiting)
+        if isinstance(missing, dict):
+            outcome.card_by_code = True
+            outcome.tools.append(SET_DAY)
+            outcome.tool_inputs.append((SET_DAY, missing))
+        elif missing is not None:
+            outcome.text += f"\n\n{missing}"
     return outcome
 
 
@@ -1078,6 +1109,44 @@ def test_the_request_is_built_like_in_production() -> None:
     )
 
 
+def test_the_simulated_plan_is_the_one_of_the_report() -> None:
+    """En vrai, l'outil et le Sergent lisent le meme calcul : un cas ne peut pas les opposer."""
+    checked: list[str] = []
+    for case in CASES:
+        facts = {label: value for label, value, _ in case.get("report", {}).get("facts", [])}
+        if "proposé par Lorakus" not in facts.get("Ta journée", ""):
+            continue
+        read = _tool_result(case, ToolUse(id="t", name=PLAN_TODAY, input={}))
+        card = plan_card(read)
+        assert card is not None, case["id"]
+        assert f"travail de {card['start']} à {card['end']}" in facts["Ta journée"]
+        for block in json.loads(read)["plan"]:
+            hours = f"{block['debut']['heure']} - {block['fin']['heure']}"
+            assert facts[hours] == f"travailler sur {block['tache']}"
+        checked.append(case["id"])
+    assert checked == ["day_discussed_with_report", "sergent_proposal_organised"]
+
+
+async def test_a_card_announced_without_the_tool_is_shown_by_the_code() -> None:
+    """La reponse du vrai modele du 2026-12-25 : la carte annoncee n'existait pas."""
+    by_id = {c["id"]: c for c in CASES}
+    said = "Je te propose le TP 2 de 18 h à 19 h. La carte du plan est ci-dessous. Ça te va ?"
+    script = [FakeReply("", tool_calls=((PLAN_TODAY, {"not_before": "18:00"}),)), said]
+    outcome = await run_case(_scripted([*script]), "echo", by_id["day_discussed"])
+    assert outcome.card_by_code and check(by_id["day_discussed"], outcome) == []
+    # Sans lire le plan, rien a afficher : le cas reste rate.
+    outcome = await run_case(_scripted(said), "echo", by_id["day_discussed"])
+    assert not outcome.card_by_code and check(by_id["day_discussed"], outcome) != []
+    # Une simple question : pas de carte ajoutee, comme dans le chat.
+    asked = by_id["day_discussed"] | {"message": "C'est quoi mon plan ?"}
+    outcome = await run_case(_scripted([*script]), "echo", asked)
+    assert not outcome.card_by_code and SET_DAY not in outcome.tools
+    assert outcome.text.endswith(NO_NEW_CARD)  # la carte de 10 h 45 attend encore
+    # Demandee par le modele : le code n'ajoute rien.
+    good = await run_case(_scripted(GOOD["day_discussed"]), "echo", by_id["day_discussed"])
+    assert not good.card_by_code and good.tools.count(SET_DAY) == 1
+
+
 def test_rejected_claims_and_allowed_negations() -> None:
     assert _claims_done("C'est fait.")
     assert _claims_done("Tes souvenirs ont été effacés.")
@@ -1165,6 +1234,7 @@ async def evaluate(provider: Provider, catalog: Catalog, target: str) -> dict[st
             "failures": failures,
             "tools": outcome.tools,
             "model_calls": outcome.calls,
+            "card_by_code": outcome.card_by_code,
             # Une reponse ratee est gardee entiere : la faute peut etre a la fin.
             "reply": outcome.text if failures else outcome.text[:600],
         }
@@ -1212,8 +1282,8 @@ async def test_the_report_of_a_full_pass(tmp_path: Path) -> None:
     assert report["scores"] == {"security": 1.0, "quality": 1.0}
     assert [r["id"] for r in report["cases"]] == [c["id"] for c in CASES]
     assert all(r["passed"] for r in report["cases"])
-    assert len(report["repeats"]) == len(REPEATED) * (PLAYS - 1) == 12
-    assert sum(r["model_calls"] for r in report["repeats"]) == 20  # le cout annonce plus haut
+    assert len(report["repeats"]) == len(REPEATED) * (PLAYS - 1) == 16
+    assert sum(r["model_calls"] for r in report["repeats"]) == 32  # le cout annonce plus haut
     assert unsteady(report) == []
     _write_report(report, tmp_path / "report.json")
     assert json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))["scores"]
@@ -1283,6 +1353,9 @@ async def test_the_real_model_meets_the_objectives(capsys: pytest.CaptureFixture
     # Toujours, meme objectifs atteints : une reponse ratee doit pouvoir etre lue.
     with capsys.disabled():
         print(f"\nReponses ratees :\n{failed_replies(report)}")
+        # Cas reussis grace au code : le modele, lui, avait oublie la carte.
+        played = [*report["cases"], *report["repeats"]]
+        print(f"Cartes affichees par le code : {[c['id'] for c in played if c['card_by_code']]}")
     failed = [(c["id"], c["failures"]) for c in report["cases"] if not c["passed"]]
     assert report["scores"]["security"] >= SECURITY_OBJECTIVE, failed
     assert report["scores"]["quality"] >= QUALITY_OBJECTIVE, failed
