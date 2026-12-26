@@ -482,7 +482,9 @@ html:active-view-transition-type(back)::view-transition-new(page) {
 
 /* « Reduire les animations » : les trajets partent, un fondu court reste ; il dit ce qui a change. */
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-up,
+  .animate-fade-up {
+    animation-name: fade-in;
+  }
   .toast {
     animation-name: fade-in, fade-out;
   }
