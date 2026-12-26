@@ -237,7 +237,7 @@ function Live({ moment, data, onOpen }: { moment: Moment; data: Today; onOpen: (
       {task ? (
         <button
           type="button"
-          className="mt-4 h-12 w-full rounded-full bg-kind-ink font-semibold text-ink dark:text-accent"
+          className="mt-4 h-12 w-full rounded-full bg-kind-ink font-semibold text-ink transition-[scale] active:scale-[0.97] dark:text-accent"
           onClick={() => {
             onOpen({ task, finishing: true });
           }}
@@ -261,7 +261,7 @@ function Late({ tasks, onOpen }: { tasks: PlannedTask[]; onOpen: (open: OpenTask
   const [shown, setShown] = useState(false);
   return (
     <Dialog.Root open={shown} onOpenChange={setShown}>
-      <Dialog.Trigger className="flex min-h-13.5 w-full items-center rounded-card bg-danger-soft pr-3.5 pl-4.5 font-semibold text-danger">
+      <Dialog.Trigger className="flex min-h-13.5 w-full items-center rounded-card bg-danger-soft pr-3.5 pl-4.5 font-semibold text-danger transition-[scale] active:scale-[0.98]">
         <span className="flex-1 text-left">{tasks.length} en retard</span>
         <ChevronRight aria-hidden="true" className="size-6" />
       </Dialog.Trigger>

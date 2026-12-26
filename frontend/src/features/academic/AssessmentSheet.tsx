@@ -1,4 +1,3 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type ReactNode } from "react";
 
@@ -14,7 +13,7 @@ import { FinishSheet } from "@/components/FinishSheet";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
-import { Sheet } from "@/components/ui/sheet";
+import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { cn } from "@/lib/cn";
 import { duration, hoursToMinutes, longDate, minutesToHours, relativeDay, weight } from "@/lib/format";
@@ -36,22 +35,19 @@ export function AssessmentSheet({
     onShow(null);
   };
   return (
-    <Dialog.Root
-      open={shown !== null}
-      onOpenChange={(open) => {
-        if (!open) close();
+    <SheetFor value={shown} onClose={close}>
+      {({ item, step }) => {
+        if (step === "about") return <About item={item} onShow={onShow} />;
+        if (step === "edit") return <Edit item={item} onDone={close} />;
+        return (
+          <FinishSheet
+            title={item.title}
+            onFinish={(minutes) => completeAssessment(item.id, minutes)}
+            onDone={close}
+          />
+        );
       }}
-    >
-      {shown?.step === "about" && <About item={shown.item} onShow={onShow} />}
-      {shown?.step === "finish" && (
-        <FinishSheet
-          title={shown.item.title}
-          onFinish={(minutes) => completeAssessment(shown.item.id, minutes)}
-          onDone={close}
-        />
-      )}
-      {shown?.step === "edit" && <Edit item={shown.item} onDone={close} />}
-    </Dialog.Root>
+    </SheetFor>
   );
 }
 
@@ -105,7 +101,7 @@ function About({ item, onShow }: { item: Assessment; onShow: (next: OpenAssessme
         onConfirm={async () => {
           await removeAssessment(item.id);
           onShow(null);
-          await queryClient.invalidateQueries({ queryKey: ["academic"] });
+          void queryClient.invalidateQueries({ queryKey: ["academic"] });
         }}
       />
     </Sheet>
@@ -193,6 +189,7 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
                 value={hours}
                 autoComplete="off"
                 placeholder="1,5"
+                enterKeyHint="next"
                 onChange={(e) => {
                   setHours(e.target.value);
                   setUnclear(false);

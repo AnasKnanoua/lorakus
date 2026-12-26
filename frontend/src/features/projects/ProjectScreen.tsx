@@ -1,4 +1,3 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
@@ -16,7 +15,7 @@ import { FinishSheet } from "@/components/FinishSheet";
 import { Button } from "@/components/ui/button";
 import { Fold, Group, List, Row, RowButton, TaskRow, type Kind } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
-import { Sheet } from "@/components/ui/sheet";
+import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { TopBar } from "@/features/chat/layout";
 import { cn } from "@/lib/cn";
@@ -137,21 +136,19 @@ function Steps({ project, kind }: { project: Project; kind: Kind }) {
       </Fold>
       <ProjectActions project={project} />
       <AddStep project={project} open={adding} onOpenChange={setAdding} />
-      <Dialog.Root
-        open={shown !== null}
-        onOpenChange={(open) => {
-          if (!open) close();
-        }}
-      >
-        {shown?.finishing === true && (
-          <FinishSheet
-            title={shown.step.title}
-            onFinish={(minutes) => completeProjectTask(shown.step.id, minutes)}
-            onDone={close}
-          />
-        )}
-        {shown?.finishing === false && <AboutStep step={shown.step} onShow={setShown} />}
-      </Dialog.Root>
+      <SheetFor value={shown} onClose={close}>
+        {({ step, finishing }) =>
+          finishing ? (
+            <FinishSheet
+              title={step.title}
+              onFinish={(minutes) => completeProjectTask(step.id, minutes)}
+              onDone={close}
+            />
+          ) : (
+            <AboutStep step={step} onShow={setShown} />
+          )
+        }
+      </SheetFor>
     </>
   );
 }
@@ -195,7 +192,7 @@ function AboutStep({ step, onShow }: { step: ProjectTask; onShow: (next: OpenSte
         onConfirm={async () => {
           await removeProjectTask(step.id);
           onShow(null);
-          await refresh();
+          void refresh();
         }}
       />
     </Sheet>

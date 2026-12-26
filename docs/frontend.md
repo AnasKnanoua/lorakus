@@ -54,7 +54,7 @@ Jetons centralisés dans `src/styles.css` (variables CSS exposées à Tailwind) 
 - **Couleurs** : cartes blanches sur gris clair (`#f2f2f7`), ou gris très sombre sur noir. Le **bleu** (`accent`) est l'action. Le **rouge** (`danger`) est un retard ou une suppression, et rien d'autre. `soft` : champs et boutons secondaires ; `hover` : ligne survolée ou choisie. **Contraste de 4,5:1 au moins pour chaque texte sur chaque fond où il est posé**, dans les deux thèmes : `theme.test.ts` lit `styles.css` et échoue sinon. Le bleu et le rouge ne s'écrivent pas sur `soft` : ils n'y passent pas ce seuil en clair.
 - **Typographie** : Inter (variable) avec son axe de taille optique (`@fontsource-variable/inter/opsz.css`). Une seule police ; le code utilise la police à chasse fixe du système.
 - **L'orbe** (`components/Orb.tsx`, `.orb`) : emblème de Lorakus, une sphère jaune, corail et bleue (`--orb-*`). Elle marque les réponses, l'accueil, la connexion et l'icône ; quand Lorakus réfléchit, son halo tourne et elle respire.
-- **Mouvement** : apparition des messages (360 ms), glissement du champ (460 ms), feuille qui monte (260 ms). Tout est coupé si le système demande moins d'animations.
+- **Mouvement** : voir plus bas, « Mouvement »
 - **Voix** : tutoiement dans toute l'interface et dans les messages de secours du backend.
 
 ### Composants (à utiliser pour toute nouvelle page)
@@ -63,7 +63,7 @@ Jetons centralisés dans `src/styles.css` (variables CSS exposées à Tailwind) 
 | --- | --- |
 | `Page` (`ui/page.tsx`) | La page qui défile, son grand titre, et assez de place en bas pour que le bouton « Noter » ne cache pas la dernière ligne |
 | `Group`, `List`, `Row`, `RowButton`, `Card` (`ui/list.tsx`) | Un titre, une carte, des lignes séparées par un trait fin, une aide sous la carte. `RowButton` : la ligne est l'action, bleue, ou rouge si elle supprime |
-| `Sheet` (`ui/sheet.tsx`) | La feuille qui monte du bas (fenêtre au centre sur ordinateur). `alert` : une question sans croix. Pas de poignée : on ne la tire pas |
+| `Sheet` (`ui/sheet.tsx`) | La feuille qui monte du bas (fenêtre au centre sur ordinateur). `alert` : une question sans croix. On la tire vers le bas pour la fermer |
 | `Button`, `Input` (`ui/button.tsx`, `ui/input.tsx`) | Pilules de 56 px (`md`) ou 48 px (`sm`, icônes) ; champ de 54 px |
 
 ### Règles
@@ -105,14 +105,19 @@ Tant que des propositions attendent, « N à confirmer » s'affiche sous Réglag
 
 ## Mouvement
 
-Principe : la structure reste en place, seul le contenu change. Animations courtes (120 à 300 ms), sur `transform` et `opacity` seulement (fluides à 60 images par seconde), courbe `--ease-out-soft`. Avec « réduire les animations » du système, tout s'affiche immédiatement.
+Règles d'Anas : **jamais linéaire** (départ rapide, arrêt net) ; **300 ms au plus** ; ce qu'il touche est l'origine du mouvement ; **la sortie est plus rapide que l'entrée** ; une chose se ferme par le chemin par lequel elle est arrivée. Jetons dans `styles.css` : `--ease-enter`, `--ease-sheet`, `--time-in` (280 ms), `--time-out` (180 ms), `--press`. Sur `transform` et `opacity` seulement. Seules les boucles d'attente (orbe, « réfléchit ») vont à vitesse constante. « Réduire les animations » : les déplacements partent, un fondu court reste. Ce réglage change le nom d'une animation, jamais leur nombre : un nom en trop laissait la connexion et les messages invisibles (`motion.test.ts`).
 
-- **Changement d'écran** : View Transitions du navigateur. La barre latérale (`vt-sidebar`) et la barre du bas (`vt-places`) ne bougent pas ; la zone principale (`vt-page`) s'efface en 120 ms puis revient en glissant de 6 px. D'une nouvelle conversation à ses messages, le champ de saisie glisse en plus du centre vers le bas.
+- **Feuille** (`components/ui/sheet.tsx`) : elle monte du bord bas et y repart. Ce sont des transitions, pas des images clés : on peut la fermer pendant qu'elle s'ouvre. Sur ordinateur, une fenêtre grandit depuis le bouton touché. Une feuille ouverte depuis une ligne passe par `SheetFor`, qui garde son contenu le temps de la sortie.
+- **Tirer une feuille vers le bas** (`components/ui/pull.ts`) : elle suit le doigt, se rattrape en route, et part au-delà de 40 % de sa hauteur ou d'un coup de doigt vers le bas. Le contenu qui défile garde son défilement : on ne la tire que depuis son début.
+- **Geste « retour » du téléphone** (`components/ui/back.ts`) : il ferme la feuille du dessus, sans changer de page. Sans `CloseWatcher` dans le navigateur, rien ne change.
+- **Texte pas enregistré** : la croix, le geste, « retour », Échap et l'appui à côté demandent d'abord « Fermer sans enregistrer ? ». `keeps` : la feuille garde ce qui est écrit (« Noter », une étape), rien à demander.
+- **Changement de page** (`moveBetween`, `navigation.ts`) : entrer la fait venir de la droite, en revenir refait le trajet à l'envers, bouton « retour » compris. La barre du bas change de page sans mouvement : elle sert des dizaines de fois par jour. D'une nouvelle conversation à ses messages, le champ glisse à sa place.
+- **Appui** : une réponse dès que le doigt se pose, sur tout ce qui se touche. Le survol n'existe qu'avec une souris (le S Pen le laisserait collé). Pas de texte sélectionné par un appui long sur une commande ; le texte à lire reste sélectionnable.
+- **Clavier** : la page rétrécit avec lui (`interactive-widget`). La touche Entrée dit ce qu'elle fait (`enterKeyHint`, « OK » par défaut dans `Input`).
 - **Souvenirs** : après un ajout, une confirmation, une correction ou une suppression, `withViewTransition` (`src/lib/motion.ts`) fait glisser chaque ligne (nommée `fact-<id>`) vers sa nouvelle place.
 - **Une chose à faire** (`TaskRow`, `components/ui/list.tsx`), la même dans Ma journée, Cours et un projet : le rond la termine après une question (`components/FinishSheet.tsx`), le texte l'ouvre. `Fold` replie ce qui ne presse pas, avec son nombre.
 - **Couleur d'un cours ou d'un projet** (`lib/hues.ts`) : calculée depuis les identifiants, sans rien enregistrer ; cinq couleurs, toutes différentes jusqu'à cinq. Le nom est toujours écrit à côté. Dans Ma journée, une tâche a la couleur de son cours ou de son projet, la même que dans leur page (`group` du serveur).
 - **Sections repliables** (`components/Collapsible.tsx`) : la hauteur s'ouvre par `grid-template-rows` (0fr vers 1fr), sans mesure ni bibliothèque ; le contenu fermé est inerte.
-- **Panneau et fenêtres** : le panneau entre en 280 ms et sort en 200 ms ; les fenêtres de confirmation montent légèrement.
 - **Actions d'une ligne** : visibles au survol ou au focus avec une souris, toujours visibles sur écran tactile.
 - **Écriture d'une réponse** (`src/lib/useSmoothText.ts`) : les morceaux reçus du serveur sont irréguliers ; le texte visible les rattrape à chaque image (au moins 2 caractères, 15 % du retard), si bien que l'écriture paraît continue sans jamais prendre plus d'une fraction de seconde de retard. Réponse terminée ou historique : texte complet immédiatement.
 - **Haut de la conversation** : un masque en dégradé (20 px) efface le texte sous la barre du haut au lieu de le couper net, comme le fondu au-dessus du champ.

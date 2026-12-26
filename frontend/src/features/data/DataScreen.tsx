@@ -194,6 +194,7 @@ function IdentityProof({
       <Input
         id={`${id}-password`}
         type="password"
+        enterKeyHint="next"
         autoComplete="current-password"
         value={password}
         onChange={(event) => {

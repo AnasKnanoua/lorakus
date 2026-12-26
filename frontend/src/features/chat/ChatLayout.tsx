@@ -61,16 +61,22 @@ export function ChatLayout() {
 
   return (
     <LayoutContext.Provider value={layout}>
-      <div className="flex h-dvh flex-col overflow-hidden bg-background lg:flex-row">
+      <div className="flex h-dvh flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] lg:flex-row">
         <aside
           aria-hidden={collapsed}
           inert={collapsed}
           className={cn(
-            "vt-sidebar hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-[var(--ease-out-soft)] lg:block",
+            "vt-sidebar relative z-20 hidden shrink-0 lg:block",
             collapsed ? "w-0" : "w-[280px]",
           )}
         >
-          <div className="h-full w-[280px]">
+          {/* La page prend sa place d'un coup ; seule la barre glisse, sans recalculer la mise en page. */}
+          <div
+            className={cn(
+              "h-full w-[280px] transition-transform motion-reduce:transition-none",
+              collapsed ? "-translate-x-full duration-(--time-out)" : "duration-(--time-in)",
+            )}
+          >
             <Sidebar
               onCollapse={() => {
                 setSidebar(true);

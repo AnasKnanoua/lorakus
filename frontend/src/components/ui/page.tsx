@@ -17,7 +17,7 @@ export function Page({ title, lead, children }: { title: string; lead?: ReactNod
   const parent = parentOf(useRouterState({ select: (state) => state.location.pathname }));
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <div className="page-enter mx-auto flex min-h-full max-w-2xl flex-col gap-7 px-4 pb-28 sm:px-6">
+      <div className="mx-auto flex min-h-full max-w-2xl flex-col gap-7 px-4 pb-28 sm:px-6">
         <header className="-mb-2 flex items-start pt-5 lg:pt-2">
           {parent && (
             <Link

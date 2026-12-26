@@ -87,6 +87,29 @@ export function parentOf(path: string): Parent | undefined {
   return PARENTS[path];
 }
 
+/** Les pages au-dessus de celle-ci, de la plus proche a la plus haute. */
+function above(path: string): string[] {
+  const parent = parentOf(path);
+  return parent ? [parent.to, ...above(parent.to)] : [];
+}
+
+export type Move = "enter" | "back" | "compose";
+
+/**
+ * Le mouvement d'une page a l'autre (styles.css, « Pages »). Entrer dans une page et en revenir : le meme
+ * trajet, en sens inverse. Rien pour la barre du bas, touchee des dizaines de fois par jour.
+ * `undo` : le retour du navigateur ou du telephone, qui defait le mouvement de l'aller.
+ */
+export function moveBetween(from: string, to: string, undo = false): Move | null {
+  if (undo) {
+    const there = moveBetween(to, from);
+    return there === "enter" ? "back" : there === "back" ? "enter" : null;
+  }
+  if (from === "/nouvelle" && inConversation(to)) return "compose"; // le champ glisse a sa place
+  if (above(from).includes(to)) return "back";
+  return above(to).length > above(from).length ? "enter" : null;
+}
+
 /** Barre laterale de l'ordinateur, a plat ; Discuter n'y est pas : les conversations sont juste dessous. */
 export interface NavItem {
   id: string;

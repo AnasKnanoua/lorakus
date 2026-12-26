@@ -1,4 +1,3 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, X } from "lucide-react";
@@ -6,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { answerReminder, postponeReminder, reminderPage, type Comeback, type Reminder } from "@/api/notifications";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Sheet } from "@/components/ui/sheet";
+import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { Later } from "@/features/now/Later";
 import { cn } from "@/lib/cn";
 import { remindersQuery } from "@/lib/queries";
@@ -172,24 +171,24 @@ export function Reminders({ timeZone }: { timeZone: string }) {
           Ta réponse n'a pas pu être enregistrée. Réessaie.
         </p>
       )}
-      <Dialog.Root
-        open={opened !== null}
-        onOpenChange={(next) => {
-          if (!next) setOpened(null);
+      <SheetFor
+        value={opened}
+        onClose={() => {
+          setOpened(null);
         }}
       >
-        {opened && (
+        {(reminder) => (
           <ReminderContent
-            reminder={opened}
+            reminder={reminder}
             timeZone={timeZone}
             onAnswer={(action) => {
               setOpened(null);
-              const place = shown.findIndex((item) => !("comeback" in item) && item.id === opened.id);
-              void answer(opened, Math.max(place, 0), action);
+              const place = shown.findIndex((item) => !("comeback" in item) && item.id === reminder.id);
+              void answer(reminder, Math.max(place, 0), action);
             }}
           />
         )}
-      </Dialog.Root>
+      </SheetFor>
     </section>
   );
 }

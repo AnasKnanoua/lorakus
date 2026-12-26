@@ -11,7 +11,7 @@ import { CaptureForm, EMPTY, TITLES, type Draft, type Kind } from "./CaptureForm
 import { usePlace } from "./place";
 import { MARGIN_PX, useLongPressMove } from "./useLongPressMove";
 
-const NOTED_MS = 2500;
+const NOTED_MS = 2500; // la sortie de `.toast` finit alors (styles.css)
 const HEIGHT_PX = 58;
 
 /** Les pages qui disent déjà quoi noter : le bouton porte ce mot, et la feuille ne le demande plus. */
@@ -69,7 +69,7 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
             height: HEIGHT_PX,
           }}
           className={cn(
-            "absolute z-30 flex touch-none items-center gap-2 rounded-full pr-5 pl-4 font-semibold shadow-float select-none",
+            "vt-capture absolute z-30 flex touch-none items-center gap-2 rounded-full pr-5 pl-4 font-semibold shadow-float select-none",
             "transition-[scale,box-shadow] duration-200 active:scale-[0.97] data-lifted:scale-[1.14]",
             fixed ? "bg-accent text-accent-ink" : "bg-raised text-kind-idea dark:bg-soft",
           )}
@@ -82,12 +82,12 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
       {noted !== null && (
         <p
           role="status"
-          className="absolute inset-x-4 bottom-4 z-40 mx-auto flex min-h-14 max-w-sm animate-fade-up items-center rounded-2xl bg-ink px-4.5 text-background"
+          className="absolute inset-x-4 bottom-4 z-40 toast mx-auto flex min-h-14 max-w-sm items-center rounded-2xl bg-ink px-4.5 text-background"
         >
           {noted}
         </p>
       )}
-      <Sheet title={TITLES[shown.kind]} hideTitle>
+      <Sheet title={TITLES[shown.kind]} hideTitle keeps>
         <CaptureForm
           draft={shown}
           fixed={fixed !== undefined}

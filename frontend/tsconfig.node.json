@@ -13,6 +13,7 @@
   "include": [
     "vite.config.ts",
     "theme.test.ts",
+    "motion.test.ts",
     "eslint.config.js"
   ]
 }

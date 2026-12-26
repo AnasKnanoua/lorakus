@@ -20,7 +20,7 @@ export function Chip({
       aria-pressed={pressed}
       onClick={onPress}
       className={cn(
-        "flex min-h-12 items-center justify-center gap-1.5 rounded-full px-4 text-base transition-colors [&_svg]:size-5",
+        "flex min-h-12 items-center justify-center gap-1.5 rounded-full px-4 text-base transition-[background-color,scale] active:scale-[0.97] [&_svg]:size-5",
         pressed ? "bg-accent-soft font-semibold shadow-[inset_0_0_0_2px_var(--accent)]" : "bg-soft hover:bg-hover",
         className,
       )}

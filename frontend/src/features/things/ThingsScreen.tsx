@@ -178,7 +178,7 @@ function Tile({
   return (
     <Link
       to={to}
-      className="flex min-h-29 flex-col items-start rounded-[1.375rem] bg-raised px-4 py-3.5 transition-transform duration-150 active:scale-[0.97]"
+      className="flex min-h-29 flex-col items-start rounded-[1.375rem] bg-raised px-4 py-3.5 transition-[scale] active:scale-[0.97]"
     >
       <Badge kind={kind} icon={icon} />
       <span className="mt-2.5 font-semibold">{label}</span>{" "}

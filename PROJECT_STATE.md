@@ -129,6 +129,7 @@
   4. Ma journée : maintenant, les retards en une ligne, puis la suite. Un seul rappel affiché ; un rappel replié n'est pas marqué vu, donc sa notification part. Le nom du cours ou du projet et le nombre d'étapes viennent du serveur (`group`, `open_steps`).
   5. Cours : trois listes par urgence, le détail au toucher, une couleur par cours. Le serveur ne relie pas un devoir à son rappel.
   6. Projets et Idées : la liste, la page d'un projet, les idées. Le serveur ne sait pas modifier une étape, un projet ou une idée.
+  7. Mobile et mouvement : tout en 300 ms au plus, une chose repart par où elle est venue ; une feuille se tire vers le bas ou se ferme par le geste « retour ».
 - Consigne du chat, langue et cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-25, amendement de l'ADR 0040 :
   - **Mesure** (exécution 51843037474, sur `fa93fd4`) : objectifs atteints, mais deux vraies fautes du modèle, lues dans le journal : une réponse en français à une question en anglais (deux mesures de suite), et « C'est noté : tu travailles aujourd'hui de 15 h à 3 h » avant la confirmation de la carte (déjà vu le 2026-12-13).
   - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte, et la consigne entière aussi.

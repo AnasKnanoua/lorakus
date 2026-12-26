@@ -13,6 +13,15 @@
 @import "@fontsource-variable/inter/opsz.css";
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
+/* Survol : une souris seulement. Un telephone a stylet (S Pen) dit savoir survoler, et la couleur
+   resterait collee apres un appui du doigt. */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
 
 :root {
   color-scheme: light;
@@ -45,6 +54,15 @@
   --orb-blue: #6fb9ff;
   --elevation-float: 0 6px 20px rgb(0 0 0 / 0.18);
   --scrim: rgb(0 0 0 / 0.42);
+  --press: color-mix(in srgb, var(--ink) 10%, transparent); /* sous le doigt, tout de suite */
+  /*
+   * Mouvement : depart rapide, arret net, jamais lineaire ni lent au depart. Tout tient en 300 ms,
+   * et une chose repart plus vite qu'elle n'est arrivee.
+   */
+  --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1); /* une grande surface qui glisse */
+  --time-in: 280ms;
+  --time-out: 180ms;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -136,9 +154,10 @@
   /* Lecture d'une reponse. */
   --text-reading: 1.0625rem;
   --text-reading--line-height: 1.5;
-  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --animate-fade-up: fade-up 360ms var(--ease-out-soft) both;
-  --animate-fade-in: fade-in 240ms ease-out both;
+  --ease-enter: var(--ease-enter);
+  --default-transition-timing-function: var(--ease-enter);
+  --default-transition-duration: 150ms;
+  --animate-fade-up: fade-up 240ms var(--ease-enter) both;
 }
 
 @layer base {
@@ -146,6 +165,29 @@
   body,
   #root {
     height: 100%;
+  }
+  html,
+  body {
+    /* Tirer la page ne la recharge pas : chaque ecran a son propre defilement. */
+    overscroll-behavior: none;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  /*
+   * Ce qui se touche : pas d'attente d'un second appui, pas de texte selectionne par un appui long,
+   * et une reponse des que le doigt se pose. Un bouton colore a la sienne (il se tasse).
+   * Les liens d'une reponse (.prose-lorakus) sont du texte a lire : ils restent selectionnables.
+   */
+  :where(button, summary, label, a:not(.prose-lorakus a), [role="button"]) {
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  :where(button, summary, a:not(.prose-lorakus a), [role="button"]):active {
+    background-color: var(--press);
   }
   body {
     background: var(--background);
@@ -175,8 +217,10 @@
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
   }
-  *:hover {
-    scrollbar-color: var(--line) transparent;
+  @media (hover: hover) and (pointer: fine) {
+    *:hover {
+      scrollbar-color: var(--line) transparent;
+    }
   }
 }
 
@@ -197,6 +241,11 @@
     opacity: 0;
   }
 }
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
 @keyframes orb-spin {
   to {
     transform: rotate(1turn);
@@ -213,10 +262,10 @@
     background-position: -200% 0;
   }
 }
-@keyframes sheet-in {
-  from {
-    opacity: 0;
-    transform: translateY(60px);
+/* Ne montre rien : dit a Radix d'attendre la fin de la sortie avant de retirer une feuille. */
+@keyframes hold {
+  to {
+    visibility: visible;
   }
 }
 
@@ -245,7 +294,7 @@
   background: conic-gradient(from 0deg, transparent, var(--orb-warm), var(--orb-coral), transparent 70%);
   filter: blur(6px);
   opacity: 0;
-  transition: opacity 300ms ease;
+  transition: opacity 200ms var(--ease-enter);
   z-index: -1;
 }
 .orb[data-state="thinking"] {
@@ -256,6 +305,7 @@
   animation: orb-spin 2.4s linear infinite;
 }
 
+/* Vitesse constante, comme l'orbe : ce sont des boucles, une courbe les ferait saccader. */
 /* Texte « Lorakus réfléchit » : reflet qui passe, sans clignoter. */
 .shimmer-text {
   background: linear-gradient(90deg, var(--ink-muted) 0%, var(--ink) 45%, var(--ink-muted) 60%) 0 0 / 200% 100%;
@@ -265,31 +315,90 @@
   animation: shimmer 1.8s linear infinite;
 }
 
-/* Voile derriere une feuille. */
-.scrim[data-state="open"] {
-  animation: fade-in 200ms ease-out;
+/*
+ * Feuille (components/ui/sheet.tsx). Des transitions et non des images cles : un doigt peut la prendre
+ * en route, et une fermeture pendant l'ouverture repart de la ou elle est.
+ */
+.scrim,
+.sheet {
+  transition:
+    transform var(--time-in) var(--ease-sheet),
+    opacity var(--time-in) var(--ease-sheet);
+}
+.scrim[data-state="closed"],
+.sheet[data-state="closed"] {
+  transition-duration: var(--time-out);
+  animation: hold var(--time-out);
+  pointer-events: none;
 }
 .scrim[data-state="closed"] {
-  animation: fade-in 160ms ease-in reverse;
+  opacity: 0;
+}
+@starting-style {
+  .scrim {
+    opacity: 0;
+  }
+}
+/* Telephone : elle vient du bord bas, de toute sa hauteur, et y repart. */
+@media (width < 40rem) {
+  .sheet {
+    box-shadow: 0 3rem 0 var(--raised); /* tiree vers le haut, rien ne se voit dessous */
+  }
+  .sheet[data-state="closed"] {
+    transform: translateY(100%);
+  }
+  @starting-style {
+    .sheet {
+      transform: translateY(100%);
+    }
+  }
+}
+/* Ordinateur : une fenetre, depuis le bouton touche (transform-origin, pose par sheet.tsx). */
+@media (width >= 40rem) {
+  .scrim,
+  .sheet {
+    --time-in: 200ms;
+    --time-out: 140ms;
+    --ease-sheet: var(--ease-enter);
+  }
+  .sheet {
+    box-shadow: var(--elevation-float);
+  }
+  .sheet[data-state="closed"] {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  @starting-style {
+    .sheet {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+  }
+}
+
+/* Mot en bas de l'ecran (« Idee notee ») : il redescend par ou il est monte, avant de disparaitre. */
+.toast {
+  animation:
+    toast-in 240ms var(--ease-enter),
+    toast-out 160ms var(--ease-enter) 2340ms forwards;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
 }
 
 /*
- * Passage de l'accueil a la conversation : le champ de saisie porte le meme nom de transition
- * sur les deux ecrans ; le navigateur le fait glisser du centre vers le bas (View Transitions).
- */
-::view-transition-group(composer) {
-  animation-duration: 460ms;
-  animation-timing-function: var(--ease-out-soft);
-}
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 220ms;
-}
-
-/*
- * Navigation entre les ecrans (philosophie : la structure reste, le contenu change).
- * La barre laterale porte son propre nom de transition : elle ne bouge pas pendant la
- * navigation. Seule la zone principale (page) s'efface puis revient en glissant de 6 px.
+ * Pages (View Transitions, router.tsx). Par defaut, rien ne bouge : passer d'un endroit a l'autre de
+ * la barre du bas arrive des dizaines de fois par jour. Entrer dans une page la fait venir de la
+ * droite ; en revenir, le meme trajet a l'envers (navigation.ts, moveBetween).
  */
 .vt-sidebar {
   view-transition-name: sidebar;
@@ -300,34 +409,76 @@
 .vt-page {
   view-transition-name: page;
 }
-::view-transition-group(sidebar),
-::view-transition-group(places) {
+.vt-capture {
+  view-transition-name: capture; /* « Noter » reste a sa place pendant que la page glisse */
+}
+::view-transition {
+  pointer-events: none; /* un appui pendant le mouvement compte */
+}
+::view-transition-group(*) {
   animation: none;
 }
-::view-transition-old(page) {
-  animation: page-out 120ms ease-in both;
+::view-transition-old(*) {
+  display: none;
 }
-::view-transition-new(page) {
-  animation: page-in 260ms var(--ease-out-soft) 60ms both;
+::view-transition-new(*) {
+  animation: none;
 }
-@keyframes page-out {
-  to {
-    opacity: 0;
-  }
+html:active-view-transition-type(enter, back, compose)::view-transition-old(page) {
+  display: block;
+  animation: fade-out 120ms var(--ease-enter) both;
 }
-@keyframes page-in {
+html:active-view-transition-type(enter, back, compose)::view-transition-new(page) {
+  animation: fade-in 240ms var(--ease-enter) both;
+}
+html:active-view-transition-type(enter)::view-transition-old(page) {
+  animation-name: to-left;
+}
+html:active-view-transition-type(enter)::view-transition-new(page) {
+  animation-name: from-right;
+}
+html:active-view-transition-type(back)::view-transition-old(page) {
+  animation-name: to-right;
+}
+html:active-view-transition-type(back)::view-transition-new(page) {
+  animation-name: from-left;
+}
+@keyframes from-right {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateX(30px);
   }
+}
+@keyframes from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-30px);
+  }
+}
+@keyframes to-right {
+  to {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+}
+@keyframes to-left {
+  to {
+    opacity: 0;
+    transform: translateX(-30px);
+  }
+}
+/* D'une nouvelle conversation a la conversation : le champ, nomme « composer », glisse a sa place. */
+::view-transition-group(composer) {
+  animation-duration: var(--time-in);
+  animation-timing-function: var(--ease-sheet);
 }
 /* Souvenirs ajoutes, deplaces ou supprimes : ils glissent vers leur place (withViewTransition). */
 .vt-fact {
   view-transition-class: fact;
 }
 ::view-transition-group(*.fact) {
-  animation-duration: 260ms;
-  animation-timing-function: var(--ease-out-soft);
+  animation-duration: 240ms;
+  animation-timing-function: var(--ease-enter);
 }
 
 /* Section repliable (components/Collapsible.tsx) : la hauteur suit le contenu, sans mesure. */
@@ -336,8 +487,8 @@
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 240ms var(--ease-out-soft),
-    opacity 180ms ease-out;
+    grid-template-rows 240ms var(--ease-enter),
+    opacity 180ms var(--ease-enter);
 }
 .collapsible > * {
   overflow: hidden;
@@ -353,7 +504,7 @@
  */
 .row-actions {
   opacity: 0;
-  transition: opacity 150ms ease-out;
+  transition: opacity 150ms var(--ease-enter);
 }
 .group\/row:hover .row-actions,
 .group\/row:focus-visible .row-actions {
@@ -372,36 +523,46 @@
   display: none;
 }
 
-/* Feuille (components/ui/sheet.tsx) : monte du bas sur telephone, apparait sur ordinateur. */
-.sheet[data-state="open"] {
-  animation: sheet-in 260ms var(--ease-out-soft);
-}
-.sheet[data-state="closed"] {
-  animation: fade-in 140ms ease-in reverse;
-}
-
-/* Contenu d'un ecran au premier affichage (sans View Transitions : navigateurs anciens). */
-.page-enter {
-  animation: fade-up 300ms var(--ease-out-soft) both;
-}
-@supports (view-transition-name: none) {
-  .page-enter {
-    animation: none;
-  }
-}
-
+/* « Reduire les animations » : les trajets partent, un fondu court reste ; il dit ce qui a change. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+  .animate-fade-up {
+    animation-name: fade-in;
   }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
+  .toast {
+    animation-name: fade-in, fade-out;
+  }
+  .scrim,
+  .sheet {
+    --time-in: 150ms;
+    --time-out: 120ms;
+    transition-property: opacity;
+  }
+  .sheet[data-state="closed"] {
+    opacity: 0;
+    transform: none;
+  }
+  @starting-style {
+    .sheet {
+      opacity: 0;
+      transform: none;
+    }
+  }
+  html:active-view-transition-type(enter, back, compose)::view-transition-new(page) {
+    animation-name: fade-in;
+  }
+  html:active-view-transition-type(enter, back, compose)::view-transition-old(page) {
+    animation-name: fade-out;
+  }
+  ::view-transition-group(*) {
     animation: none !important;
+  }
+  .orb,
+  .orb::before,
+  .shimmer-text {
+    animation: none !important;
+  }
+  .collapsible {
+    transition-property: opacity;
   }
 }
 
