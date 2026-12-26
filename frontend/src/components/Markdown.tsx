@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { keepTogether } from "@/typo/spaces";
+
 import { CopyButton } from "./CopyButton";
 
 /** Noeud de l'arbre HTML produit par react-markdown (forme minimale utilisee ici). */
@@ -16,6 +18,15 @@ function textOf(node: HastNode | undefined): string {
   if (!node) return "";
   if (node.type === "text") return node.value ?? "";
   return (node.children ?? []).map(textOf).join("");
+}
+
+/** Les memes espaces insecables que le reste (src/typo) : ce rendu a sa propre fabrique d'elements. */
+function frenchSpaces() {
+  const walk = (node: HastNode & { tagName?: string }) => {
+    if (node.type === "text" && node.value) node.value = keepTogether(node.value);
+    else if (node.tagName !== "code") node.children?.forEach(walk);
+  };
+  return walk;
 }
 
 /** Bloc de code : en-tete discret (langage, copier) sur un panneau sobre. */
@@ -56,6 +67,7 @@ export function Markdown({ text }: { text: string }) {
     <div className="prose-lorakus">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={[frenchSpaces]}
         urlTransform={safeUrl}
         components={{
           a: ({ href, children }) =>

@@ -472,49 +472,6 @@ html:active-view-transition-type(back)::view-transition-new(page) {
   animation-duration: var(--time-in);
   animation-timing-function: var(--ease-sheet);
 }
-/* Souvenirs ajoutes, deplaces ou supprimes : ils glissent vers leur place (withViewTransition). */
-.vt-fact {
-  view-transition-class: fact;
-}
-::view-transition-group(*.fact) {
-  animation-duration: 240ms;
-  animation-timing-function: var(--ease-enter);
-}
-
-/* Section repliable (components/Collapsible.tsx) : la hauteur suit le contenu, sans mesure. */
-.collapsible {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 240ms var(--ease-enter),
-    opacity 180ms var(--ease-enter);
-}
-.collapsible > * {
-  overflow: hidden;
-}
-.collapsible[data-open="true"] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-/*
- * Indice d'action d'une ligne (crayon) : visible au survol ou au focus clavier seulement. Sur
- * ecran tactile, la ligne entiere se touche ; aucune icone ne se repete dans la liste.
- */
-.row-actions {
-  opacity: 0;
-  transition: opacity 150ms var(--ease-enter);
-}
-.group\/row:hover .row-actions,
-.group\/row:focus-visible .row-actions {
-  opacity: 1;
-}
-@media (hover: none) {
-  .row-actions {
-    display: none;
-  }
-}
 
 .no-scrollbar {
   scrollbar-width: none;
@@ -560,9 +517,6 @@ html:active-view-transition-type(back)::view-transition-new(page) {
   .orb::before,
   .shimmer-text {
     animation: none !important;
-  }
-  .collapsible {
-    transition-property: opacity;
   }
 }
 

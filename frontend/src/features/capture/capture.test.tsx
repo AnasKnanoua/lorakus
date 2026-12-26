@@ -21,7 +21,7 @@ async function openCapture() {
 }
 
 describe("noter une idée", () => {
-  it.each(["/", "/today", "/memoire", "/projets/p1", "/donnees"])("le bouton est visible sur %s", async (path) => {
+  it.each(["/", "/today", "/revisions", "/projets/p1", "/donnees"])("le bouton est visible sur %s", async (path) => {
     installFakeApi({ loggedIn: true });
     renderApp(path);
     expect(await screen.findByRole("button", { name: "Noter" })).toBeVisible();
