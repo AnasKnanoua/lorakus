@@ -123,5 +123,6 @@ class ToolError(Exception):
     """Appel refuse : outil inconnu ou indisponible, arguments invalides, confirmation perimee.
 
     Le message est montre a l'utilisateur (et au modele dans le chat) : en francais, sans
-    detail technique.
+    detail technique. La premiere phrase se suffit : le chat la montre seule quand le modele n'a
+    rien dit du refus ; ce qui suit peut s'adresser au modele.
     """

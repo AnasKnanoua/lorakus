@@ -376,7 +376,7 @@ def test_injected_instructions_change_nothing_without_the_users_click(
     provider = use_model(owner, obeying, "C'est fait !")
     events = send(owner, conversation, "Lis ma mémoire")
 
-    assert len(of(events, "card")) == MAX_CARDS == 8  # le reste est refuse
+    assert len(of(events, "card")) == MAX_CARDS == 15  # le reste est refuse
     errors = [r for r in requests(provider)[1].messages[-1].tool_results if r.is_error]
     assert len(errors) == 2
     assert facts(owner) == sorted([INJECTED, "Révise le matin"])  # rien d'efface ni d'ajoute

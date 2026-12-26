@@ -17,6 +17,7 @@ reponse coupee, est dit a l'ecran par le code (PR 64c).
 """
 
 import json
+import re
 import uuid
 from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass, field
@@ -63,7 +64,7 @@ from lorakus_modules.assistant.announced import (
 )
 from lorakus_modules.assistant.config import AssistantConfig
 from lorakus_modules.assistant.models import AssistantConversation, AssistantMessage
-from lorakus_modules.assistant.prompts import PROMPT_VERSION, reports_block, system_prompt
+from lorakus_modules.assistant.prompts import PROMPT_VERSION, inert, reports_block, system_prompt
 
 _TRACER = otel.get_tracer("lorakus.assistant")
 log = structlog.get_logger("lorakus.assistant")
@@ -119,10 +120,14 @@ CHAT_TOOLS: Final = (
     "projects.add_task",
 )
 # Une liste de MAX_CARDS changements, raisonnement compris (meme valeur dans routing.toml).
-MAX_OUTPUT_TOKENS: Final = 2048
-MAX_MODEL_CALLS: Final = 4  # par message ; le dernier appel est sans outil
-MAX_TOOL_CALLS: Final = 12  # par message : des lectures, puis une liste entiere
-NOTE_CHARS: Final = 700
+MAX_OUTPUT_TOKENS: Final = 8192
+# Par message ; le dernier appel est sans outil. Lire, proposer, corriger un refus ou reprendre une
+# demande coupee, puis repondre, avec un tour de marge.
+MAX_MODEL_CALLS: Final = 6
+MAX_TOOL_CALLS: Final = 24  # par message : des lectures, une liste entiere, des corrections
+NOTE_CHARS: Final = 700  # une carte rappelee au modele
+NOTES_CHARS: Final = 6000  # toutes celles d'une reponse : l'historique garde de la place
+NAME_CHARS: Final = 80  # nom d'un element dans la liste de ce qui n'a pas pu etre prepare
 MAX_CARDS: Final = MAX_GROUP  # cartes par message : une liste se valide toujours d'un clic
 # Ecrits par le code a la fin de la reponse, jamais laisses au modele.
 TOO_MANY_CHANGES: Final = (
@@ -130,6 +135,8 @@ TOO_MANY_CHANGES: Final = (
     "S'il en manque, redemande-moi le reste dans un autre message."
 )
 CUT_SHORT: Final = "Ma réponse a été coupée : vérifie qu'il ne manque aucun changement."
+# Suivi d'une ligne par changement refuse, quand le modele n'en a rien dit.
+NOT_READY: Final = "Je n'ai pas pu préparer :"
 PLAN_TOOL: Final = "assistant__plan_today"
 SET_DAY_TOOL: Final = "assistant__set_day"
 # Ce que le modele recoit pour une action mise en attente : jamais l'identifiant de la carte.
@@ -193,6 +200,11 @@ FALLBACKS: Final[dict[str, str]] = {
     # Le modele a fini sans rien ecrire ni proposer : ce n'est pas un bogue de Lorakus.
     "empty": (
         "Je n'ai rien su répondre à ce message. Reformule-le ou réessaie ; il est bien enregistré."
+    ),
+    # Limite de sortie atteinte sans texte ni carte (le raisonnement compte dedans).
+    "cut": (
+        "Ma réponse a été coupée avant le premier mot : je n'ai rien préparé. Redis-le-moi en deux "
+        "messages plus courts."
     ),
     # Le fournisseur a refuse de repondre (stop_reason « refusal »).
     "model_refused": (
@@ -286,7 +298,8 @@ class Counters:
     proposed : les demandes devenues des cartes. Une demande de trop identique a l'une d'elles
     n'est pas un changement perdu. dropped : au moins un changement demande n'a pas de carte.
     waiting : demandes dont la carte attendait deja. failed : cartes demandees et
-    pas faites (refus de l'outil, demande coupee ou de trop).
+    pas faites (refus de l'outil, demande coupee ou de trop). refused : ce que les outils ont
+    refuse et qui n'a pas de carte depuis, une ligne pour l'utilisateur par element.
     """
 
     tools: int = 0
@@ -295,6 +308,7 @@ class Counters:
     failed: int = 0
     acted: int = 0  # actions directes faites (risque button)
     proposed: set[str] = field(default_factory=set[str])
+    refused: dict[str, str] = field(default_factory=dict[str, str])
     dropped: bool = False
 
 
@@ -324,11 +338,29 @@ def wire_definitions(tools: dict[str, ToolSpec]) -> tuple[ToolDefinition, ...]:
     )
 
 
-def card_note(summary: str, status: str) -> str:
+def item_name(arguments: dict[str, Any]) -> str:
+    """Comment nommer ce que le modele demandait : « DM 3 (Maths) ». Vide si rien ne le nomme."""
+
+    def first(*keys: str) -> str:
+        found = next((v for k in keys if isinstance(v := arguments.get(k), str) and v), "")
+        line = inert(found)
+        return line if len(line) <= NAME_CHARS else line[: NAME_CHARS - 1] + "…"
+
+    what, where = first("title", "name", "text", "content"), first("course", "project")
+    return f"{what} ({where})" if what and where else what or where
+
+
+def refusal_line(name: str, error: str) -> str:
+    """Une ligne pour l'utilisateur : la premiere phrase du refus, la suite est pour le modele."""
+    reason = re.split(r"(?<=[.!?])\s", error, maxsplit=1)[0]
+    return f"- {name}. {reason}" if name else f"- {reason}"
+
+
+def card_note(summary: str, status: str, limit: int = NOTE_CHARS) -> str:
     """Rappel, pour le modele, d'une carte d'un message precedent et de son issue."""
     line = " ".join(summary.split())
-    if len(line) > NOTE_CHARS:  # l'historique envoye reste court ; l'ecran, lui, montre tout
-        line = line[: NOTE_CHARS - 1] + "…"
+    if len(line) > limit:  # l'historique envoye reste court ; l'ecran, lui, montre tout
+        line = line[: limit - 1] + "…"
     return f"[Carte proposée : {line} ; {CARD_STATUS_FOR_MODEL.get(status, status)}]"
 
 
@@ -634,13 +666,14 @@ class AssistantService:
         history: list[StoredMessage] = []
         for message in stored:
             content = message.content
+            cards = [action for action in message.actions if action.get("kind") == "card"]
             notes = [
                 card_note(
-                    str(action["summary"]),
-                    statuses.get(uuid.UUID(str(action["confirmation_id"])), "expired"),
+                    str(card["summary"]),
+                    statuses.get(uuid.UUID(str(card["confirmation_id"])), "expired"),
+                    min(NOTE_CHARS, NOTES_CHARS // len(cards)),
                 )
-                for action in message.actions
-                if action.get("kind") == "card"
+                for card in cards
             ]
             if notes:
                 content = "\n\n".join([content, *notes]) if content.strip() else "\n".join(notes)
@@ -722,6 +755,7 @@ class AssistantService:
         counters = Counters()
         cut = False  # une reponse coupee par la limite de sortie
         told = False
+        silent = True  # le dernier appel au modele n'a encore rien ecrit
         # Span de la reponse (PR 40) : pas « courant » (generateur suspendu a chaque morceau),
         # ferme a la fin, client parti compris.
         span = _TRACER.start_span(
@@ -736,6 +770,16 @@ class AssistantService:
             told = True
             notice = TOO_MANY_CHANGES if counters.dropped else CUT_SHORT
             notice = f"\n\n{notice}" if parts else notice
+            parts.append(notice)
+            return Delta(notice)
+
+        def not_ready() -> Delta | None:
+            """Ce que les outils ont refuse, si le modele n'a rien ecrit depuis pour le dire."""
+            if not counters.refused or not silent or status == "fallback":
+                return None
+            lines = "\n".join(counters.refused.values())
+            notice = f"{NOT_READY}\n\n{lines}"
+            notice = f"\n\n{notice}" if "".join(parts).strip() else notice
             parts.append(notice)
             return Delta(notice)
 
@@ -786,6 +830,7 @@ class AssistantService:
                             "tool_choice": "none" if last else "auto",
                         }
                     )
+                    silent = True
                     round_text: list[str] = []
                     uses: list[ToolUse] = []
                     async for event in self._ai.chat_stream(
@@ -799,6 +844,7 @@ class AssistantService:
                             if not round_text and parts and not parts[-1].endswith(("\n", " ")):
                                 parts.append("\n\n")  # texte d'un nouveau tour : un paragraphe
                                 yield Delta("\n\n")
+                            silent = silent and not event.text.strip()
                             round_text.append(event.text)
                             parts.append(event.text)
                             yield Delta(event.text)
@@ -847,11 +893,12 @@ class AssistantService:
                 elif missing is not None:
                     parts.append(missing.text)
                     yield missing
-                if not "".join(parts).strip() and not has_card():
+                if not ("".join(parts).strip() or has_card() or counters.refused):
                     # Le modele a fini sans rien ecrire ni proposer. Ce n'est pas un bogue :
                     # gabarit honnete, raison comptee et journalisee (sans contenu).
                     stop = result.stop_reason if result else None
-                    reason = "model_refused" if stop == "refusal" else "empty"
+                    reason = "model_refused" if stop == "refusal" else "cut" if cut else "empty"
+                    told = told or (reason == "cut" and not counters.acted)  # le gabarit le dit
                     log.warning(
                         "assistant_reply_empty",
                         stop_reason=stop,
@@ -881,6 +928,9 @@ class AssistantService:
                 if notice.text:
                     yield notice
 
+            refusals = not_ready()
+            if refusals is not None:
+                yield refusals
             warning = incomplete()
             if warning is not None:
                 yield warning
@@ -904,7 +954,8 @@ class AssistantService:
                 # serait annulee a son tour.
                 status, reason = "interrupted", "client_left"
                 with anyio.CancelScope(shield=True):
-                    if parts or actions:
+                    if parts or actions or counters.refused:
+                        not_ready()
                         incomplete()  # l'avis est garde meme si personne ne l'a vu arriver
                         try:
                             await save()
@@ -935,24 +986,30 @@ class AssistantService:
                 counters.dropped = True
             return _for_model({"erreur": "trop d'actions proposées pour ce message"}), True, None
         label = spec.activity or spec.description
+        name = item_name(use.input)
+        key = f"{spec.name} {name.casefold() or asked}"
         try:
             outcome = await self._tools.call(
                 turn.user_id, spec.name, use.input, turn.ip, origin=turn.origin
             )
         except ToolError as error:
             shown = Activity(spec.name, label, ok=False) if spec.risk in DIRECT else None
-            counters.failed += spec.risk not in DIRECT
+            if spec.risk not in DIRECT:
+                counters.failed += 1
+                counters.refused[key] = refusal_line(name, str(error))
             return _for_model({"erreur": str(error)}), True, shown
         if outcome.confirmation_id is None:
             counters.acted += spec.risk == "button"
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)
         if outcome.already_pending:
             counters.waiting += 1
+            counters.refused.pop(key, None)
             return ALREADY_PENDING_FOR_MODEL, False, None
         if outcome.summary is None or outcome.expires_at is None:  # garanti par ToolRuntime
             return _for_model({"erreur": "action impossible a decrire"}), True, None
         counters.cards += 1
         counters.proposed.add(asked)
+        counters.refused.pop(key, None)  # refuse d'abord, corrige depuis
         card = Card(
             confirmation_id=outcome.confirmation_id,
             tool=spec.name,

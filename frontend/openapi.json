@@ -903,7 +903,7 @@
               "format": "uuid",
               "type": "string"
             },
-            "maxItems": 8,
+            "maxItems": 15,
             "title": "Confirm",
             "type": "array"
           },
@@ -913,7 +913,7 @@
               "format": "uuid",
               "type": "string"
             },
-            "maxItems": 8,
+            "maxItems": 15,
             "title": "Refuse",
             "type": "array"
           }

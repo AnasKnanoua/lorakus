@@ -28,7 +28,7 @@ les autres. Seul un outil `groupable` passe par ce chemin : jamais une action `s
 import json
 import unicodedata
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
@@ -63,7 +63,19 @@ __all__ = [
 ]
 
 CONFIRMATION_TTL: Final = timedelta(minutes=10)
-MAX_GROUP: Final = 8  # lignes d'une liste validee d'un seul clic
+MAX_GROUP: Final = 15  # lignes d'une liste validee d'un seul clic
+# Noms, pour l'utilisateur, des informations communes aux outils (refus d'arguments).
+_FIELD_NAMES: Final = {
+    "due_on": "la date",
+    "course": "le cours",
+    "project": "le projet",
+    "title": "le titre",
+    "name": "le nom",
+    "text": "le texte",
+    "content": "le texte",
+    "minutes": "la durée",
+    "estimate_minutes": "la durée",
+}
 _CHANGED: Final = "Cette action n'est plus possible : sa fonction a changé ou a été désactivée."
 _ALONE: Final = "Cette action se confirme seule, sur sa propre carte."
 _FAILED: Final = "L'action a échoué. Réessaie dans un instant."
@@ -111,6 +123,23 @@ def _clean_summary(text: str) -> str:
     if len(kept) > MAX_SUMMARY_CHARS:
         raise ToolError("Trop long pour une seule carte : propose-le en plusieurs fois.")
     return kept
+
+
+def _invalid(error: ValidationError, known: Collection[str]) -> str:
+    """Ce qui manque, pour l'utilisateur ; puis le nom des champs, pour le modele. Jamais une
+    valeur recue, ni un nom de champ inconnu."""
+    missing: dict[str, None] = {}
+    wrong: dict[str, None] = {}
+    for problem in error.errors(include_url=False, include_context=False):
+        name = str(problem["loc"][0]) if problem["loc"] else ""
+        if name not in known:
+            name = "autre"
+        absent = problem["type"] == "missing" or problem["input"] is None
+        (missing if absent and len(problem["loc"]) == 1 else wrong)[name] = None
+    first = next(iter(missing or wrong))
+    said = _FIELD_NAMES.get(first, "une information")
+    start = f"Il manque {said}." if missing else f"Je n'ai pas compris {said}."
+    return f"{start} Champs à revoir : {', '.join([*missing, *wrong])}."
 
 
 class ToolRuntime:
@@ -398,7 +427,7 @@ class ToolRuntime:
         try:
             return tool, tool.input_model.model_validate(arguments)
         except ValidationError as error:
-            raise ToolError(f"arguments invalides : {error.error_count()} erreur(s)") from error
+            raise ToolError(_invalid(error, tool.input_model.model_fields)) from error
 
     async def _execute(
         self,

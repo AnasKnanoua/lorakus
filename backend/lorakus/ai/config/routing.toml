@@ -20,9 +20,10 @@ max_data_class = "sensitive"  # local, aucune donnee ne sort ; jamais en staging
 [tasks.chat]
 chain = ["anthropic:claude-haiku-5-5", "fake:echo"]
 max_input_tokens = 50000
-# Une liste de 8 changements (PR 64c) tient dans une reponse, raisonnement compris. Une limite,
-# pas une depense : seuls les tokens ecrits sont payes.
-max_output_tokens = 2048
+# Une liste de 15 changements (PR 64c) tient dans une reponse, raisonnement compris : le modele
+# raisonne par defaut et ce raisonnement compte dans la limite. Une limite, pas une depense :
+# seuls les tokens ecrits sont payes (8 192 tokens valent au plus 0,0041 $).
+max_output_tokens = 8192
 
 # Propositions de faits pour la memoire (PR 36) : sortie JSON courte, messages de
 # l'utilisateur seulement. Le faux fournisseur n'y repond jamais en JSON : en developpement

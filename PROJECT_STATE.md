@@ -119,11 +119,12 @@
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
 - PR 64c, plusieurs changements validés d'un clic (`feat`, **déploiement** de l'API et de l'interface, aucune migration, aucune clé), 2026-12-26, D-AE, amendement de l'ADR 0040. Branche `feat/grouped-confirmations` :
-  - Le chat propose jusqu'à 8 changements dans une réponse. À partir de deux, une seule liste : tout est coché, « Valider 3 changements » ou « Tout refuser », puis chaque ligne dit son résultat. Une ligne en échec dit pourquoi et se retente.
+  - Le chat propose jusqu'à 15 changements dans une réponse. À partir de deux, une seule liste : tout est coché, « Valider 3 changements » ou « Tout refuser », puis chaque ligne dit son résultat. Une ligne en échec dit pourquoi et se retente.
   - Suppressions, actions sensibles et annulation de rappel : jamais dans la liste, elles gardent leur carte.
-  - `POST /api/v1/tools/confirmations/decide`, 12 appels d'outils par message, limite de sortie du chat à 2 048 tokens, avis écrit par le code quand un changement manque.
+  - `POST /api/v1/tools/confirmations/decide`, 24 appels d'outils et 6 appels au modèle par message, limite de sortie du chat à 8 192 tokens, avis écrit par le code quand un changement manque.
   - **Réponse vide corrigée** (défaut déjà en production, exécution 51911592426) : une lecture suivie d'aucun texte laissait l'écran vide et enregistrait « Voici ce que je te propose. » sans carte. Le gabarit prévu est affiché et enregistré ; après une action directe réussie, le code dit qu'elle est faite. Pas de relance du modèle : mesurer d'abord.
-  - **Reste** : mesure de tout le banc avec le vrai modèle (60 cas), limite de 2 048 tokens comprise (`eight_changes`) ; essai sur un vrai téléphone.
+  - **Long message** (« Je n'ai rien su répondre », vu par Anas en production avec plusieurs devoirs, cause exacte non prouvée) : une réponse coupée et des ajouts tous refusés ont maintenant chacun leur phrase, qui dit ce qui manque ; un élément incomplet ne retient plus les autres.
+  - **Reste** : mesure de tout le banc avec le vrai modèle (63 cas, dont trois longs messages joués cinq fois) ; essai sur un vrai téléphone. À traiter à part : renvoyer le raisonnement du modèle dans la boucle d'outils (ADR 0040).
 - Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
   - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
@@ -399,7 +400,7 @@
 
 ## Problèmes connus
 
-- Raisonnement par défaut de Claude Haiku 5.5 (2026-12-13) : compté dans la limite de sortie, il peut couper une réponse. Corrigé pour Telegram (`reasoning="off"`) ; restent en `auto` le chat (1 024 tokens, banc 57/57 ; 2 048 depuis la PR 64c, à mesurer) et l'extraction de la mémoire (600 tokens : une extraction coupée ne propose aucun souvenir, sans erreur visible). À mesurer avant d'y toucher : part de `stop_reason=max_tokens` dans les lignes `ai_call` de l'API (Loki).
+- Raisonnement par défaut de Claude Haiku 5.5 (2026-12-13) : compté dans la limite de sortie, il peut couper une réponse. Corrigé pour Telegram (`reasoning="off"`) ; restent en `auto` le chat (1 024 tokens, banc 57/57 ; 8 192 depuis la PR 64c, à mesurer) et l'extraction de la mémoire (600 tokens : une extraction coupée ne propose aucun souvenir, sans erreur visible). À mesurer avant d'y toucher : part de `stop_reason=max_tokens` dans les lignes `ai_call` de l'API (Loki).
 - Banc du chat (2026-12-13, premier passage des cas 22 à 41) : deux cas *quality* ratés, sous l'objectif global déjà atteint (93 %) : `day_by_card` (annonce le cadre du jour enregistré avant la confirmation de la carte) et `split_on_request` (ne propose pas le découpage du TP). À reprendre avec les réponses complètes du rapport, après le correctif de sécurité.
 - Banc du chat : quatre cas ajoutés avec D-AD (`day_proposes_without_hours`, `day_discussed`, `day_refused`, `sergent_proposal_organised`), mesurés avec le vrai modèle le 2026-12-25 : tous réussis.
 - Banc du chat : cas *quality* `sergent_question_asked` raté le 2026-12-21, cause non démontrée ; retiré avec D-AD (la question n'existe plus). Prompt et objectif inchangés. Depuis la PR 63b, le résumé de `model-eval.yml` montre le texte brut des réponses ratées : à lire au prochain passage.

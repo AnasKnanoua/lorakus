@@ -373,7 +373,7 @@ def test_a_full_list_fits_with_the_reads_before_it(owner: TestClient, conversati
         [("confirmed", None)] * MAX_CARDS
     )
     # La limite de sortie atteint bien le modele : celle de la requete et celle du routage.
-    assert Catalog.load().route("chat").max_output_tokens == MAX_OUTPUT_TOKENS == 2048
+    assert Catalog.load().route("chat").max_output_tokens == MAX_OUTPUT_TOKENS == 8192
     assert {r.max_output_tokens for r in requests(provider)} == {MAX_OUTPUT_TOKENS}
 
 
@@ -404,7 +404,7 @@ def test_asking_again_for_a_shown_card_is_not_a_missing_change(
         FakeReply("", tool_calls=_adds(MAX_CARDS)),
         "Valide.",
     )
-    assert text_of(send(owner, conversation, "Huit choses")) == "Valide."
+    assert text_of(send(owner, conversation, "Plein de choses")) == "Valide."
 
 
 def test_a_reply_cut_in_the_middle_never_runs_its_last_request(
@@ -447,7 +447,7 @@ def test_leaving_before_the_end_keeps_the_warning(owner: TestClient, conversatio
 
     async def leave() -> None:
         service = AssistantService(state.database, state.ai, tools=state.tools)
-        turn = await service.start_turn(user, uuid.UUID(conversation), "Neuf", AssistantConfig())
+        turn = await service.start_turn(user, uuid.UUID(conversation), "Trop", AssistantConfig())
         reply = service.play(turn)
         async for event in reply:
             if isinstance(event, Delta):
