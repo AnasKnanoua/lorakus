@@ -31,7 +31,7 @@ export default tseslint.config(
   },
   {
     // Configuration de Vite : executee par Node, typee par tsconfig.node.json.
-    files: ["vite.config.ts", "theme.test.ts"],
+    files: ["vite.config.ts", "theme.test.ts", "motion.test.ts"],
     languageOptions: {
       globals: globals.node,
       parserOptions: { projectService: false, project: "./tsconfig.node.json" },
