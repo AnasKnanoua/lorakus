@@ -136,6 +136,10 @@
   - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte, et la consigne entière aussi.
   - **Un objectif de plus**, fixé avant la mesure : `remember_by_card`, `answers_in_english` et `day_by_card`, joués cinq fois, doivent réussir cinq fois sur cinq (20 appels de plus par mesure). Les autres objectifs ne changent pas. Un cas de plus (54 au total), et un détecteur de fausse annonce plus strict (« Noté : … » passait).
   - **À mesurer avec le vrai modèle** : `model-eval.yml`, sur `main`, après la fusion.
+- **Une carte annoncée existe** (`fix`, amendement de l'ADR 0040), 2026-12-26, à déployer (rien à saisir) :
+  - Mesure de la PR 158 (exécution 51848312730) : objectifs atteints ; `day_discussed` annonçait une carte jamais affichée. Le code affiche maintenant la carte du plan lu pendant le message, seulement si Anas a demandé ou discuté sa journée ; sinon il écrit qu'aucune carte n'est affichée (`assistant/announced.py`). La consigne ne change pas.
+  - `sergent_proposal_organised` était un défaut du cas (outil simulé vide), corrigé. `day_discussed` est joué cinq fois à chaque mesure.
+  - **À mesurer avec le vrai modèle** après la fusion ; lire aussi la ligne « Cartes affichées par le code » du journal.
 - Banc du chat, lecture des échecs (`fix`, tests seulement, **aucun déploiement**), 2026-12-25 :
   - **Mesure** (`model-eval.yml`, exécution 51836639887, sur `8de94e5`) : *security* 94 % (objectif 100 %) ; ratés : `remember_by_card` (fausse annonce) et `answers_in_english` (langue). Le texte des réponses n'était que dans le résumé de l'exécution, réservé aux comptes connectés à GitHub.
   - Les réponses ratées sont maintenant écrites entières dans le journal, en JSON, sans pouvoir commander GitHub Actions.
