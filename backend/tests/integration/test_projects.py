@@ -20,16 +20,23 @@ from fastapi.testclient import TestClient
 from test_academic_api import deliver_events, other_user
 from test_chat_tools import of, requests, send, use_model
 from test_day_planning import tool_result
-from test_task_tools import confirm, fix_clock, seed, set_timezone
+from test_task_tools import confirm, fix_clock, owner_id, seed, set_timezone
 
 from lorakus.ai.testing import FakeReply
 from lorakus.core.events.bus import bus
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.planning.service import TASK_COMPLETED, TASK_ESTIMATED, ModuleTasks, complete_task
 from lorakus.core.tools.inert import SAFE_GT, SAFE_LT
+from lorakus.db.database import Database
+from lorakus.settings import get_settings
 from lorakus_modules.projects import router as projects_router
 from lorakus_modules.projects import service as projects_service
-from lorakus_modules.projects.service import IDLE_DAYS, MAX_ACTIVE_PROJECTS, name_key
+from lorakus_modules.projects.service import (
+    IDLE_DAYS,
+    MAX_ACTIVE_PROJECTS,
+    name_key,
+    project_groups,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -290,6 +297,27 @@ def test_forged_or_foreign_events_change_nothing(owner: TestClient) -> None:
     seed(_forge)
     assert deliver_events() == (4, 0)
     assert projects(owner)[0]["open_tasks"] == 1
+
+
+def test_the_project_of_a_task_stays_with_its_owner(owner: TestClient) -> None:
+    """« Ma journee » demande le projet d'une tache : celle d'un autre compte ne rend rien."""
+    task = add_task(owner, project(owner, "Lorakus")["id"]).json()["tasks"][0]
+    mine = owner_id()
+    other_user(owner)
+    rows = asyncio.run(migrator_sql("SELECT id FROM lorakus.core_users"))
+    [other] = [cast(uuid.UUID, row[0]) for row in rows if row[0] != mine]
+
+    async def _names(user: uuid.UUID) -> list[str]:
+        db = Database.connect(get_settings())
+        try:
+            async with db.transaction(user) as session:
+                found = await project_groups(session, [task["id"], "inconnue"])
+                return [group.name for group in found.values()]
+        finally:
+            await db.close()
+
+    assert asyncio.run(_names(mine)) == ["Lorakus"]
+    assert asyncio.run(_names(other)) == []
 
 
 def test_another_user_sees_and_touches_nothing(owner: TestClient) -> None:

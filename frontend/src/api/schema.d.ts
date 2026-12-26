@@ -2592,6 +2592,19 @@ export interface components {
             /** Actual Minutes */
             actual_minutes?: number | null;
         };
+        /**
+         * TaskGroupOut
+         * @description Le cours ou le projet d'une tache.
+         */
+        TaskGroupOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** TaskIn */
         TaskIn: {
             /** Due On */
@@ -2609,6 +2622,7 @@ export interface components {
             due_on: string | null;
             /** Estimate Minutes */
             estimate_minutes: number | null;
+            group: components["schemas"]["TaskGroupOut"] | null;
             /**
              * Id
              * Format: uuid
@@ -2616,6 +2630,8 @@ export interface components {
             id: string;
             /** Module */
             module: string | null;
+            /** Open Steps */
+            open_steps: number;
             /** Overdue */
             overdue: boolean;
             /** Priority */
