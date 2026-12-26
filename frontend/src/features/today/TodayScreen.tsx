@@ -1,11 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ChevronRight, Sparkles } from "lucide-react";
+import { useState } from "react";
 
 import { clearDay, type DayFrame, type PlannedTask, type Today } from "@/api/planning";
 import { Button } from "@/components/ui/button";
-import { Group, List, type Kind } from "@/components/ui/list";
+import { Fold, Group, KINDS, List, RowTime, TaskRow, type Kind } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
 import { Sheet } from "@/components/ui/sheet";
 import { usePlace } from "@/features/capture/place";
@@ -13,8 +13,9 @@ import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { TopBar } from "@/features/chat/layout";
 import { useStartConversation } from "@/features/chat/startConversation";
 import { cn } from "@/lib/cn";
-import { clockTime, duration, longDate, relativeDay } from "@/lib/format";
-import { todayQuery } from "@/lib/queries";
+import { clockTime, duration, longDate, shortDay } from "@/lib/format";
+import { hues } from "@/lib/hues";
+import { coursesQuery, todayQuery } from "@/lib/queries";
 
 import { blocks, elapsed, names, splitDay, type Moment } from "./moments";
 import { Reminders } from "./Reminders";
@@ -127,27 +128,23 @@ function titleOf(m: Moment): string {
   return m.kind === "event" ? m.entry.title : m.kind === "break" ? m.pause.label : names(m.block.task).title;
 }
 
-/** Tâche d'un cours, d'un projet, ou à soi : sa couleur, la même que dans Mes choses. */
-function kindOf(task: PlannedTask): Kind {
-  return task.module === "academic" ? "course" : task.module === "projects" ? "project" : "plain";
+/** La couleur d'une tâche : celle de son cours, la même que dans Cours ; sinon celle des projets, ou gris. */
+function useKindOf(): (task: PlannedTask) => Kind {
+  const courses = useQuery(coursesQuery).data ?? [];
+  const given = hues(courses.map((c) => c.id));
+  return ({ module, group }) => {
+    if (module === "projects") return "project";
+    if (module !== "academic") return "plain";
+    return (group && given.get(group.id)) ?? "course";
+  };
 }
 
-const RINGS: Record<string, string> = {
-  course: "border-kind-course",
-  project: "border-kind-project",
-  plain: "border-kind-plain",
-};
-
 function dueSoon(task: PlannedTask): string {
-  return task.days_left === null ? "" : relativeDay(task.days_left);
+  return task.due_on === null || task.days_left === null ? "" : shortDay(task.due_on, task.days_left);
 }
 
 const LINE =
   "relative flex min-h-15.5 items-center before:absolute before:inset-x-0 before:left-13 before:top-0 before:h-px before:bg-line first:before:hidden";
-
-function Time({ children }: { children: string }) {
-  return <span className="shrink-0 pr-4 pl-3 text-sm text-ink-muted tabular-nums">{children}</span>;
-}
 
 /** Un créneau ou une pause : un trait à gauche, rien à toucher. */
 function Line({ title, detail, time, kind }: { title: string; detail?: string | null; time: string; kind: "accent" | "plain" }) {
@@ -161,12 +158,11 @@ function Line({ title, detail, time, kind }: { title: string; detail?: string | 
         <span className="block font-medium [overflow-wrap:anywhere]">{title}</span>{" "}
         {detail && <span className="block text-sm text-ink-muted [overflow-wrap:anywhere]">{detail}</span>}
       </span>{" "}
-      <Time>{time}</Time>
+      <RowTime>{time}</RowTime>
     </li>
   );
 }
 
-/** Une tâche : le rond la termine (après une question), le texte dit ce qu'on en sait. */
 function TaskLine({
   task,
   detail,
@@ -178,40 +174,23 @@ function TaskLine({
   time?: string;
   onOpen: (open: OpenTask) => void;
 }) {
+  const kindOf = useKindOf();
   const { title, from } = names(task);
-  const about = [from, detail].filter(Boolean).join(" · ");
   return (
-    <li className={LINE}>
-      <button
-        type="button"
-        aria-label={`Terminer ${title}`}
-        className="grid w-13 shrink-0 place-items-center self-stretch focus-visible:-outline-offset-3"
-        onClick={() => {
-          onOpen({ task, finishing: true });
-        }}
-      >
-        <span aria-hidden="true" className={cn("size-6.5 rounded-full border-2", RINGS[kindOf(task)])} />
-      </button>
-      <button
-        type="button"
-        className="flex min-h-15.5 min-w-0 flex-1 items-center text-left focus-visible:-outline-offset-3"
-        onClick={() => {
-          onOpen({ task, finishing: false });
-        }}
-      >
-        <span className="min-w-0 flex-1 py-2.5">
-          <span className="block font-medium [overflow-wrap:anywhere]">{title}</span>{" "}
-          {(about !== "" || task.overdue) && (
-            <span className="block text-sm text-ink-muted">
-              {about}
-              {about !== "" && task.overdue && " · "}
-              {task.overdue && <span className="text-danger">en retard</span>}
-            </span>
-          )}
-        </span>{" "}
-        {time && <Time>{time}</Time>}
-      </button>
-    </li>
+    <TaskRow
+      title={title}
+      from={from}
+      detail={detail}
+      late={task.overdue}
+      time={time}
+      kind={kindOf(task)}
+      onFinish={() => {
+        onOpen({ task, finishing: true });
+      }}
+      onOpen={() => {
+        onOpen({ task, finishing: false });
+      }}
+    />
   );
 }
 
@@ -242,13 +221,14 @@ function MomentLine({
 
 /** Maintenant : le seul bloc de couleur de la page. Un travail proposé se termine d'ici. */
 function Live({ moment, data, onOpen }: { moment: Moment; data: Today; onOpen: (open: OpenTask) => void }) {
+  const kindOf = useKindOf();
   const task = moment.kind === "block" ? moment.block.task : undefined;
   return (
     <section
       aria-label="Maintenant"
       className={cn(
         "rounded-[1.75rem] p-5 text-kind-ink",
-        task && kindOf(task) === "course" ? "bg-kind-course" : moment.kind === "break" ? "bg-kind-plain" : "bg-kind-project",
+        task ? KINDS[kindOf(task)] : moment.kind === "break" ? KINDS.plain : KINDS.project,
       )}
     >
       <p className="font-medium">
@@ -305,23 +285,6 @@ function Late({ tasks, onOpen }: { tasks: PlannedTask[]; onOpen: (open: OpenTask
         </div>
       </Sheet>
     </Dialog.Root>
-  );
-}
-
-/** Ce qui ne presse pas : une ligne et un nombre, ouvert d'un appui. */
-function Fold({ title, count, help, children }: { title: string; count: number; help?: string; children: ReactNode }) {
-  if (count === 0) return null;
-  return (
-    <details className="group overflow-hidden rounded-card bg-raised">
-      <summary className="flex min-h-15 cursor-pointer list-none items-center gap-2 px-4 font-medium focus-visible:-outline-offset-3 [&::-webkit-details-marker]:hidden">
-        <span className="flex-1">{title}</span> <span className="text-sm text-ink-muted tabular-nums">{count}</span>
-        <ChevronDown aria-hidden="true" className="size-5 text-ink-muted transition-transform group-open:rotate-180" />
-      </summary>
-      {help && <p className="px-4 pb-2 text-sm text-ink-muted">{help}</p>}
-      <ul aria-label={title} className="border-t border-line">
-        {children}
-      </ul>
-    </details>
   );
 }
 

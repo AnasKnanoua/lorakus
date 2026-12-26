@@ -7,16 +7,21 @@ import { Sheet } from "@/components/ui/sheet";
 import { cn } from "@/lib/cn";
 import { inConversation } from "@/navigation";
 
-import { CaptureForm, EMPTY, TITLES, type Draft } from "./CaptureForm";
+import { CaptureForm, EMPTY, TITLES, type Draft, type Kind } from "./CaptureForm";
 import { usePlace } from "./place";
 import { MARGIN_PX, useLongPressMove } from "./useLongPressMove";
 
 const NOTED_MS = 2500;
 const HEIGHT_PX = 58;
 
+/** Les pages qui disent déjà quoi noter : le bouton porte ce mot, et la feuille ne le demande plus. */
+const FIXED: Readonly<Record<string, { kind: Kind; label: string }>> = {
+  "/academic": { kind: "homework", label: "Devoir" },
+};
+
 /**
  * « Noter » (PR 62, D-AC), sur chaque page sauf dans une conversation, où l'on écrit déjà : un
- * appui, la phrase, « Noter ». Une idée par défaut ; sur la page Cours, un devoir. Aucune carte
+ * appui, la phrase, « Noter ». Une idée par défaut ; ce que la page contient dans `FIXED`. Aucune carte
  * de confirmation : c'est l'utilisateur lui-même qui écrit (D6).
  *
  * Un appui long le déplace (useLongPressMove) ; Réglages le change de côté sans geste. Il est posé
@@ -25,7 +30,7 @@ const HEIGHT_PX = 58;
  */
 export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const path = useRouterState({ select: (state) => state.location.pathname });
-  const homework = path === "/academic";
+  const fixed = FIXED[path];
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [noted, setNoted] = useState<string | null>(null);
   const place = usePlace();
@@ -43,8 +48,12 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
     };
   }, [noted]);
 
-  const shown: Draft = homework ? { ...draft, kind: "homework" } : draft;
-  const Icon = homework ? Plus : Lightbulb;
+  const shown: Draft = {
+    ...draft,
+    kind: fixed?.kind ?? draft.kind,
+    exam: fixed?.kind === "homework" && draft.exam, // le choix n'est montré que dans Cours
+  };
+  const Icon = fixed ? Plus : Lightbulb;
   if (inConversation(path)) return null;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -60,12 +69,12 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
           className={cn(
             "absolute z-30 flex touch-none items-center gap-2 rounded-full pr-5 pl-4 font-semibold shadow-float select-none",
             "transition-[scale,box-shadow] duration-200 active:scale-[0.97] data-lifted:scale-[1.14]",
-            homework ? "bg-accent text-accent-ink" : "bg-raised text-kind-idea dark:bg-soft",
+            fixed ? "bg-accent text-accent-ink" : "bg-raised text-kind-idea dark:bg-soft",
           )}
           {...handlers}
         >
           <Icon aria-hidden="true" className="size-6.5" />
-          {homework ? "Devoir" : "Noter"}
+          {fixed?.label ?? "Noter"}
         </button>
       </Dialog.Trigger>
       {noted !== null && (
@@ -79,7 +88,7 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
       <Sheet title={TITLES[shown.kind]} hideTitle>
         <CaptureForm
           draft={shown}
-          fixed={homework}
+          fixed={fixed !== undefined}
           onChange={(next) => {
             setDraft((now) => ({ ...now, ...next }));
           }}

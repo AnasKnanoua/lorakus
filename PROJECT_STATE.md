@@ -127,6 +127,7 @@
   2. Navigation : barre du bas (Ma journée, Quoi faire, Mes choses, Discuter), accueil Mes choses, pages Discuter, Réglages et Résumé du matin (qui ne sonne pas, ADR 0042).
   3. « Noter » : idée, devoir ou projet ; un appui long déplace le bouton. Un devoir sans cours reste impossible (65c).
   4. Ma journée : maintenant, les retards en une ligne, puis la suite. Un seul rappel affiché ; un rappel replié n'est pas marqué vu, donc sa notification part. Le nom du cours ou du projet et le nombre d'étapes viennent du serveur (`group`, `open_steps`).
+  5. Cours : trois listes par urgence, le détail au toucher, une couleur par cours. Le serveur ne relie pas un devoir à son rappel.
 - Consigne du chat, langue et cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-25, amendement de l'ADR 0040 :
   - **Mesure** (exécution 51843037474, sur `fa93fd4`) : objectifs atteints, mais deux vraies fautes du modèle, lues dans le journal : une réponse en français à une question en anglais (deux mesures de suite), et « C'est noté : tu travailles aujourd'hui de 15 h à 3 h » avant la confirmation de la carte (déjà vu le 2026-12-13).
   - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte, et la consigne entière aussi.

@@ -26,6 +26,22 @@ export function weekday(iso: string): string {
   return new Intl.DateTimeFormat("fr-FR", { weekday: "long" }).format(new Date(year, month - 1, day));
 }
 
+/** Jours de `from` à `to` (AAAA-MM-JJ), sans fuseau. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/**
+ * Une date au bout d'une ligne : « hier », « vendredi » à moins d'une semaine, sinon « 25 nov. ».
+ * `daysLeft` absent : le jour du serveur n'est pas connu, la date seule.
+ */
+export function shortDay(iso: string, daysLeft?: number): string {
+  if (daysLeft !== undefined && Math.abs(daysLeft) <= 1) return relativeDay(daysLeft);
+  if (daysLeft !== undefined && Math.abs(daysLeft) < 7) return weekday(iso);
+  const [year = 0, month = 1, day = 1] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(new Date(year, month - 1, day));
+}
+
 /** « aujourd'hui », « demain », « dans 3 jours », « hier », « il y a 2 jours ». */
 export function relativeDay(daysLeft: number): string {
   if (daysLeft === 0) return "aujourd'hui";
