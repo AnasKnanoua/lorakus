@@ -2953,6 +2953,26 @@
         "title": "TaskDoneIn",
         "type": "object"
       },
+      "TaskGroupOut": {
+        "description": "Le cours ou le projet d'une tache.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TaskGroupOut",
+        "type": "object"
+      },
       "TaskIn": {
         "additionalProperties": false,
         "properties": {
@@ -3030,6 +3050,16 @@
             ],
             "title": "Estimate Minutes"
           },
+          "group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskGroupOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3045,6 +3075,10 @@
               }
             ],
             "title": "Module"
+          },
+          "open_steps": {
+            "title": "Open Steps",
+            "type": "integer"
           },
           "overdue": {
             "title": "Overdue",
@@ -3067,7 +3101,9 @@
           "overdue",
           "estimate_minutes",
           "priority",
-          "module"
+          "module",
+          "group",
+          "open_steps"
         ],
         "title": "TaskOut",
         "type": "object"
