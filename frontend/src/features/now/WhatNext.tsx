@@ -29,7 +29,7 @@ export function WhatNext() {
   const task = fresh ?? shown;
   if (task === null && next.isFetching) {
     return (
-      <p className="text-ink-faint" aria-busy="true">
+      <p className="text-ink-muted" aria-busy="true">
         Chargement…
       </p>
     );
@@ -37,7 +37,7 @@ export function WhatNext() {
   if (task === null && next.data === undefined) {
     return (
       <div className="flex flex-col gap-5">
-        <p role="alert" className="text-md text-danger">
+        <p role="alert" className="text-base text-danger">
           Impossible de choisir une tâche. Vérifie ta connexion.
         </p>
         <Button className={MAIN} onClick={() => void next.refetch()}>
@@ -143,7 +143,7 @@ function Suggestion({
   if (step === "started") {
     return (
       <Panel title="C'est parti." moved>
-        <p className="text-md text-ink-muted [overflow-wrap:anywhere]">
+        <p className="text-base text-ink-muted [overflow-wrap:anywhere]">
           {task.title}. {silenced && "Plus de notification pour ce rappel. "}Tu peux fermer Lorakus.
         </p>
         {finishButton(MAIN, "primary")}
@@ -153,13 +153,13 @@ function Suggestion({
   }
   return (
     <Panel title={task.title} moved={moved || back}>
-      <div className="flex flex-col gap-1 text-md text-ink-muted [overflow-wrap:anywhere]">
+      <div className="flex flex-col gap-1 text-base text-ink-muted [overflow-wrap:anywhere]">
         {/* Pas pour maintenant : l'heure du plan, écrite par le serveur. */}
         {task.planned !== null && <p>{task.planned}</p>}
         {task.part_of !== null && <p>Étape de « {task.part_of} ».</p>}
         <p>
-          <span className={task.overdue ? "text-danger" : undefined}>{task.reason}</span>
-          {task.estimate_minutes !== null && ` Environ ${duration(task.estimate_minutes)}.`}
+          <span className={cn("block", task.overdue && "text-danger")}>{task.reason}</span>{" "}
+          {task.estimate_minutes !== null && `Environ ${duration(task.estimate_minutes)}.`}
         </p>
       </div>
       <div className="flex flex-col gap-2">
@@ -196,7 +196,7 @@ function Nothing({ moved }: { moved: boolean }) {
   const other = cn(buttonVariants({ variant: "secondary" }), SIDE);
   return (
     <Panel title="Rien à faire pour l'instant." moved={moved}>
-      <p className="text-md text-ink-muted">Aucune tâche ouverte. Quelque chose en tête ? Note-le.</p>
+      <p className="text-base text-ink-muted">Aucune tâche ouverte. Quelque chose en tête ? Note-le.</p>
       <div className="flex flex-col gap-2">
         <Button className={MAIN} onClick={openCapture}>
           Noter une idée

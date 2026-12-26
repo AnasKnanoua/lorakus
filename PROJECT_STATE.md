@@ -132,6 +132,7 @@
   7. Mobile et mouvement : tout en 300 ms au plus, une chose repart par où elle est venue ; une feuille se tire vers le bas ou se ferme par le geste « retour ».
   8. Calendriers, Révisions, Mémoire : une ligne par chose, le détail dans une feuille.
   9. Conversation : messages en bleu, réponses sur toute la largeur, trois phrases prêtes au départ.
+  10. Ordinateur et nettoyage.
 - Consigne du chat, langue et cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-25, amendement de l'ADR 0040 :
   - **Mesure** (exécution 51843037474, sur `fa93fd4`) : objectifs atteints, mais deux vraies fautes du modèle, lues dans le journal : une réponse en français à une question en anglais (deux mesures de suite), et « C'est noté : tu travailles aujourd'hui de 15 h à 3 h » avant la confirmation de la carte (déjà vu le 2026-12-13).
   - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte, et la consigne entière aussi.

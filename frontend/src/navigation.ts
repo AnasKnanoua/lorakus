@@ -1,6 +1,5 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  Brain,
   CalendarSync,
   CirclePlay,
   FolderKanban,
@@ -93,6 +92,12 @@ function above(path: string): string[] {
   return parent ? [parent.to, ...above(parent.to)] : [];
 }
 
+/** La ligne de la barre laterale a allumer : la page elle-meme, sinon celle au-dessus qui y figure. */
+export function sidebarPlace(path: string): string | undefined {
+  const rows: string[] = [...NAV_ITEMS.map((item) => item.to), "/reglages"];
+  return [path, ...above(path)].find((page) => rows.includes(page));
+}
+
 export type Move = "enter" | "back" | "compose";
 
 /**
@@ -114,7 +119,7 @@ export function moveBetween(from: string, to: string, undo = false): Move | null
 export interface NavItem {
   id: string;
   label: string;
-  to: "/today" | "/maintenant" | "/" | "/memoire" | "/academic" | "/projets" | "/calendriers";
+  to: "/today" | "/maintenant" | "/" | "/academic" | "/projets" | "/calendriers";
   icon: LucideIcon;
 }
 
@@ -122,7 +127,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "today", label: "Ma journée", to: "/today", icon: Sun },
   { id: "now", label: "Quoi faire", to: "/maintenant", icon: CirclePlay },
   { id: "things", label: "Mes choses", to: "/", icon: LayoutGrid },
-  { id: "memory", label: "Mémoire", to: "/memoire", icon: Brain },
   { id: "academic", label: "Cours", to: "/academic", icon: GraduationCap },
   { id: "projects", label: "Projets", to: "/projets", icon: FolderKanban },
   { id: "calendars", label: "Calendriers", to: "/calendriers", icon: CalendarSync },

@@ -42,10 +42,10 @@ export function CopyButton({
     <>
       <Button
         variant="quiet"
-        size={showLabel ? "sm" : "icon-sm"}
+        size={showLabel ? "sm" : "icon"}
         aria-label={showLabel ? undefined : label}
         onClick={() => void copy()}
-        className={cn(showLabel && "h-7 px-2 text-xs", className)}
+        className={cn(showLabel && "px-3", className)}
       >
         <Icon aria-hidden="true" className={cn(copied && "text-accent")} />
         {showLabel && <span>{copied ? "Copié" : label}</span>}

@@ -18,7 +18,7 @@ import { duration, longDate, relativeDay } from "@/lib/format";
 import { accountSettingsQuery, reminderQuery } from "@/lib/queries";
 
 import { Later } from "./Later";
-import { DayLink, Failure, Finishing, MAIN, Message, Panel, SIDE, SMALL } from "./parts";
+import { DayLink, Failure, Finishing, MAIN, Message, Panel, SIDE } from "./parts";
 import { WhatNext } from "./WhatNext";
 
 /**
@@ -49,7 +49,7 @@ function Arrival({ id }: { id: string }) {
   const reminder = useQuery(reminderQuery(id));
   if (reminder.isPending) {
     return (
-      <p className="text-ink-faint" aria-busy="true">
+      <p className="text-ink-muted" aria-busy="true">
         Chargement…
       </p>
     );
@@ -61,7 +61,7 @@ function Arrival({ id }: { id: string }) {
     }
     return (
       <div className="flex flex-col gap-5">
-        <p role="alert" className="text-md text-danger">
+        <p role="alert" className="text-base text-danger">
           Impossible de charger ce rappel. Vérifie ta connexion.
         </p>
         <Button className={MAIN} onClick={() => void reminder.refetch()}>
@@ -128,7 +128,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
   );
   const footer = (
     <div className="flex flex-wrap items-center justify-center gap-1">
-      {timeZone && <WhyDialog reminder={reminder} timeZone={timeZone} className={SMALL} />}
+      {timeZone && <WhyDialog reminder={reminder} timeZone={timeZone} />}
       <DayLink />
     </div>
   );
@@ -145,7 +145,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
     }
     return (
       <Panel title={reminder.title}>
-        <p className="text-md text-ink-muted [overflow-wrap:anywhere]">{reminder.body}</p>
+        <p className="text-base text-ink-muted [overflow-wrap:anywhere]">{reminder.body}</p>
         <div className="flex flex-col gap-2">
           <Button
             className={MAIN}
@@ -197,7 +197,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
   if (step === "started") {
     return (
       <Panel title="C'est parti." moved>
-        <p className="text-md text-ink-muted [overflow-wrap:anywhere]">
+        <p className="text-base text-ink-muted [overflow-wrap:anywhere]">
           {task.title}. Plus de notification pour ce rappel, tu peux fermer Lorakus.
         </p>
         {finishButton(true)}
@@ -239,7 +239,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
 function Due({ task }: { task: ReminderTask }) {
   const late = task.days_left !== null && task.days_left < 0;
   return (
-    <p className="text-md text-ink-muted">
+    <p className="text-base text-ink-muted">
       {task.due_on !== null && task.days_left !== null && (
         <span className={late ? "text-danger" : undefined}>
           {`${late ? "En retard, c'était pour" : "Pour"} ${longDate(task.due_on)}, ${relativeDay(task.days_left)}.`}

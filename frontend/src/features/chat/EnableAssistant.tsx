@@ -15,7 +15,7 @@ export function EnableAssistant() {
     <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden px-6 pb-[10vh]">
       <div className="relative flex max-w-md animate-fade-up flex-col items-center gap-4 text-center">
         <Orb thinking={enable.isPending} className="size-11" />
-        <h1 className="text-[1.5rem] font-semibold tracking-[-0.02em]">Active ton assistant</h1>
+        <h1 className="text-2xl font-bold">Active ton assistant</h1>
         <p className="text-ink-muted">
           Une seule fois, pour discuter avec Lorakus. Tes conversations restent privées, et tu
           peux le désactiver à tout moment.

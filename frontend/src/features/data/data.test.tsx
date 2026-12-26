@@ -1,6 +1,6 @@
 /**
  * Page « Mes données » (PR 41), contre le faux backend : export avec preuve d'identité,
- * suppression de toutes les conversations, accès depuis la barre latérale, accessibilité.
+ * suppression de toutes les conversations, accès depuis Réglages, accessibilité.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -118,15 +118,14 @@ describe("mes données", () => {
     expect(screen.queryByRole("form", { name: "Confirme ton identité" })).toBeNull();
   });
 
-  it("s'ouvre depuis l'icône du pied de la barre latérale", async () => {
+  it("s'ouvre depuis Réglages", async () => {
     installFakeApi({ loggedIn: true });
-    renderApp("/");
+    renderApp("/reglages");
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("link", { name: "Mes données" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Mes données" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Mes données" })).toHaveAttribute("aria-current", "page");
   });
 
   it("n'a pas de défaut d'accessibilité détectable", async () => {
