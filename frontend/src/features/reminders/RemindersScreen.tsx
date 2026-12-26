@@ -19,7 +19,7 @@ import { longDate } from "@/lib/format";
 import { upcomingQuery } from "@/lib/queries";
 
 /**
- * Rappels : ce qui va sonner, le plus proche d'abord. Toucher un rappel change son moment ou le
+ * Rappels : ceux à venir, le plus proche d'abord. Toucher un rappel change son moment ou le
  * supprime. Ici on n'en crée pas : on le demande à Lorakus. Un rappel déjà parti est dans Ma journée.
  */
 export function RemindersScreen() {

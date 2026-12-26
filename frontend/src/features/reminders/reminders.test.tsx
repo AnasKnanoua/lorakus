@@ -69,13 +69,13 @@ describe("la page Rappels", () => {
     expect(router.state.location.pathname).toBe("/nouvelle");
   });
 
-  it("montre les réguliers, sans les changer ici, et prévient si rien ne peut sonner", async () => {
-    start(all({ recurring: [REVISION, { ...REVISION, key: "x", text: "Autre", url: "https://ailleurs.example" }], notice: "Aucune notification n'est activée." }));
+  it("montre les réguliers, sans les changer ici, et prévient si les notifications sont coupées", async () => {
+    start(all({ recurring: [REVISION, { ...REVISION, key: "x", text: "Autre", url: "https://ailleurs.example" }], notice: "Les notifications sont coupées : ces rappels n'arriveront pas." }));
     renderApp("/rappels");
     expect(await screen.findByRole("link", { name: "Session de révision tous les jours, à 18:00" })).toHaveAttribute("href", "/revisions");
     // Une adresse d'ailleurs n'est jamais un lien.
     expect(screen.getByText("Autre").closest("a")).toBeNull();
-    expect(screen.getByText("Aucune notification n'est activée.")).toBeVisible();
+    expect(screen.getByText("Les notifications sont coupées : ces rappels n'arriveront pas.")).toBeVisible();
     expect(screen.getByRole("link", { name: "Activer" })).toHaveAttribute("href", "/notifications");
   });
 
@@ -169,7 +169,7 @@ describe("la page Rappels", () => {
   });
 
   it("n'a pas de défaut d'accessibilité détectable, feuille ouverte", async () => {
-    start(all({ recurring: [REVISION], notice: "Aucune notification n'est activée." }));
+    start(all({ recurring: [REVISION], notice: "Les notifications sont coupées : ces rappels n'arriveront pas." }));
     renderApp("/rappels");
     const check = async () => {
       const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
