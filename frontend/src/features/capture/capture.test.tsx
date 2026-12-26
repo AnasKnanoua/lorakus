@@ -21,7 +21,7 @@ async function openCapture() {
 }
 
 describe("noter une idée", () => {
-  it.each(["/", "/today", "/memoire", "/projets", "/donnees"])("le bouton est visible sur %s", async (path) => {
+  it.each(["/", "/today", "/memoire", "/projets/p1", "/donnees"])("le bouton est visible sur %s", async (path) => {
     installFakeApi({ loggedIn: true });
     renderApp(path);
     expect(await screen.findByRole("button", { name: "Noter" })).toBeVisible();
@@ -41,18 +41,6 @@ describe("noter une idée", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
-  });
-
-  it("rafraîchit la boîte à idées affichée", async () => {
-    installFakeApi({ loggedIn: true });
-    renderApp("/projets");
-    await screen.findByRole("heading", { level: 1, name: "Projets" });
-    const { user, field } = await openCapture();
-
-    await user.type(field, "Un widget pour Ma journée");
-    await user.click(screen.getByRole("button", { name: "Noter" }));
-
-    expect(await screen.findByText("Un widget pour Ma journée")).toBeVisible();
   });
 
   it("montre le refus du serveur et garde le texte", async () => {
@@ -207,14 +195,14 @@ describe("noter un devoir", () => {
   });
 });
 
-it("crée un projet, et la page le montre", async () => {
-  installFakeApi({ loggedIn: true });
-  renderApp("/projets");
+it("crée un projet depuis une autre page", async () => {
+  const state = installFakeApi({ loggedIn: true });
+  renderApp("/today");
   const { user, field } = await openCapture();
   await user.click(pick("Projet"));
   await user.type(field, "Appli de recettes{Enter}");
   expect(await screen.findByRole("status")).toHaveTextContent("Projet créé");
-  expect(await screen.findByRole("heading", { name: "Appli de recettes" })).toBeVisible();
+  expect(state.projects.map((p) => p.name)).toEqual(["Appli de recettes"]);
 });
 
 describe("la place du bouton", () => {

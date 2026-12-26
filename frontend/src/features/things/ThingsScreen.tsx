@@ -67,7 +67,6 @@ export function ThingsScreen() {
           />
           <Tile
             to="/projets"
-            hash="en-cours"
             kind="project"
             icon={Folder}
             label="Projets"
@@ -80,7 +79,7 @@ export function ThingsScreen() {
             )}
           />
           <Tile
-            to="/projets"
+            to="/idees"
             kind="idea"
             icon={Lightbulb}
             label="Idées"
@@ -165,14 +164,12 @@ function First({ task }: { task: NextTask }) {
 
 function Tile({
   to,
-  hash,
   kind,
   icon,
   label,
   status,
 }: {
   to: NonNullable<LinkProps["to"]>;
-  hash?: string;
   kind: Kind;
   icon: LucideIcon;
   label: string;
@@ -181,7 +178,6 @@ function Tile({
   return (
     <Link
       to={to}
-      {...(hash ? { hash } : {})}
       className="flex min-h-29 flex-col items-start rounded-[1.375rem] bg-raised px-4 py-3.5 transition-transform duration-150 active:scale-[0.97]"
     >
       <Badge kind={kind} icon={icon} />
