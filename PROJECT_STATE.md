@@ -118,10 +118,14 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- « Organise ma journée » : la carte annoncée est affichée (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-26, amendements des ADR 0026 et 0040 :
+  - Quand le plan venait du rapport du Sergent, la réponse pouvait annoncer une carte puis dire qu'il n'y en avait pas. Le code affiche maintenant la carte de ce plan, avec ses heures exactes ; rien n'est enregistré sans le clic.
+  - Seulement s'il demande sa journée telle quelle : « plutôt ce soir » ou « demain » demandent un nouveau calcul.
+  - **À mesurer avec le vrai modèle** : `sergent_proposal_organised`.
 - Réponses courtes après des cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-26, amendement de l'ADR 0040 :
   - Après des cartes, le chat devrait écrire une phrase au lieu de les recopier : la règle est dans le résultat de chaque carte, plus dans le prompt (`2026-12-26.4`).
   - Un message qui ne fait qu'ajouter n'appelle plus le Sergent. Une question ou une demande sur la journée l'appelle toujours.
-  - **À mesurer avec le vrai modèle**, objectif inchangé. Si elle échoue encore : phrase écrite par le code.
+  - **Mesuré** (exécution 52007670240, `4f52315`) : 3 réponses ratées au lieu de 17, sécurité et qualité atteintes. « Cinq sur cinq » non atteint pour `long_dictation` (4 sur 5, une réponse recopie les cartes) ; objectif gardé, on s'arrête là (ADR 0040).
 - API de la page « Rappels » (`feat`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-26, D-AF, amendement de l'ADR 0044. Branche `feat/reminders-api` :
   - `GET`, `PATCH /{id}` et `DELETE /{id}` sous `/api/v1/reminders` : voir les rappels à venir, en changer l'heure, annuler. L'identifiant change avec l'heure.
   - Le rappel quotidien de révision y figure en lecture, et dans la réponse du chat à « quels sont mes rappels » : avant, le chat ne le citait qu'une fois sa carte sortie.

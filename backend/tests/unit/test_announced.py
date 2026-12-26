@@ -2,9 +2,17 @@
 
 import json
 import time
+from typing import cast
 
 import pytest
 
+from lorakus.core.agents.contract import (
+    Confidence,
+    ReportStatus,
+    SpecialistReport,
+    SuggestedAction,
+)
+from lorakus.core.agents.orchestrator import Consultation
 from lorakus_modules.assistant.announced import (
     NO_CARD_SHOWN,
     NO_NEW_CARD,
@@ -13,6 +21,7 @@ from lorakus_modules.assistant.announced import (
     asks_to_confirm_plan,
     missing_card,
     plan_card,
+    plan_of_reports,
 )
 
 
@@ -160,3 +169,83 @@ def test_a_very_long_text_is_read_quickly(word: str) -> None:
     announces_card(text)
     asks_for_a_plan(text)
     assert time.perf_counter() - start < 1.0
+
+
+CARD = {"day": "aujourd_hui", "start": "13:30", "end": "15:45", "breaks": []}
+
+
+def _consulted(
+    tool: str = "assistant.set_day", classes: tuple[str, ...] = ("personal",), status: str = "ok"
+) -> Consultation:
+    report = SpecialistReport(
+        status=cast(ReportStatus, status),
+        summary="Un plan.",
+        confidence=Confidence(level=1, reason="test"),
+        suggested_actions=[SuggestedAction(tool=tool, arguments=CARD, why="test")],
+    )
+    return Consultation("focus", "Sergent", "day_plan", report, 1, data_classes=classes)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Organise ma journée",
+        "Organise ma journée.",
+        "Tu peux organiser ma journée ?",
+        "Salut ! Planifie-moi ma journée, s'il te plaît.",
+        "Aide-moi à organiser ma journée",
+        "Est-ce que tu peux m'organiser ma journée ?",
+        "Planifie aujourd'hui",
+        "Fais-moi un planning pour aujourd\u2019hui",
+        "Plan my day",
+    ],
+)
+def test_the_plan_of_a_report_is_the_one_he_asks(message: str) -> None:
+    assert plan_of_reports(message, [_consulted()]) == CARD
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # Une question, ou une autre action : aucune demande.
+        "C'est quoi mon programme ?",
+        "Ajoute du pain",
+        # Un autre plan que celui du rapport, calcule pour la journee en cours, sans ses mots.
+        "Plutôt ce soir.",
+        "Organise ma soirée",
+        "Organise ma journée de demain",
+        "Organise mon après-midi",
+        "Organise mon samedi",
+        "Organise ma semaine",
+        "Organise ma journée, pas avant 18 h",
+        "Organise ma journée, je finis à 20h",
+        "Organise ma journée. Moins de travail, je suis fatigué.",
+        "Organise ma journée mais plutôt en fin de journée",
+        "Plan my evening",
+        # Heures en lettres ou floues, contenu, refus, negation, autre objet.
+        "Organise ma journée, je pars à dix-huit heures",
+        "Organise ma journée, je bosse jusqu'à tard",
+        "Organise ma journée après le dîner",
+        "Organise ma fin de journée",
+        "Organise ma journée sans le TP",
+        "Refais mon planning, ça me va pas",
+        "Réorganise ma journée",
+        "N'organise pas ma journée",
+        "Ne planifie rien aujourd'hui",
+        "Organise une réunion avec Paul",
+        "Planifie mon TP",
+        "Organise mes vacances",
+        "",
+    ],
+)
+def test_another_plan_than_the_one_of_the_report_needs_the_tool(message: str) -> None:
+    assert plan_of_reports(message, [_consulted()]) is None
+
+
+def test_only_a_report_the_model_reads_can_carry_the_plan() -> None:
+    ask = "Organise ma journée"
+    assert plan_of_reports(ask, []) is None
+    assert plan_of_reports(ask, [_consulted(classes=())]) is None
+    assert plan_of_reports(ask, [_consulted(status="timeout")]) is None
+    assert plan_of_reports(ask, [_consulted(tool="assistant.delete_task")]) is None
+    assert plan_of_reports(ask, [_consulted(status="partial")]) == CARD

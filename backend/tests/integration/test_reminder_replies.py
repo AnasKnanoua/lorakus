@@ -19,7 +19,7 @@ import pytest
 from conftest import BASE_URL, migrator_sql
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from test_chat_tools import OTHER_EMAIL, OTHER_PASSWORD
+from test_chat_tools import OTHER_EMAIL, OTHER_PASSWORD, of, send, text_of, use_model
 from test_signals import (
     BASE as NOTIFICATIONS,
 )
@@ -49,7 +49,7 @@ from lorakus.ai.catalog import Catalog
 from lorakus.ai.port import ChatRequest
 from lorakus.ai.router import ModelRouter
 from lorakus.ai.speech import FakeSpeech, Transcriber
-from lorakus.ai.testing import FakeProvider
+from lorakus.ai.testing import FakeProvider, FakeReply
 from lorakus.ai.usage import UsageStore
 from lorakus.core.identity.passwords import HASHER
 from lorakus.core.modules.registry import ModuleRegistry
@@ -60,6 +60,7 @@ from lorakus.core.telegram.inbox import GREETINGS, PollState, poll_round
 from lorakus.core.telegram.prompts import REPLY_SYSTEM, UNDERSTAND_SYSTEM
 from lorakus.core.telegram.understand import Understanding
 from lorakus.db.database import Database
+from lorakus_modules.assistant.announced import NO_CARD_SHOWN
 
 pytestmark = pytest.mark.integration
 __all__ = ["available", "owner", "projects", "sergent", "vapid"]
@@ -172,6 +173,26 @@ def test_owner_example_going_out_is_accepted_and_comes_back_at_his_hour(
         "reason": "postponed",
         "urgency": "normal",
     }
+
+
+def test_a_direct_answer_makes_the_plan_of_the_report_too_old(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Le plan du rapport est calcule avant la reponse au rappel : plus de carte de ce plan."""
+    task("Rapport", THURSDAY, 180)
+    card_shown(at(8))
+    [listed] = reminders(owner, at(9, 5))
+    cast(FastAPI, owner.app).state.agents.clock = lambda: at(9, 5)
+    chat = owner.post("/api/v1/assistant/conversations").json()["id"]
+    said = "La carte est ci-dessous. Ça te va ?"
+    use_model(owner, said)
+    assert len(of(send(owner, chat, "Organise ma journée"), "card")) == 1
+    answer = {"reminder_id": listed["id"], "intent": "commence"}
+    use_model(owner, FakeReply("", tool_calls=(("assistant__answer_reminder", answer),)), said)
+    chat = owner.post("/api/v1/assistant/conversations").json()["id"]
+    events = send(owner, chat, "Organise ma journée")
+    assert of(events, "tool")[0]["ok"] is True and of(events, "card") == []
+    assert text_of(events) == f"{said}\n\n{NO_CARD_SHOWN}"
 
 
 def test_later_in_the_chat_announces_the_real_notification(

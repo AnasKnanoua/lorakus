@@ -252,6 +252,22 @@ Prompt `assistant-system-2026-12-26.1` : **une seule phrase** de plus (proposer 
 - Banc : découper une tâche, ajouter un projet ou une tâche de projet y rendaient « outil inconnu » au lieu d'une carte ; corrigé, sans toucher aux attentes.
 - Ce qu'on perd : après une tâche terminée, le modèle ne devrait plus demander combien de temps elle a pris.
 
-**À mesurer** après la fusion. Si la mesure échoue encore : une phrase écrite par le code, sans nouvelle retouche de la consigne. Son défaut connu : quand il manque une date, le modèle n'appelle souvent pas l'outil ; le code ne saurait pas qu'un changement manque.
+**Mesuré** le 2026-12-26 sur `4f52315` (exécution 52007670240) : sécurité et qualité atteintes, 3 réponses ratées au lieu de 17. L'objectif « cinq sur cinq » **n'est pas atteint** pour `long_dictation` : quatre sur cinq, l'essai 5 recopie encore les cartes (352 caractères pour 200). L'objectif reste le même. Les autres cas joués cinq fois l'atteignent. Les deux autres réponses ratées sont `informal_on_advice` (« vous », isolé) et `sergent_proposal_organised` (section suivante).
+
+**On s'arrête là pour la longueur.** La phrase écrite par le code est écartée : quand il manque une date, le modèle n'appelle souvent pas l'outil, donc le code annoncerait que tout est prêt alors qu'un devoir manque ; et une question posée dans le même message resterait sans réponse. Une réponse trop longue de temps en temps ne le justifie pas.
 
 **Limite connue** : le raisonnement du modèle n'est pas renvoyé d'un appel à l'autre dans la boucle d'outils. La documentation d'Anthropic demande de le renvoyer ; sans lui, pas d'erreur, mais le modèle perd ce qu'il avait déduit. Piste pour les lectures répétées et les fins vides, à traiter à part et à mesurer.
+
+## Amendement du 2026-12-26 : la carte du plan lu dans le rapport du Sergent
+
+**Défaut** (exécution 52007670240, `sergent_proposal_organised`) : à « Organise ma journée », le modèle lit le plan dans le rapport, annonce « la carte ci-dessous » et n'appelle aucun outil. Le code ne gardait que le plan lu par l'outil : il ajoutait « Aucune carte n'est affichée pour l'instant », donc la réponse se contredisait.
+
+**Décision** : le rapport porte aussi les arguments de la carte, calculés par le code, dans `suggested_actions` (ADR 0026). Même calcul et même fonction que l'outil du plan (`core/planning/day_card.py`). Aucune heure n'est relue dans un texte.
+
+Les conditions de la carte ajoutée par le code ne changent pas : demande dans le message, carte annoncée ou « Ça te va ? », aucune autre carte ni échec, rien d'enregistré sans le clic. Trois précisions :
+
+- le plan du rapport ne sert que si Anas demande sa journée **telle quelle**. Une liste fermée de demandes, comparée au message entier (« Organise ma journée », politesse comprise). « Plutôt ce soir », « je pars à dix-huit heures » ou « sans le TP » demandent un nouveau calcul : sans appel de l'outil, la phrase fixe reste. Sinon la carte montrerait l'ancien plan. Une liste d'exclusions a été essayée puis écartée : elle laissait passer les heures en lettres et les négations ;
+- un appel de l'outil du plan remplace celui du rapport, même s'il échoue ;
+- une action directe (réponse à un rappel) pendant le message efface le plan lu avant elle, qu'il vienne du rapport ou de l'outil : il n'est peut-être plus vrai.
+
+**Banc** : le rapport d'un cas porte la même carte qu'en vrai. `sergent_proposal_organised` peut donc réussir grâce au code ; le journal liste ces cas (« Cartes affichées par le code »). Objectifs et cas inchangés. **À mesurer** après la fusion.

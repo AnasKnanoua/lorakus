@@ -23,7 +23,8 @@ from lorakus.core.modules.manifest import DataClass
 
 LlmUsage = Literal["none", "formulation", "analysis"]
 ReportStatus = Literal["ok", "partial", "no_data", "timeout", "error"]
-MAX_REPORT_CHARS: Final = 1500  # environ 300 tokens
+MAX_REPORT_CHARS: Final = 1500  # environ 300 tokens : ce que le modele lit
+MAX_ACTIONS_CHARS: Final = 1000  # a part : le modele ne les voit jamais
 _CLASS_RANK: Final = {"public": 0, "personal": 1, "sensitive": 2}
 INTENT: Final = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 
@@ -87,8 +88,10 @@ class SpecialistReport(BaseModel):
             raise ValueError("resume : 3 phrases au plus")
         if self.status == "ok" and self.confidence is None:
             raise ValueError("un rapport 'ok' motive sa confiance")
-        if len(self.model_dump_json()) > MAX_REPORT_CHARS:
+        if len(self.model_dump_json(exclude={"suggested_actions"})) > MAX_REPORT_CHARS:
             raise ValueError(f"rapport trop long (plus de {MAX_REPORT_CHARS} caracteres)")
+        if len(self.model_dump_json(include={"suggested_actions"})) > MAX_ACTIONS_CHARS:
+            raise ValueError(f"actions trop longues (plus de {MAX_ACTIONS_CHARS} caracteres)")
         return self
 
     def exceeds(self, max_class: DataClass) -> bool:

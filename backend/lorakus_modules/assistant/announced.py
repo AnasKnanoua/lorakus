@@ -5,12 +5,13 @@ l'affiche. L'utilisateur la cherche, et ne peut rien confirmer. Une consigne ne 
 l'empecher : apres la reponse, le service
 
 - affiche lui-meme la carte du plan lu pendant ce message, avec les heures exactes du code, si
-  l'utilisateur a demande ou discute sa journee dans ce message ;
+  l'utilisateur a demande ou discute sa journee dans ce message. Le plan vient de l'outil, ou du
+  rapport du Sergent s'il demande sa journee sans rien y changer ;
 - sinon, ecrit qu'aucune carte n'est affichee.
 
 Le modele peut recopier un texte externe (rapport, agenda, souvenir) qui annonce une carte : ce
 texte ne decide de rien. Il faut les mots de l'utilisateur, et la carte ne contient que le
-resultat de l'outil du plan. Le modele choisit toujours les options de cet outil (« pas avant »),
+resultat du calcul du plan. Le modele choisit toujours les options de cet outil (« pas avant »),
 comme pour toute carte : les heures sont ecrites dessus, et rien n'est enregistre sans clic.
 
 Des regles sur le texte, aucun modele. Une erreur de lecture est sans danger : au pire, une carte
@@ -20,7 +21,13 @@ que l'utilisateur ferme, ou une phrase vraie en trop.
 import json
 import re
 import unicodedata
+from collections.abc import Sequence
 from typing import Any, Final, cast
+
+from lorakus.core.agents.orchestrator import Consultation
+from lorakus_modules.assistant.prompts import readable
+
+DAY_TOOL: Final = "assistant.set_day"
 
 # Dit avec le plan, au moment ou le modele choisit entre ecrire et appeler l'outil de la carte.
 NO_CARD_YET: Final = (
@@ -82,6 +89,23 @@ _DISCUSS: Final = re.compile(
     r"je prefere\b|(travaill|boss|revis)\w* (moins|plus)\b|"
     r"(not before|not after|rather|instead|earlier|later)\b"
 )
+# Le rapport du Sergent porte la journee en cours, calculee sans ses mots. Une liste fermee, sur le
+# message entier : « je pars a dix-huit heures », « sans le TP » ou « demain » demandent un nouveau
+# calcul, donc l'outil. Une phrase oubliee ici garde la phrase fixe.
+_POLITE: Final = (
+    r"(salut|bonjour|bonsoir|coucou|hello|hey|lorakus|ok|oui|alors|bon|stp|svp|s'il te plait|"
+    r"please|merci)"
+)
+_AS_IS: Final = re.compile(
+    rf"({_POLITE} )*"
+    r"((est-ce que )?(tu (peux|pourrais)|(peux|pourrais)-tu) |aide-moi a )?(m')?"
+    r"((organise|planifie|prepare|prevois|propose|cale)[rsz]?(-moi)? "
+    r"(ma journee( d'aujourd'hui)?|aujourd'hui)|"
+    r"(fais|faire|propose|proposer)(-moi)? (un|le|mon) (planning|plan|programme)"
+    r"( (du jour|d'aujourd'hui|pour aujourd'hui|de (ma|la) journee|pour (ma|la) journee))?|"
+    r"(organi[sz]e|plan) my day)"
+    rf"( {_POLITE})*"
+)
 _LEAD: Final = re.compile(r"((non|oui|ok|et|mais|alors|bon|plutot|finalement)\b[ ,]*)+")
 
 
@@ -106,6 +130,16 @@ def asks_for_a_plan(message: str) -> bool:
         if "?" not in sentence and re.search(rf"\b({_DISCUSS.pattern})", sentence):
             return True
     return False
+
+
+def plan_of_reports(message: str, consultations: Sequence[Consultation]) -> dict[str, Any] | None:
+    """Les arguments de la carte du plan que le modele lit dans un rapport, calcules par le code ;
+    None s'il ne demande pas exactement ce plan-la."""
+    said = " ".join(re.sub(r"[.!?,;:\n]", " ", " ".join(_sentences(message))).split())
+    if not _AS_IS.fullmatch(said):
+        return None
+    actions = [a for c in consultations if readable(c) for a in c.report.suggested_actions]
+    return next((dict(a.arguments) for a in actions if a.tool == DAY_TOOL), None)
 
 
 def announces_card(text: str) -> bool:

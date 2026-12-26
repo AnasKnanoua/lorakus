@@ -5,7 +5,12 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from lorakus.core.agents.contract import Confidence, SpecialistProfile, SpecialistReport
+from lorakus.core.agents.contract import (
+    Confidence,
+    SpecialistProfile,
+    SpecialistReport,
+    SuggestedAction,
+)
 from lorakus.core.modules.manifest import DataDeclaration, ModuleManifest
 from lorakus.core.modules.registry import ModuleRegistry, ModuleRegistryError
 from lorakus.core.tools.spec import ToolCall, ToolSpec
@@ -53,6 +58,16 @@ def test_report_is_short_and_ok_reports_explain_their_confidence() -> None:
     SpecialistReport(
         status="ok", summary="Fait.", confidence=Confidence(level=0.5, reason="peu de donnees")
     )
+
+
+def test_suggested_actions_are_bounded_apart_from_the_report() -> None:
+    def report(size: int) -> SpecialistReport:
+        action = SuggestedAction(tool="a.b", arguments={"x": "y" * size}, why="z")
+        return SpecialistReport(status="partial", summary="x" * 400, suggested_actions=[action])
+
+    assert report(800).suggested_actions
+    with pytest.raises(ValidationError, match="actions trop longues"):
+        report(1000)
 
 
 def test_profile_rules() -> None:
