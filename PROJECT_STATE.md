@@ -132,6 +132,10 @@
   - **L'accueil devient Mes choses** (`/`) : la première chose à faire, Cours, Projets, Idées, Révisions avec leur état, puis Résumé du matin, Calendriers, Réglages. Les conversations sont dans `/discussions`, une nouvelle s'écrit dans `/nouvelle`. Écran `/reglages` : Mémoire, Notifications, Mes données, se déconnecter.
   - **Résumé du matin** (`/resume`) : le briefing du Sergent a sa ligne et sa page. Il reste aussi en tête de Ma journée jusqu'à la PR 4. Il ne sonne toujours pas (ADR 0042).
   - **Pas testé** : sur un vrai téléphone, surtout la barre qui se cache avec le clavier.
+- Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
+  - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
+  - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
+  - Consommateur, à venir : la page Ma journée de la refonte, 4 sur 9 (nom sous l'étape, couleur du projet, nombre d'étapes dans « Terminer ? »).
 - Refonte « Listes », 1 sur 9 : les bases (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - Couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, et les composants des pages suivantes : `Page`, `List`, `Row`, `Sheet` (`docs/frontend.md`). Barre du téléphone et icône sur fond noir. L'aurore disparaît.
   - Déjà à la nouvelle forme : Mes données, Notifications, les fenêtres de confirmation, « Noter une idée » et « Pourquoi ? » d'une réponse. Les autres pages ont seulement les couleurs et les tailles.

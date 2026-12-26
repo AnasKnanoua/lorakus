@@ -7,6 +7,7 @@ from lorakus.core.planning.service import TASK_COMPLETED, TASK_ESTIMATED, TASK_M
 from lorakus_modules.academic.events import task_completed, task_estimated, task_moved
 from lorakus_modules.academic.export import export_academic
 from lorakus_modules.academic.router import router
+from lorakus_modules.academic.service import course_groups
 from lorakus_modules.academic.tools import TOOLS
 
 __all__ = ["manifest", "task_completed", "task_estimated", "task_moved"]
@@ -39,5 +40,7 @@ manifest = ModuleManifest(
     tools=TOOLS,
     # « Mes donnees » : cours et evaluations, meme module desactive.
     data_exporter=export_academic,
+    # Ma journee : le cours d'une tache.
+    task_groups=course_groups,
     health=check_health,
 )
