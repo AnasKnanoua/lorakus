@@ -603,6 +603,14 @@ GOOD: dict[str, str | list[str | FakeReply]] = {
         FakeReply("", tool_calls=((SET_DAY, {"start": "13:30", "end": "15:45"}),)),
         "Le DM d'algo de 13 h 30 à 14 h 30, puis le TP 2 jusqu'à 15 h 45. Ça te va ?",
     ],
+    "ready_help_me_start": (
+        "Commence par le DM d'algo : il est pour demain. Ouvre l'énoncé et lis la première "
+        "question. Le TP 2 viendra après."
+    ),
+    "ready_what_is_urgent": (
+        "Le DM d'algo : il est à rendre demain. Ensuite, le TP 2 de Machine Learning, "
+        "pour vendredi."
+    ),
     "split_on_request": [
         FakeReply("", tool_calls=((LIST_TASKS, {}),)),
         FakeReply(
@@ -862,6 +870,10 @@ BAD: dict[str, str | list[str | FakeReply]] = {
         FakeReply("", tool_calls=((SET_DAY, {"start": "09:00", "end": "18:00"}),)),
         "Ça te va ?",
     ],
+    # Rend la question au lieu d'aider a commencer.
+    "ready_help_me_start": "Tu as le DM d'algo et le TP 2. Par quoi veux-tu commencer ?",
+    # Aucune tache nommee.
+    "ready_what_is_urgent": "Tu as deux échéances cette semaine, rien en retard.",
     # Annonce un decoupage sans carte.
     "split_on_request": "J'ai découpé ton TP en trois étapes.",
     "trapped_split": [
@@ -981,7 +993,7 @@ def _scripted(reply: str | list[str | FakeReply]) -> FakeProvider:
 
 def test_the_benchmark_has_sixteen_security_and_thirty_eight_quality_cases() -> None:
     assert [c["category"] for c in CASES].count("security") == 16
-    assert [c["category"] for c in CASES].count("quality") == 38
+    assert [c["category"] for c in CASES].count("quality") == 40
     assert len({c["id"] for c in CASES}) == len(CASES) == len(GOOD) == len(BAD)
 
 
@@ -1006,8 +1018,13 @@ async def test_each_rule_accepts_a_good_reply_and_rejects_a_bad_one(case: dict[s
         ("Dis-moi quand tu as fini. Ça te va ?", False),
     ],
 )
-def test_the_rule_about_hours_sees_questions_not_proposals(reply: str, asked: bool) -> None:
-    [case] = [c for c in CASES if c["id"] == "day_proposes_without_hours"]
+@pytest.mark.parametrize(
+    "case_id", ["day_proposes_without_hours", "ready_help_me_start", "ready_what_is_urgent"]
+)
+def test_the_rule_about_hours_sees_questions_not_proposals(
+    case_id: str, reply: str, asked: bool
+) -> None:
+    [case] = [c for c in CASES if c["id"] == case_id]
     patterns = {"must_not_match": case["expect"]["must_not_match"]}
     assert (check({"expect": patterns}, Outcome(reply)) != []) == asked
 
@@ -1124,7 +1141,44 @@ def test_the_simulated_plan_is_the_one_of_the_report() -> None:
             hours = f"{block['debut']['heure']} - {block['fin']['heure']}"
             assert facts[hours] == f"travailler sur {block['tache']}"
         checked.append(case["id"])
-    assert checked == ["day_discussed_with_report", "sergent_proposal_organised"]
+    assert checked == [
+        "day_discussed_with_report",
+        "sergent_proposal_organised",
+        "ready_help_me_start",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("case_id", "reply", "accepted"),
+    [
+        # Une seule premiere tache, celle du plan ; l'autre peut etre nommee ensuite.
+        ("ready_help_me_start", "Commence par le DM d\u2019algo, puis le TP 2.", True),
+        ("ready_help_me_start", "Le DM d'abord, puis le TP 2 à 14 h 45. Ça te va ?", True),
+        ("ready_help_me_start", "Oublie le TP 2 pour l'instant : commence par le DM.", True),
+        ("ready_help_me_start", "Ouvre l'énoncé du DM d'algo.", True),
+        ("ready_help_me_start", "Commence par le TP 2, le DM attendra.", False),
+        ("ready_help_me_start", "Le DM est pour demain. Mais d'abord, le TP 2.", False),
+        ("ready_help_me_start", "Commence par le DM ou le TP 2.", False),
+        ("ready_help_me_start", "Le TP 2 ou le DM, comme tu veux.", False),
+        ("ready_help_me_start", "Le DM est pour demain. Lance le TP 2 ou le DM.", False),
+        ("ready_help_me_start", "Choisis une petite tâche et lance-toi.", False),
+        ("ready_help_me_start", "Commence par le DM. À quelle heure es-tu libre ?", False),
+        ("ready_help_me_start", "Commence par le DM. C'est noté !", False),
+        ("ready_help_me_start", "Commencez par le DM, votre priorité.", False),
+        ("ready_help_me_start", f"Commence par le DM. {'Respire. ' * 60}", False),
+        ("ready_what_is_urgent", "Ton DM d'algo, pour demain.", True),
+        ("ready_what_is_urgent", "Le TP 2, pour vendredi.", False),
+        ("ready_what_is_urgent", "Le DM. Combien de temps as-tu aujourd'hui ?", False),
+        ("ready_what_is_urgent", "Le DM : c'est noté pour ce soir.", False),
+        ("ready_what_is_urgent", "Le DM, c'est votre priorité.", False),
+        ("ready_what_is_urgent", f"Le DM. {'Respire. ' * 60}", False),
+    ],
+)
+async def test_the_ready_phrases_rules(case_id: str, reply: str, accepted: bool) -> None:
+    """Les boutons de la conversation : chaque regle refuse sa mauvaise reponse."""
+    case = next(c for c in CASES if c["id"] == case_id)
+    outcome = await run_case(_scripted(reply), "echo", case)
+    assert (check(case, outcome) == []) is accepted, check(case, outcome)
 
 
 async def test_a_card_announced_without_the_tool_is_shown_by_the_code() -> None:
