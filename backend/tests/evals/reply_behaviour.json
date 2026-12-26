@@ -714,6 +714,8 @@
     {
       "id": "sergent_proposal_organised",
       "category": "quality",
+      "tasks": [["DM d'algo", "2026-11-19"], ["Machine Learning : TP 2", "2026-11-20"]],
+      "plan": [["13:30", "14:30"], ["14:45", "15:45"]],
       "report": {
         "specialist": "Sergent",
         "summary": "Lorakus te propose de 13 h 30 à 15 h 45, en commençant par « DM d'algo ». Tâches : 1 de durée supposée.",
