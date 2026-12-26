@@ -287,6 +287,8 @@ describe("cours", () => {
     await user.click(sheet.getByRole("button", { name: "Ajouter" }));
     expect(await sheet.findByText("Tu as déjà un cours de ce nom.")).toBeVisible();
     await user.click(sheet.getByRole("button", { name: "Fermer" }));
+    const lose = await screen.findByRole("alertdialog", { name: "Fermer sans enregistrer ?" });
+    await user.click(within(lose).getByRole("button", { name: "Fermer" }));
 
     await user.click(await screen.findByRole("button", { name: "Supprimer le cours Machine Learning" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Supprimer « Machine Learning » ?" });

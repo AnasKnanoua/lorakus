@@ -74,6 +74,7 @@ export function LoginScreen() {
             <Input
               id={ids.email}
               type="email"
+              enterKeyHint="next"
               autoComplete="username"
               required
               value={email}
@@ -89,6 +90,7 @@ export function LoginScreen() {
             <Input
               id={ids.password}
               type="password"
+              enterKeyHint={needsCode ? "next" : "go"}
               autoComplete="current-password"
               required
               value={password}
@@ -105,6 +107,7 @@ export function LoginScreen() {
               <Input
                 id={ids.code}
                 inputMode="numeric"
+                enterKeyHint="go"
                 autoComplete="one-time-code"
                 required
                 autoFocus

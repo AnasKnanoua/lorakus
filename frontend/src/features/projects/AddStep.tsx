@@ -51,7 +51,7 @@ export function AddStep({
         onOpenChange(next);
       }}
     >
-      <Sheet title="Ajouter une étape">
+      <Sheet title="Ajouter une étape" keeps>
         <form
           aria-label="Ajouter une étape"
           className="mt-4 flex flex-col gap-4"

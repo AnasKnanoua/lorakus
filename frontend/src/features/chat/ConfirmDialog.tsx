@@ -34,10 +34,13 @@ export function ConfirmDialog({
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Le titre nomme souvent la chose supprimée, oubliée dès la réponse : il reste le temps de la sortie.
+  const [asked, setAsked] = useState(title);
+  if (open && asked !== title) setAsked(title);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       {/* Confirmation definitive, annoncee comme une alerte qui attend une reponse. */}
-      <Sheet alert title={title} description={description}>
+      <Sheet alert title={asked} description={description}>
         {children}
         {failed && (
           <p role="alert" className="mt-3 text-sm text-danger">

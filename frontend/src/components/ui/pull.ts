@@ -48,7 +48,12 @@ interface Drag {
  * est posé, la feuille EST le doigt ; lâchée, elle part ou revient, et peut être reprise en route.
  * `touchmove` et non `pointermove` : lui seul peut choisir entre tirer et faire défiler.
  */
-export function pullToClose(sheet: HTMLElement, scrim: () => HTMLElement | null, close: () => void): () => void {
+export function pullToClose(
+  sheet: HTMLElement,
+  scrim: () => HTMLElement | null,
+  /** `held` : la feuille garde un texte ; elle revient à sa place, et `close` pose la question. */
+  { held, close }: { held: () => boolean; close: () => void },
+): () => void {
   let drag: Drag | null = null;
   let after: ReturnType<typeof setTimeout> | undefined;
 
@@ -110,7 +115,9 @@ export function pullToClose(sheet: HTMLElement, scrim: () => HTMLElement | null,
     const time = first ? event.timeStamp - first.at : 0;
     const speed = first && last && time > 0 && event.timeStamp - last.at < RECENT_MS ? (last.y - first.y) / time : 0;
     const height = sheet.offsetHeight;
-    const leaving = event.type === "touchend" && leaves(now.offset, speed, height);
+    const asked = event.type === "touchend" && leaves(now.offset, speed, height);
+    const leaving = asked && !held();
+    if (asked && !leaving) close();
     if (prefersReducedMotion()) {
       // Sans trajet : elle s'efface là où elle est (styles.css), ou reprend sa place.
       const { transform } = sheet.style;

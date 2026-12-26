@@ -215,6 +215,7 @@ function AddSubscription() {
         required
         autoComplete="off"
         placeholder="Cours METU"
+        enterKeyHint="next"
         onChange={(e) => {
           setName(e.target.value);
         }}

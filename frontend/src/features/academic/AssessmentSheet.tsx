@@ -181,6 +181,7 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
                 value={hours}
                 autoComplete="off"
                 placeholder="1,5"
+                enterKeyHint="next"
                 onChange={(e) => {
                   setHours(e.target.value);
                 }}

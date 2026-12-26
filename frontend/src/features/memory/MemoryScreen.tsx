@@ -123,6 +123,7 @@ export function MemoryScreen() {
                   />
                   <Input
                     type="search"
+                    enterKeyHint="search"
                     value={query}
                     placeholder="Rechercher"
                     onChange={(event) => {

@@ -87,7 +87,7 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
           {noted}
         </p>
       )}
-      <Sheet title={TITLES[shown.kind]} hideTitle>
+      <Sheet title={TITLES[shown.kind]} hideTitle keeps>
         <CaptureForm
           draft={shown}
           fixed={fixed !== undefined}
