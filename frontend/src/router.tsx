@@ -28,6 +28,7 @@ import { MorningScreen } from "@/features/things/MorningScreen";
 import { SettingsScreen } from "@/features/things/SettingsScreen";
 import { ThingsScreen } from "@/features/things/ThingsScreen";
 import { meQuery } from "@/lib/queries";
+import { moveBetween } from "@/navigation";
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -212,8 +213,13 @@ export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
     routeTree,
     context: { queryClient },
     defaultPreload: false,
-    // Fondu bref entre les ecrans ; une nouvelle conversation fait en plus glisser le champ de saisie.
-    defaultViewTransition: true,
+    // Sans la prise en charge des types par le navigateur, la page change sans mouvement (styles.css).
+    defaultViewTransition: {
+      types: ({ fromLocation, toLocation }) => {
+        const move = fromLocation ? moveBetween(fromLocation.pathname, toLocation.pathname) : null;
+        return move === null ? false : [move];
+      },
+    },
     ...(history ? { history } : {}),
   });
 }

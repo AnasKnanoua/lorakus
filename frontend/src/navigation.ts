@@ -87,6 +87,21 @@ export function parentOf(path: string): Parent | undefined {
   return PARENTS[path];
 }
 
+function depth(path: string): number {
+  const parent = parentOf(path);
+  return parent ? 1 + depth(parent.to) : 0;
+}
+
+/**
+ * Le mouvement d'une page a l'autre (styles.css, « Pages »). Entrer et revenir : le meme trajet, en sens
+ * inverse. Rien entre deux endroits de la barre du bas, changes des dizaines de fois par jour.
+ */
+export function moveBetween(from: string, to: string): "enter" | "back" | "compose" | null {
+  if (from === "/nouvelle" && inConversation(to)) return "compose"; // le champ glisse a sa place
+  const step = depth(to) - depth(from);
+  return step === 0 ? null : step > 0 ? "enter" : "back";
+}
+
 /** Barre laterale de l'ordinateur, a plat ; Discuter n'y est pas : les conversations sont juste dessous. */
 export interface NavItem {
   id: string;

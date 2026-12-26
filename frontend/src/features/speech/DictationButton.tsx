@@ -171,7 +171,7 @@ export function DictationButton({
           }
         }}
         className={cn(
-          "grid size-12 shrink-0 place-items-center rounded-full transition-[background-color,color,transform] duration-200",
+          "grid size-12 shrink-0 place-items-center rounded-full transition-[background-color,color,scale]",
           "active:scale-95 disabled:cursor-not-allowed disabled:opacity-60",
           recording ? "bg-danger text-background hover:brightness-110" : "text-ink-muted hover:bg-hover hover:text-ink",
         )}

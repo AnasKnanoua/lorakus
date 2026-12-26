@@ -145,7 +145,7 @@ export function RowButton({
       <button
         type="button"
         className={cn(
-          "flex min-h-15 w-full items-center gap-3 px-4 text-left font-medium transition-colors hover:bg-background focus-visible:-outline-offset-3 disabled:opacity-40 [&_svg]:size-6 [&_svg]:shrink-0",
+          "flex min-h-15 w-full items-center gap-3 px-4 text-left font-medium transition-colors hover:bg-hover focus-visible:-outline-offset-3 disabled:opacity-40 [&_svg]:size-6 [&_svg]:shrink-0",
           tone === "danger" ? "text-danger" : "text-accent",
         )}
         {...props}
@@ -218,7 +218,7 @@ export function TaskRow({
         className="grid w-13 shrink-0 place-items-center self-stretch focus-visible:-outline-offset-3"
         onClick={onFinish}
       >
-        <span aria-hidden="true" className={cn("size-6.5 rounded-full border-2", RINGS[kind])} />
+        <span aria-hidden="true" className={cn("size-6.5 rounded-full border-2 transition-[scale] [button:active>&]:scale-90", RINGS[kind])} />
       </button>
       <button
         type="button"

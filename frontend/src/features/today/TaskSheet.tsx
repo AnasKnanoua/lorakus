@@ -1,11 +1,10 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { completeTask, type PlannedTask } from "@/api/planning";
 import { FinishSheet } from "@/components/FinishSheet";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Sheet } from "@/components/ui/sheet";
+import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { cn } from "@/lib/cn";
 import { duration, longDate, relativeDay } from "@/lib/format";
 import { NAV_ITEMS } from "@/navigation";
@@ -21,14 +20,9 @@ export interface OpenTask {
 /** Une tâche touchée dans Ma journée : ce qu'on en sait, puis « J'ai fini ». */
 export function TaskSheet({ open, onClose }: { open: OpenTask | null; onClose: () => void }) {
   return (
-    <Dialog.Root
-      open={open !== null}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-    >
-      {open && <TaskContent key={open.task.id} {...open} onClose={onClose} />}
-    </Dialog.Root>
+    <SheetFor value={open} onClose={onClose}>
+      {(shown) => <TaskContent {...shown} onClose={onClose} />}
+    </SheetFor>
   );
 }
 

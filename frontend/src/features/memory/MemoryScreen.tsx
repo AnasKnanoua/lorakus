@@ -79,7 +79,7 @@ export function MemoryScreen() {
     <>
       <TopBar />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-24 sm:px-6">
+        <div className="mx-auto flex max-w-2xl flex-col px-5 pb-24 sm:px-6">
           {/* Titre de page dans le contenu, comme sur toutes les pages : grand, serre, une phrase. */}
           <header className="pt-2 pb-6">
             <h1 className="text-2xl font-semibold">Mémoire</h1>

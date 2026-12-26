@@ -85,7 +85,7 @@ export function Composer({
       style={{ viewTransitionName: "composer" }}
       className={cn(
         "group/composer flex items-end gap-1 rounded-[30px] border border-line bg-raised p-1 pl-5 shadow-float",
-        "transition-[border-color,box-shadow] duration-200",
+        "transition-[border-color,box-shadow]",
         // Focus calme : la bordure s'eclaircit a peine, sans halo colore. Le champ est souvent
         // focalise d'office (ecran d'accueil) : un cadre vert permanent attirait l'oeil a tort.
         "focus-within:border-[color-mix(in_srgb,var(--ink)_22%,var(--line))]",
@@ -120,7 +120,7 @@ export function Composer({
         onClick={send}
         disabled={!canSend}
         className={cn(
-          "grid size-12 shrink-0 place-items-center rounded-full transition-[background-color,color,transform] duration-200",
+          "grid size-12 shrink-0 place-items-center rounded-full transition-[background-color,color,scale]",
           "active:scale-95 disabled:cursor-not-allowed",
           canSend ? "bg-accent text-accent-ink hover:brightness-110" : "bg-hover text-ink-faint",
         )}

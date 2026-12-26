@@ -46,7 +46,7 @@ export function RevisionScreen() {
     <>
       <TopBar />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex max-w-2xl flex-col gap-7 px-5 pb-24 sm:px-6">
+        <div className="mx-auto flex max-w-2xl flex-col gap-7 px-5 pb-24 sm:px-6">
           <header className="pt-2">
             <h1 className="text-2xl font-semibold">Révisions</h1>
             <p className="mt-1 text-sm text-ink-faint">Cinq minutes par jour, sur ta page de révision.</p>

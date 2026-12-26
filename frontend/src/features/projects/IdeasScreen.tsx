@@ -1,4 +1,3 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -8,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Fold, List, Row, RowOpen } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
-import { Sheet } from "@/components/ui/sheet";
+import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { TopBar } from "@/features/chat/layout";
 import { ideasQuery } from "@/lib/queries";
@@ -56,14 +55,9 @@ export function IdeasScreen() {
             </>
           )}
         </Loaded>
-        <Dialog.Root
-          open={shown !== null}
-          onOpenChange={(open) => {
-            if (!open) close();
-          }}
-        >
-          {shown && <IdeaSheet key={shown.id} idea={shown} onDone={close} />}
-        </Dialog.Root>
+        <SheetFor value={shown} onClose={close}>
+          {(idea) => <IdeaSheet idea={idea} onDone={close} />}
+        </SheetFor>
       </Page>
     </>
   );
@@ -122,7 +116,7 @@ function IdeaSheet({ idea, onDone }: { idea: Idea; onDone: () => void }) {
         onConfirm={async () => {
           await removeIdea(idea.id);
           onDone();
-          await refresh();
+          void refresh();
         }}
       />
     </Sheet>
