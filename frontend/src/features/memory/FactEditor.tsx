@@ -4,6 +4,7 @@ import { ApiError, errorCode } from "@/api/client";
 import { CATEGORIES, CATEGORY_LABELS, type Category } from "@/api/memory";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
+import { touchScreen } from "@/lib/touch";
 
 export const MAX_FACT_CHARS = 300;
 
@@ -48,7 +49,8 @@ export function FactEditor({
       }}
     >
       <textarea
-        autoFocus
+        // Un souvenir qui existe : on vient souvent le lire ou le supprimer, le clavier cacherait la suite.
+        autoFocus={initialContent === "" || !touchScreen()}
         rows={3}
         maxLength={MAX_FACT_CHARS}
         enterKeyHint="done"

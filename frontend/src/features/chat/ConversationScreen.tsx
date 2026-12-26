@@ -9,8 +9,9 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { conversationQuery } from "@/lib/queries";
 import { displayTitle } from "@/lib/titles";
+import { touchScreen } from "@/lib/touch";
 
-import { Composer, touchScreen } from "./Composer";
+import { Composer } from "./Composer";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { TopBar } from "./layout";
 import { AssistantMessage, UserMessage } from "./MessageItem";
