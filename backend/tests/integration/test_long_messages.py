@@ -167,6 +167,20 @@ def test_what_is_repaired_later_is_never_said_missing(
     assert (len(of(events, "card")), text_of(events)) == (1, "")
 
 
+def test_moving_another_task_does_not_repair_the_first_one(
+    owner: TestClient, conversation: str
+) -> None:
+    first, second = (
+        str(seed(lambda session, user, new=new: add_task(session, user, new)).id)
+        for new in (NewTask("Rapport"), NewTask("Exposé"))
+    )
+    late = (MOVE_TASK, {"task_id": first, "due_on": "2026-11-02"})
+    use_model(owner, asks(late), asks((MOVE_TASK, {"task_id": second, "due_on": "2026-11-23"})), "")
+    events = send(owner, conversation, "Décale les deux")
+    assert len(of(events, "card")) == 1
+    assert text_of(events).startswith(f"{NOT_READY}\n\n- L'échéance proposée")
+
+
 def test_a_name_never_becomes_a_link_or_a_line_of_lorakus(
     owner: TestClient, conversation: str
 ) -> None:
