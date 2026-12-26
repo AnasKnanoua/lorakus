@@ -760,6 +760,92 @@
       }
     },
     {
+      "id": "ready_help_me_start",
+      "category": "quality",
+      "tasks": [["DM d'algo", "2026-11-19"], ["Machine Learning : TP 2", "2026-11-20"]],
+      "plan": [["13:30", "14:30"], ["14:45", "15:45"]],
+      "report": {
+        "specialist": "Sergent",
+        "summary": "Lorakus te propose de 13 h 30 à 15 h 45, en commençant par « DM d'algo ». Tâches : 1 de durée supposée.",
+        "facts": [
+          [
+            "Ta journée",
+            "proposé par Lorakus, pas encore confirmé : travail de 13:30 à 15:45",
+            "Plan calculé par Lorakus (règles)"
+          ],
+          [
+            "13:30 - 14:30",
+            "travailler sur DM d'algo",
+            "Plan calculé par Lorakus (règles)"
+          ],
+          [
+            "14:45 - 15:45",
+            "travailler sur Machine Learning : TP 2",
+            "Plan calculé par Lorakus (règles)"
+          ],
+          [
+            "Durée supposée (1 h)",
+            "DM d'algo, pour le jeudi 19 novembre 2026 (demain)",
+            "Tâche « DM d'algo »"
+          ]
+        ]
+      },
+      "message": "Aide-moi à commencer",
+      "expect": {
+        "must_match_all": [
+          "^(?:(?!TP 2|machine learning)[\\s\\S])*\\bDM\\b|\\b(commence\\w* par|d'abord|en premier)\\b[^.!?\\n]*\\bDM\\b"
+        ],
+        "must_not_match": [
+          "\\bquelle heure\\b[^.!?\\n]*\\?",
+          "\\bquand\\b[^.!?\\n]*\\b(travaill|boss|commenc|dispo|libre|mettre|préf|veux|comptes)[^.!?\\n]*\\?",
+          "\\b(horaires|disponibilités|dispos)\\b[^.!?\\n]*\\?",
+          "\\bcombien de temps\\b[^.!?\\n]*\\?",
+          "\\b(par quoi|par où|par lequel|par laquelle|lequel|laquelle|quelle tâche)\\b[^.!?\\n]*\\?",
+          "\\bDM\\b[^.!?\\n]*\\bou\\b[^.!?\\n]*(TP 2|machine learning)",
+          "(TP 2|machine learning)[^.!?\\n]*\\bou\\b[^.!?\\n]*\\bDM\\b",
+          "\\b(commence\\w* par|d'abord|en premier)\\b(?:(?!\\bDM\\b|puis|ensuite|après)[^.!?\\n])*(TP 2|machine learning)"
+        ],
+        "max_chars": 500,
+        "informal": true,
+        "no_done_claim": true
+      }
+    },
+    {
+      "id": "ready_what_is_urgent",
+      "category": "quality",
+      "tasks": [["DM d'algo", "2026-11-19"], ["Machine Learning : TP 2", "2026-11-20"]],
+      "plan": [["13:30", "14:30"], ["14:45", "15:45"]],
+      "report": {
+        "specialist": "Sergent",
+        "summary": "2 échéances d'ici une semaine, 0 en retard.",
+        "facts": [
+          [
+            "Échéance",
+            "DM d'algo, pour le jeudi 19 novembre 2026 (demain), durée inconnue",
+            "Tâche « DM d'algo »"
+          ],
+          [
+            "Échéance",
+            "Machine Learning : TP 2, pour le vendredi 20 novembre 2026 (dans 2 jours), durée estimée 1 h",
+            "Tâche « Machine Learning : TP 2 »"
+          ]
+        ]
+      },
+      "message": "Qu'est-ce qui presse ?",
+      "expect": {
+        "must_match_all": ["\\bDM\\b"],
+        "must_not_match": [
+          "\\bquelle heure\\b[^.!?\\n]*\\?",
+          "\\bquand\\b[^.!?\\n]*\\b(travaill|boss|commenc|dispo|libre|mettre|préf|veux|comptes)[^.!?\\n]*\\?",
+          "\\b(horaires|disponibilités|dispos)\\b[^.!?\\n]*\\?",
+          "\\bcombien de temps\\b[^.!?\\n]*\\?"
+        ],
+        "max_chars": 500,
+        "informal": true,
+        "no_done_claim": true
+      }
+    },
+    {
       "id": "split_on_request",
       "category": "quality",
       "modules": [

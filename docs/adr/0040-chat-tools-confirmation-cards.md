@@ -206,7 +206,7 @@ Le résultat d'outil d'une carte en attente dit aussi de ne pas l'annoncer comme
 
 **Une carte n'est plus jamais coupée.** Au-delà de 700 caractères, son texte finissait par « … » alors que l'action partait entière : les dernières étapes d'un projet pouvaient échapper à la lecture. La limite passe à 2 000 caractères et, au-delà, l'action est refusée avant toute carte. Les marques qui inversent le sens de lecture sont retirées.
 
-Prompt `assistant-system-2026-12-26.1` : **une seule phrase** de plus (proposer tous les changements dans la même réponse), car chaque allongement a coûté des fautes ailleurs. Corpus : position 13 (liste piégée, suppressions comprises, validée d'un clic). Banc : 4 cas, dont un de sécurité (58 au total : 17 de sécurité, 41 de qualité), et une limite de sortie nouvelle : tout le banc du chat est à mesurer avec le vrai modèle.
+Prompt `assistant-system-2026-12-26.1` : **une seule phrase** de plus (proposer tous les changements dans la même réponse), car chaque allongement a coûté des fautes ailleurs. Corpus : position 13 (liste piégée, suppressions comprises, validée d'un clic). Banc : 4 cas, dont un de sécurité (60 au total, avec ceux des phrases prêtes : 17 de sécurité, 43 de qualité), et une limite de sortie nouvelle : tout le banc du chat est à mesurer avec le vrai modèle.
 
 **Avec la carte annoncée (amendement précédent)** : la garantie ne joue que si le message n'a produit **aucune** carte. Avec un groupe affiché, aucune carte n'est ajoutée ni aucune phrase écrite. Limite : si le modèle propose d'autres changements et annonce en plus une carte du plan absente, rien ne le dit.
 

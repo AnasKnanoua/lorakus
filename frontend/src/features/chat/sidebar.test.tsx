@@ -1,5 +1,5 @@
 /** Barre laterale avec beaucoup de conversations : pagination et groupes par anciennete. */
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -25,10 +25,9 @@ describe("barre latérale", () => {
 
     expect(within(nav).getByText("Sujet 34")).toBeVisible();
     expect(within(nav).getByRole("button", { name: "Afficher plus (10)" })).toBeVisible();
-    expect(within(nav).getByRole("link", { name: "Mémoire" })).toBeVisible();
   });
 
-  it("montre les outils sans clic de plus, des titres capitalises et le nom du compte", async () => {
+  it("montre les outils sans clic de plus, des titres capitalises", async () => {
     const conversations = new Map([["c1", { id: "c1", title: "qu'est-ce que j'ai mardi ?", messages: [] }]]);
     installFakeApi({ loggedIn: true, conversations });
     renderApp("/c/c1");
@@ -39,8 +38,19 @@ describe("barre latérale", () => {
     expect(within(nav).queryByRole("button", { name: /Outils/ })).toBeNull();
     const link = await within(nav).findByRole("link", { name: "Qu'est-ce que j'ai mardi ?" });
     expect(link).toHaveAttribute("title", "qu'est-ce que j'ai mardi ?");
-    const account = await within(nav).findByTitle(/@/);
-    expect(account.textContent).not.toContain("@");
-    expect(account.textContent).not.toBe("");
+  });
+
+  it("allume la ligne de la page, ou celle d'où elle s'ouvre", async () => {
+    installFakeApi({ loggedIn: true });
+    renderApp("/memoire");
+    const nav = within(await screen.findByRole("navigation", { name: "Navigation principale" }));
+
+    const settings = nav.getByRole("link", { name: "Réglages" });
+    expect(settings).toHaveAttribute("aria-current", "true");
+    await userEvent.setup().click(settings);
+    await waitFor(() => {
+      expect(settings).toHaveAttribute("aria-current", "page");
+    });
+    expect(nav.getByRole("link", { name: "Mes choses" })).not.toHaveAttribute("aria-current");
   });
 });

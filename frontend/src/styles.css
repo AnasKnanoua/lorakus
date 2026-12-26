@@ -33,7 +33,6 @@
   --line: #e2e2e7;
   --ink: #000000;
   --ink-muted: #5f5f66;
-  --ink-faint: #5f5f66; /* meme gris : deux niveaux de texte suffisent (a retirer a la fin de la refonte) */
   --accent: #0067d9;
   --accent-ink: #ffffff;
   --accent-soft: #e4effd;
@@ -76,7 +75,6 @@
     --line: #38383b;
     --ink: #ffffff;
     --ink-muted: #a9a9b1;
-    --ink-faint: #a9a9b1;
     --accent: #4da3ff;
     --accent-ink: #00172e;
     --accent-soft: #10294a;
@@ -105,7 +103,6 @@
   --color-line: var(--line);
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
-  --color-ink-faint: var(--ink-faint);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
@@ -140,8 +137,6 @@
   --text-sm--line-height: 1.25rem;
   --text-base: 1.0625rem;
   --text-base--line-height: 1.375rem;
-  --text-md: 1.0625rem; /* comme base (a retirer a la fin de la refonte) */
-  --text-md--line-height: 1.375rem;
   --text-lg: 1.3125rem;
   --text-lg--line-height: 1.5625rem;
   --text-lg--letter-spacing: -0.018em;

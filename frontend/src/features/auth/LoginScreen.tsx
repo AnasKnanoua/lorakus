@@ -61,8 +61,8 @@ export function LoginScreen() {
         <div className="flex flex-col items-center gap-4 pb-2 text-center">
           <Orb thinking={busy} className="size-12" />
           <div>
-            <h1 className="text-[1.625rem] font-semibold tracking-[-0.02em]">Lorakus</h1>
-            <p className="mt-1 text-[0.9375rem] text-ink-muted">Ton assistant personnel.</p>
+            <h1 className="text-2xl font-bold">Lorakus</h1>
+            <p className="mt-1 text-ink-muted">Ton assistant personnel.</p>
           </div>
         </div>
 
@@ -124,7 +124,7 @@ export function LoginScreen() {
         </div>
 
         {error && (
-          <p id={ids.error} role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">
+          <p id={ids.error} role="alert" className="rounded-field bg-danger-soft px-4 py-3 text-sm text-danger">
             {error}
           </p>
         )}

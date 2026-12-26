@@ -63,7 +63,7 @@ export function ConversationScreen() {
           <Link
             to="/nouvelle"
             aria-label="Nouvelle conversation"
-            className={buttonVariants({ variant: "quiet", size: "icon" })}
+            className={buttonVariants({ variant: "quiet", size: "icon", className: "lg:hidden" })}
           >
             <SquarePen aria-hidden="true" className="text-accent" />
           </Link>

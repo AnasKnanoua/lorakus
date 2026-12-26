@@ -40,7 +40,7 @@ export function Later({
   const { what, when, reason } = comebackParts(comeback, timeZone);
   return (
     <>
-      <p role="status" className={cn("text-ink-muted", compact ? "min-w-0 flex-1 text-sm" : "text-md")}>
+      <p role="status" className={cn("text-ink-muted", compact ? "min-w-0 flex-1 text-sm" : "text-base")}>
         {what}
         {when && (
           <>
@@ -79,7 +79,7 @@ export function Later({
               onChange={(event) => {
                 setHour(event.target.value);
               }}
-              className="h-12 flex-1 rounded-2xl"
+              className="h-12 flex-1"
             />
             <Button type="submit" className={SIDE} disabled={change.isPending || hour === ""}>
               Choisir

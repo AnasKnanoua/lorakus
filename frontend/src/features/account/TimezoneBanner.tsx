@@ -41,7 +41,7 @@ export function TimezoneBanner() {
   return (
     <section
       aria-label="Fuseau horaire"
-      className="mx-auto mt-2 mb-1 flex w-[min(100%-2rem,42rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-notice-soft px-4 py-2.5 text-sm text-notice"
+      className="mx-auto mt-2 mb-1 flex w-[min(100%-2rem,42rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-notice-soft px-4 py-2.5 text-sm text-notice"
     >
       <p className="min-w-0 flex-1">
         Ton appareil est à l'heure de{" "}

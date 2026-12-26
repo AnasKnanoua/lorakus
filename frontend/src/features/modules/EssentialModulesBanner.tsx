@@ -40,7 +40,7 @@ function MissingModule({ module }: { module: ModuleState }) {
     <section
       role="alert"
       aria-label={`${module.name} désactivé`}
-      className="mx-auto mt-2 mb-1 flex w-[min(100%-2rem,42rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-notice-soft px-4 py-2.5 text-sm text-notice"
+      className="mx-auto mt-2 mb-1 flex w-[min(100%-2rem,42rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-notice-soft px-4 py-2.5 text-sm text-notice"
     >
       <p className="min-w-0 flex-1">
         <strong className="font-medium">{module.name} : module désactivé.</strong> {module.essential}
