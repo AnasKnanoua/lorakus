@@ -19,15 +19,17 @@ Aucun LLM, aucun appel reseau : des regles et PostgreSQL.
 
 import unicodedata
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Final, Literal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Text, cast, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.identity.service import audit
+from lorakus.core.planning.groups import TaskGroup
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
     EstimateSource,
@@ -236,6 +238,17 @@ async def list_courses(session: AsyncSession) -> list[CourseView]:
         .order_by(Course.name_key, Course.id)
     )
     return [CourseView(c.id, c.name, n, c.created_at) for c, n in rows]
+
+
+async def course_groups(session: AsyncSession, refs: Sequence[str]) -> dict[str, TaskGroup]:
+    """Le cours de chaque tache du planning (manifeste : `task_groups`)."""
+    ref = cast(Assessment.id, Text)
+    rows = await session.execute(
+        select(ref, Course.id, Course.name)
+        .join(Course, Course.id == Assessment.course_id)
+        .where(ref.in_(refs))
+    )
+    return {found: TaskGroup(ident, name) for found, ident, name in rows}
 
 
 async def find_course(session: AsyncSession, name: str) -> CourseView | None:
