@@ -26,6 +26,11 @@ export function weekday(iso: string): string {
   return new Intl.DateTimeFormat("fr-FR", { weekday: "long" }).format(new Date(year, month - 1, day));
 }
 
+/** Le jour `days` jours après `iso` (AAAA-MM-JJ), sans fuseau. */
+export function addDays(iso: string, days: number): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Jours de `from` à `to` (AAAA-MM-JJ), sans fuseau. */
 export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);

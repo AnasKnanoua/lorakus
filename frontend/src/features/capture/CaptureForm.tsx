@@ -1,64 +1,68 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Folder, GraduationCap, Lightbulb, type LucideIcon } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 
 import { AcademicRefusedError, addAssessment } from "@/api/academic";
 import { CaptureRefusedError, captureText } from "@/api/capture";
 import { ApiError, ModuleDisabledError } from "@/api/client";
 import { ProjectsRefusedError, addProject } from "@/api/projects";
+import { DateSheet } from "@/components/DateSheet";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
+import { Choice, Choices } from "@/components/ui/choice";
 import { Input } from "@/components/ui/input";
-import { KindChoice } from "@/features/academic/AssessmentSheet";
+import { CourseSheet } from "@/features/academic/CourseSheet";
 import { DictationButton } from "@/features/speech/DictationButton";
 import { useDictation } from "@/features/speech/useDictation";
 import { cn } from "@/lib/cn";
+import { longDate } from "@/lib/format";
 import { coursesQuery, todayQuery } from "@/lib/queries";
 
-import { dueChoices } from "./due";
+import { readPhrase } from "./phrase";
 
-export type Kind = "idea" | "homework" | "project";
+export type Kind = "idea" | "homework" | "exam" | "project";
+type Missing = "due" | "course";
 
 /** Ce qui est écrit reste écrit quand la feuille se ferme : rien n'est perdu. */
 export interface Draft {
   kind: Kind;
   text: string;
-  /** AAAA-MM-JJ ; vide : pas encore choisi. */
+  /** Choisi au calendrier (AAAA-MM-JJ) : passe avant ce que dit la phrase. Vide : la phrase décide. */
   due: string;
+  /** Choisi dans la liste, de même. */
   course: string | null;
-  /** Un examen plutôt qu'un devoir ; demandé seulement dans Cours. */
-  exam: boolean;
   /** Un projet, en une phrase ; facultatif. */
   about: string;
 }
 
-export const EMPTY: Draft = { kind: "idea", text: "", due: "", course: null, exam: false, about: "" };
+export const EMPTY: Draft = { kind: "idea", text: "", due: "", course: null, about: "" };
 
-/** `max` : les limites du serveur. */
-const KINDS: Record<Kind, { label: string; icon: LucideIcon; ask: string; max: number; done: string; again: string[] }> = {
-  idea: {
-    label: "Idée",
-    icon: Lightbulb,
-    ask: "Quelle idée ?",
-    max: 4096,
-    done: "Idée notée",
-    again: ["projects"],
-  },
+/** `max` : les limites du serveur. `hint` : un exemple, quand la phrase dit plus qu'un nom. */
+const KINDS: Record<Kind, { label: string; ask: string; hint?: string; max: number; done: string; again: string[] }> = {
+  idea: { label: "Idée", ask: "Quelle idée ?", max: 4096, done: "Idée notée", again: ["projects"] },
   homework: {
     label: "Devoir",
-    icon: GraduationCap,
     ask: "Quel devoir ?",
+    hint: "TP de réseaux pour vendredi",
     max: 110,
     done: "Devoir noté",
     again: ["academic", "planning"],
   },
-  project: { label: "Projet", icon: Folder, ask: "Quel projet ?", max: 80, done: "Projet créé", again: ["projects"] },
+  exam: {
+    label: "Examen",
+    ask: "Quel examen ?",
+    hint: "Partiel de réseaux vendredi",
+    max: 110,
+    done: "Examen noté",
+    again: ["academic", "planning"],
+  },
+  project: { label: "Projet", ask: "Quel projet ?", max: 80, done: "Projet créé", again: ["projects"] },
 };
 
 export const TITLES: Record<Kind, string> = {
   idea: "Noter une idée",
   homework: "Noter un devoir",
+  exam: "Noter un examen",
   project: "Noter un projet",
 };
 
@@ -76,31 +80,54 @@ function refusal(error: unknown): string {
 }
 
 /**
- * Une phrase, puis « Noter ». Un devoir demande en plus sa date et son cours, en un appui chacun ;
- * sa durée se dit plus tard, le serveur en suppose une. `fixed` : la page dit déjà quoi noter.
+ * Une phrase, puis « Noter ». D'un devoir ou d'un examen, la phrase dit aussi le jour et le cours
+ * (phrase.ts) ; ce qu'elle ne dit pas se demande au moment de noter. La durée se dit plus tard, le
+ * serveur en suppose une. `kinds` : ce que la page permet de noter.
  */
 export function CaptureForm({
   draft,
   onChange,
-  fixed,
+  kinds,
   onDone,
 }: {
   draft: Draft;
   onChange: (next: Partial<Draft>) => void;
-  fixed: boolean;
+  kinds: readonly Kind[];
   onDone: (said: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errorId = useId();
-  const { kind, text, due, course, exam, about } = draft;
-  const ask = kind === "homework" && exam ? "Quel examen ?" : KINDS[kind].ask;
-  const ready = text.trim() !== "" && (kind !== "homework" || (due !== "" && course !== null));
+  const { kind, text, about } = draft;
+  const { ask, hint = ask, max, done, again } = KINDS[kind];
+  const ready = text.trim() !== "";
+
+  const graded = kind === "homework" || kind === "exam";
+  const courses = useQuery({ ...coursesQuery, enabled: graded }).data ?? [];
+  // Le jour vient du serveur (fuseau du compte) ; sans lui, « vendredi » ne se lit pas.
+  const today = useQuery({ ...todayQuery, enabled: graded }).data?.day;
+  const reading = (words: string) => readPhrase(words, { today, courses, exam: kind === "exam", corrected: draft.due !== "" });
+  const read = reading(text);
+  const due = draft.due || (read.due ?? "");
+  const course = draft.course ?? read.course;
+  const missing: Missing | null = !graded ? null : due === "" ? "due" : course === null ? "course" : null;
+  const [opened, setOpened] = useState<Missing | null>(null);
+  const [noting, setNoting] = useState(false);
+
+  /** Un jour ou un cours écrit après coup remplace celui qui avait été choisi. */
+  function write(words: string) {
+    const next = reading(words);
+    onChange({
+      text: words,
+      ...(next.due !== null && next.due !== read.due && { due: "" }),
+      ...(next.course !== null && next.course !== read.course && { course: null }),
+    });
+  }
 
   const dictation = useDictation({
     onText: (heard) => {
-      onChange({ text: text.trim() === "" ? heard : `${text.trimEnd()} ${heard}` });
+      write(text.trim() === "" ? heard : `${text.trimEnd()} ${heard}`);
     },
     onError: setError,
   });
@@ -109,17 +136,22 @@ export function CaptureForm({
 
   async function submit() {
     if (busy || !ready) return;
+    if (missing) {
+      setNoting(true);
+      setOpened(missing);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       if (kind === "idea") await captureText(text);
       else if (kind === "project") await addProject({ name: text.trim(), description: about.trim() || null });
       else if (course !== null) {
-        const homework = { title: text.trim(), due_on: due, weight: null, estimate_minutes: null };
-        await addAssessment(course, { kind: exam ? "exam" : "assignment", ...homework });
+        const homework = { title: read.title, due_on: due, weight: null, estimate_minutes: null };
+        await addAssessment(course, { kind: kind === "exam" ? "exam" : "assignment", ...homework });
       }
-      onDone(kind === "homework" && exam ? "Examen noté" : KINDS[kind].done);
-      await Promise.all(KINDS[kind].again.map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
+      onDone(done);
+      await Promise.all(again.map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
     } catch (failure) {
       setError(refusal(failure));
     } finally {
@@ -146,47 +178,43 @@ export function CaptureForm({
       <textarea
         autoFocus
         rows={2}
-        maxLength={KINDS[kind].max}
+        maxLength={max}
         enterKeyHint="done"
         aria-label={ask}
-        placeholder={ask}
+        placeholder={hint}
         value={text}
         aria-invalid={error !== null}
         aria-describedby={error ? errorId : undefined}
         onChange={(event) => {
-          onChange({ text: event.target.value });
+          write(event.target.value);
         }}
         onKeyDown={onKeyDown}
         className="w-full resize-none rounded-field bg-soft px-4 py-3 text-lg leading-7 text-ink outline-none placeholder:text-ink-muted focus:shadow-[inset_0_0_0_2px_var(--accent)]"
       />
-      {!fixed && (
-        <div role="group" aria-label="Quoi noter" className="grid grid-cols-3 gap-2">
-          {(Object.keys(KINDS) as Kind[]).map((key) => {
-            const { label, icon: Icon } = KINDS[key];
-            return (
-              <Chip
-                key={key}
-                pressed={key === kind}
-                className="rounded-[0.875rem] px-1"
-                onPress={() => {
-                  setError(null);
-                  onChange({ kind: key });
-                }}
-              >
-                <Icon aria-hidden="true" />
-                {label}
-              </Chip>
-            );
-          })}
-        </div>
-      )}
-      {kind === "homework" && fixed && (
-        <KindChoice
-          kind={exam ? "exam" : "assignment"}
-          onChange={(next) => {
-            onChange({ exam: next === "exam" });
+      {kinds.length > 1 && (
+        <div
+          role="group"
+          aria-label="Quoi noter"
+          className={cn("grid gap-2", kinds.length > 2 ? "grid-cols-4" : "grid-cols-2")}
+          // Le champ garde le focus : le clavier du téléphone ne se ferme pas pour se rouvrir.
+          onMouseDown={(event) => {
+            event.preventDefault();
           }}
-        />
+        >
+          {kinds.map((key) => (
+            <Chip
+              key={key}
+              pressed={key === kind}
+              className="rounded-[0.875rem] px-1"
+              onPress={() => {
+                setError(null);
+                onChange({ kind: key });
+              }}
+            >
+              {KINDS[key].label}
+            </Chip>
+          ))}
+        </div>
       )}
       {kind === "project" && (
         <Input
@@ -200,7 +228,22 @@ export function CaptureForm({
           }}
         />
       )}
-      {kind === "homework" && <HomeworkDetails due={due} course={course} onChange={onChange} />}
+      {graded && (
+        <Understood
+          due={due}
+          course={course}
+          opened={opened}
+          onOpen={(next) => {
+            setNoting(false);
+            setOpened(next);
+          }}
+          onPick={(next) => {
+            onChange(next);
+            // Demandé par « Noter » : la question suivante vient à la suite.
+            setOpened(noting && next.due && course === null ? "course" : null);
+          }}
+        />
+      )}
       {error && (
         <p id={errorId} role="alert" className="text-sm text-danger">
           {error}
@@ -218,85 +261,68 @@ export function CaptureForm({
   );
 }
 
-function HomeworkDetails({
+/** « Pour » et « Cours » : ce que la phrase dit, à corriger d'un appui. */
+function Understood({
   due,
   course,
-  onChange,
+  opened,
+  onOpen,
+  onPick,
 }: {
   due: string;
   course: string | null;
-  onChange: (next: Partial<Draft>) => void;
+  opened: Missing | null;
+  onOpen: (next: Missing | null) => void;
+  onPick: (next: Partial<Draft>) => void;
 }) {
   const courses = useQuery(coursesQuery);
-  // Le jour vient du serveur (fuseau du compte) ; sans lui, la date se choisit au calendrier.
-  const today = useQuery(todayQuery).data?.day;
-  const choices = today ? dueChoices(today) : [];
-  const [other, setOther] = useState(due !== "" && !choices.some((c) => c.iso === due));
-
-  if (courses.error instanceof ModuleDisabledError || courses.data?.length === 0) {
+  if (courses.error instanceof ModuleDisabledError) {
     return (
       <div className="flex items-center justify-between gap-3">
-        <p className="text-ink-muted">Un devoir va avec un cours. Ajoutes-en un d'abord.</p>
+        <p className="text-ink-muted">Active d'abord les cours.</p>
         <Link to="/academic" className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "shrink-0")}>
           Cours
         </Link>
       </div>
     );
   }
+  const toggle = (which: Missing) => (open: boolean) => {
+    onOpen(open ? which : null);
+  };
   return (
     <>
-      <div role="group" aria-label="Pour quand" className="flex flex-wrap gap-2">
-        {choices.map(({ iso, label }) => (
-          <Chip
-            key={iso}
-            pressed={!other && iso === due}
-            onPress={() => {
-              setOther(false);
-              onChange({ due: iso });
-            }}
-          >
-            {label}
-          </Chip>
-        ))}
-        <Chip
-          pressed={other}
+      <Choices>
+        <Choice
+          label="Pour"
+          value={due === "" ? null : longDate(due)}
           onPress={() => {
-            setOther(true);
-            onChange({ due: "" });
+            onOpen("due");
           }}
-        >
-          Autre date
-        </Chip>
-        {other && (
-          <Input
-            type="date"
-            aria-label="Date du devoir"
-            min={today}
-            value={due}
-            onChange={(event) => {
-              onChange({ due: event.target.value });
-            }}
-          />
-        )}
-      </div>
-      <div role="group" aria-label="Cours" className="flex flex-wrap gap-2">
-        {courses.data?.map(({ id, name }) => (
-          <Chip
-            key={id}
-            pressed={id === course}
-            onPress={() => {
-              onChange({ course: id });
-            }}
-          >
-            {name}
-          </Chip>
-        ))}
-        {courses.isError && (
-          <p role="alert" className="text-sm text-danger">
-            Tes cours n'ont pas pu être lus. Vérifie ta connexion.
-          </p>
-        )}
-      </div>
+        />
+        <Choice
+          label="Cours"
+          value={courses.data?.find(({ id }) => id === course)?.name ?? null}
+          onPress={() => {
+            onOpen("course");
+          }}
+        />
+      </Choices>
+      <DateSheet
+        open={opened === "due"}
+        value={due === "" ? null : due}
+        onOpenChange={toggle("due")}
+        onPick={(iso) => {
+          onPick({ due: iso });
+        }}
+      />
+      <CourseSheet
+        open={opened === "course"}
+        value={course}
+        onOpenChange={toggle("course")}
+        onPick={(id) => {
+          onPick({ course: id });
+        }}
+      />
     </>
   );
 }

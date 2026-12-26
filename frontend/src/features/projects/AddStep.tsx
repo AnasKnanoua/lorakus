@@ -3,11 +3,13 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import { addProjectTask, type Project } from "@/api/projects";
+import { DateSheet } from "@/components/DateSheet";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
+import { Choice, Choices } from "@/components/ui/choice";
 import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
-import { duration } from "@/lib/format";
+import { duration, longDate } from "@/lib/format";
 
 import { Alert, useRefresh } from "./shared";
 
@@ -29,15 +31,16 @@ export function AddStep({
   const refresh = useRefresh();
   const field = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
-  const [dueOn, setDueOn] = useState("");
+  const [dueOn, setDueOn] = useState<string | null>(null);
+  const [dating, setDating] = useState(false);
   const [minutes, setMinutes] = useState<number | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const add = useMutation({
-    mutationFn: () => addProjectTask(project.id, { title, due_on: dueOn || null, estimate_minutes: minutes }),
+    mutationFn: () => addProjectTask(project.id, { title, due_on: dueOn, estimate_minutes: minutes }),
     onSuccess: async () => {
       setAdded(title.trim());
       setTitle("");
-      setDueOn("");
+      setDueOn(null);
       setMinutes(null);
       field.current?.focus();
       await refresh();
@@ -74,16 +77,29 @@ export function AddStep({
               setTitle(e.target.value);
             }}
           />
-          <label className="flex items-center gap-3 text-ink-muted">
-            <span className="shrink-0">Pour le</span>
-            <Input
-              type="date"
-              value={dueOn}
-              onChange={(e) => {
-                setDueOn(e.target.value);
+          <Choices>
+            <Choice
+              label="Pour"
+              value={dueOn && longDate(dueOn)}
+              empty="Sans date"
+              onPress={() => {
+                setDating(true);
               }}
             />
-          </label>
+          </Choices>
+          <DateSheet
+            open={dating}
+            value={dueOn}
+            onOpenChange={setDating}
+            onPick={(iso) => {
+              setDueOn(iso);
+              setDating(false);
+            }}
+            onClear={() => {
+              setDueOn(null);
+              setDating(false);
+            }}
+          />
           <div role="group" aria-label="Durée" className="grid grid-cols-4 gap-2">
             {LENGTHS.map((length) => (
               <Chip

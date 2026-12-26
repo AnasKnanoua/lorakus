@@ -235,7 +235,7 @@ describe("un projet", () => {
   });
 
   it("ajoute plusieurs étapes à la suite, avec date et durée ou sans rien de plus", async () => {
-    const state = installFakeApi({ loggedIn: true, projects: [project()] });
+    const state = installFakeApi({ loggedIn: true, projects: [project()], today: emptyToday() });
     renderApp("/projets/p1");
     const user = userEvent.setup();
 
@@ -244,7 +244,13 @@ describe("un projet", () => {
     const field = form.getByLabelText("Quelle étape ?");
     expect(field).toHaveFocus();
     await user.type(field, "Écrire le README");
-    await user.type(form.getByLabelText("Pour le"), "2026-11-25");
+    await user.click(form.getByRole("button", { name: "Pour Sans date" }));
+    await user.click(await screen.findByRole("button", { name: "Demain" }));
+    // Une date facultative se retire comme elle s'est mise.
+    await user.click(await form.findByRole("button", { name: /^Pour jeudi 19 novembre/ }));
+    await user.click(await screen.findByRole("button", { name: "Sans date" }));
+    await user.click(await form.findByRole("button", { name: "Pour Sans date" }));
+    await user.click(await screen.findByRole("button", { name: /^mercredi 25 novembre/ }));
     await user.click(form.getByRole("button", { name: "2 h" }));
     await user.click(form.getByRole("button", { name: "Ajouter" }));
 

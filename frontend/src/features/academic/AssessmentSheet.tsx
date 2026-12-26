@@ -9,9 +9,11 @@ import {
   type Assessment,
   type AssessmentKind,
 } from "@/api/academic";
+import { DateSheet } from "@/components/DateSheet";
 import { FinishSheet } from "@/components/FinishSheet";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
+import { Choice, Choices } from "@/components/ui/choice";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
@@ -113,6 +115,7 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
   const [kind, setKind] = useState<AssessmentKind>(item.kind);
   const [title, setTitle] = useState(item.title);
   const [dueOn, setDueOn] = useState(item.due_on);
+  const [dating, setDating] = useState(false);
   const [hours, setHours] = useState(minutesToHours(item.estimate_minutes));
   const [unclear, setUnclear] = useState(false);
   const hoursField = useRef<HTMLInputElement>(null);
@@ -165,19 +168,25 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
           )}
         </Field>
         <KindChoice kind={kind} onChange={setKind} />
-        <Field label="Pour le">
-          {(id) => (
-            <Input
-              id={id}
-              type="date"
-              value={dueOn}
-              required
-              onChange={(e) => {
-                setDueOn(e.target.value);
-              }}
-            />
-          )}
-        </Field>
+        <Choices>
+          <Choice
+            label="Pour"
+            value={longDate(dueOn)}
+            onPress={() => {
+              setDating(true);
+            }}
+          />
+        </Choices>
+        <DateSheet
+          open={dating}
+          value={dueOn}
+          past
+          onOpenChange={setDating}
+          onPick={(iso) => {
+            setDueOn(iso);
+            setDating(false);
+          }}
+        />
         <div className="grid grid-cols-2 gap-3">
           <Field label="Durée, en heures" error={unclear && "Écris par exemple 1,5 ou 1 h 30 ou 45 min."}>
             {(id, described) => (
@@ -217,7 +226,7 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
             {save.error instanceof AcademicRefusedError ? save.error.message : "Ça n'a pas marché. Réessaie."}
           </p>
         )}
-        <Button type="submit" className="mt-1 w-full" disabled={save.isPending || !title.trim() || !dueOn}>
+        <Button type="submit" className="mt-1 w-full" disabled={save.isPending || !title.trim()}>
           Enregistrer
         </Button>
       </form>
@@ -226,7 +235,7 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
 }
 
 /** Devoir ou examen, les deux visibles. */
-export function KindChoice({ kind, onChange }: { kind: AssessmentKind; onChange: (kind: AssessmentKind) => void }) {
+function KindChoice({ kind, onChange }: { kind: AssessmentKind; onChange: (kind: AssessmentKind) => void }) {
   return (
     <div role="group" aria-label="Type" className="grid grid-cols-2 gap-2">
       {(["assignment", "exam"] as const).map((key) => (

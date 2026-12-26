@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { listAssessments, listCourses } from "@/api/academic";
 import { listIdeas, listProjects } from "@/api/projects";
+import { listUpcoming } from "@/api/reminders";
 import { getAccountSettings } from "@/api/account";
 import { listModules } from "@/api/modules";
 import { getNext, getToday } from "@/api/planning";
@@ -124,6 +125,13 @@ export const ideasQuery = (state: "inbox" | "archived") =>
 export const remindersQuery = queryOptions({
   queryKey: ["notifications", "cards"],
   queryFn: listReminders,
+  refetchInterval: 60_000,
+});
+
+/** Page « Rappels » : à venir et réguliers ; relus chaque minute : l'un d'eux vient peut-être de partir. */
+export const upcomingQuery = queryOptions({
+  queryKey: ["reminders"],
+  queryFn: listUpcoming,
   refetchInterval: 60_000,
 });
 
