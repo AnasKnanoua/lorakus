@@ -15,7 +15,7 @@ import { useStartConversation } from "@/features/chat/startConversation";
 import { cn } from "@/lib/cn";
 import { clockTime, duration, longDate, shortDay } from "@/lib/format";
 import { hues } from "@/lib/hues";
-import { coursesQuery, todayQuery } from "@/lib/queries";
+import { coursesQuery, projectsQuery, todayQuery } from "@/lib/queries";
 
 import { blocks, elapsed, names, splitDay, type Moment } from "./moments";
 import { Reminders } from "./Reminders";
@@ -128,15 +128,13 @@ function titleOf(m: Moment): string {
   return m.kind === "event" ? m.entry.title : m.kind === "break" ? m.pause.label : names(m.block.task).title;
 }
 
-/** La couleur d'une tâche : celle de son cours, la même que dans Cours ; sinon celle des projets, ou gris. */
+/** La couleur d'une tâche : celle de son cours ou de son projet, la même que dans leur page ; sinon gris. */
 function useKindOf(): (task: PlannedTask) => Kind {
   const courses = useQuery(coursesQuery).data ?? [];
-  const given = hues(courses.map((c) => c.id));
-  return ({ module, group }) => {
-    if (module === "projects") return "project";
-    if (module !== "academic") return "plain";
-    return (group && given.get(group.id)) ?? "course";
-  };
+  const projects = useQuery({ ...projectsQuery("active"), refetchInterval: false }).data ?? [];
+  const given = new Map([...hues(courses.map((c) => c.id)), ...hues(projects.map((p) => p.id))]);
+  return ({ module, group }) =>
+    (group && given.get(group.id)) ?? (module === "projects" ? "project" : module === "academic" ? "course" : "plain");
 }
 
 function dueSoon(task: PlannedTask): string {
