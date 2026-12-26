@@ -117,10 +117,11 @@ describe("cours", () => {
 
     await user.click(await screen.findByRole("button", { name: "Devoir" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Noter un devoir" }));
-    await user.click(within(sheet.getByRole("group", { name: "Type" })).getByRole("button", { name: "Examen" }));
-    await user.type(sheet.getByLabelText("Quel examen ?"), "Partiel");
-    await user.click(await sheet.findByRole("button", { name: "Vendredi" }));
-    await user.click(sheet.getByRole("button", { name: "Machine Learning" }));
+    await user.click(within(sheet.getByRole("group", { name: "Quoi noter" })).getByRole("button", { name: "Examen" }));
+    await user.type(sheet.getByLabelText("Quel examen ?"), "Partiel vendredi");
+    expect(await sheet.findByRole("button", { name: /^Pour vendredi 20 novembre/ })).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Cours Choisir" }));
+    await user.click(await screen.findByRole("button", { name: "Machine Learning" }));
     await user.click(sheet.getByRole("button", { name: "Noter" }));
 
     expect(await screen.findByText("Examen noté")).toBeVisible();
@@ -237,8 +238,9 @@ describe("cours", () => {
     expect(form.getByLabelText("Durée, en heures")).toHaveValue("1,5");
     expect(form.getByRole("button", { name: "Examen" })).toHaveAttribute("aria-pressed", "true");
     await user.click(form.getByRole("button", { name: "Devoir" }));
-    await user.clear(form.getByLabelText("Pour le"));
-    await user.type(form.getByLabelText("Pour le"), "2026-11-27");
+    await user.click(form.getByRole("button", { name: /^Pour vendredi 20 novembre/ }));
+    await user.click(await screen.findByRole("button", { name: /^vendredi 27 novembre/ }));
+    expect(await form.findByRole("button", { name: /^Pour vendredi 27 novembre/ })).toBeVisible();
     await user.clear(form.getByLabelText("Durée, en heures"));
     // Un coefficient impossible est refusé avant d'envoyer.
     await user.clear(form.getByLabelText("Coefficient"));

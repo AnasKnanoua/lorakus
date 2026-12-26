@@ -1,19 +1,16 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import {
   AcademicDisabledError,
-  AcademicRefusedError,
-  addCourse,
   enableAcademic,
   removeCourse,
   type Assessment,
   type Course,
 } from "@/api/academic";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Card, Fold, Group, List, Row, RowButton, TaskRow, type Kind } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
 import { Placeholder } from "@/components/ui/placeholder";
@@ -25,6 +22,7 @@ import { hues } from "@/lib/hues";
 import { assessmentsQuery, coursesQuery } from "@/lib/queries";
 
 import { AssessmentSheet, type OpenAssessment } from "./AssessmentSheet";
+import { CourseForm } from "./CourseSheet";
 
 const WEEK_DAYS = 7;
 
@@ -205,6 +203,7 @@ function Courses({ items, given }: { items: Course[]; given: Map<string, Kind> }
         <Sheet title="Ajouter un cours">
           <div className="mt-4">
             <CourseForm
+              focus
               onAdded={() => {
                 setAdding(false);
               }}
@@ -227,51 +226,5 @@ function Courses({ items, given }: { items: Course[]; given: Map<string, Kind> }
         }}
       />
     </>
-  );
-}
-
-function CourseForm({ onAdded }: { onAdded?: () => void }) {
-  const refresh = useRefresh();
-  const id = useId();
-  const [name, setName] = useState("");
-  const add = useMutation({
-    mutationFn: () => addCourse(name),
-    onSuccess: async () => {
-      onAdded?.();
-      await refresh();
-    },
-  });
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        add.mutate();
-      }}
-      className="flex flex-col gap-2"
-    >
-      <label htmlFor={id} className="text-sm text-ink-muted">
-        Nom du cours
-      </label>
-      <Input
-        id={id}
-        value={name}
-        maxLength={80}
-        required
-        autoFocus={onAdded !== undefined}
-        autoComplete="off"
-        placeholder="Statistiques"
-        onChange={(e) => {
-          setName(e.target.value);
-        }}
-      />
-      {add.isError && (
-        <p role="alert" className="text-sm text-danger">
-          {add.error instanceof AcademicRefusedError ? add.error.message : "Ça n'a pas marché. Réessaie."}
-        </p>
-      )}
-      <Button type="submit" className="mt-2 w-full" disabled={add.isPending || !name.trim()}>
-        Ajouter
-      </Button>
-    </form>
   );
 }

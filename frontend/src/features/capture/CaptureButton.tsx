@@ -22,12 +22,13 @@ const ADD: Readonly<Record<string, { label: string; title: string; Form: Compone
   "/memoire": { label: "Souvenir", title: "Ajouter un souvenir", Form: AddFact },
 };
 
-/** Les pages qui disent déjà quoi noter : le bouton porte ce mot, et la feuille ne le demande plus. */
-const FIXED: Readonly<Record<string, { kind: Kind; label: string }>> = {
-  "/academic": { kind: "homework", label: "Devoir" },
-  "/projets": { kind: "project", label: "Projet" },
-  "/idees": { kind: "idea", label: "Idée" },
+/** Les pages qui disent déjà quoi noter : le bouton porte ce mot, et la feuille ne propose que cela. */
+const FIXED: Readonly<Record<string, { kinds: readonly [Kind, ...Kind[]]; label: string }>> = {
+  "/academic": { kinds: ["homework", "exam"], label: "Devoir" },
+  "/projets": { kinds: ["project"], label: "Projet" },
+  "/idees": { kinds: ["idea"], label: "Idée" },
 };
+const ALL = ["idea", "homework", "exam", "project"] as const;
 
 /**
  * « Noter » (PR 62, D-AC), sur chaque page sauf dans une conversation, où l'on écrit déjà : un
@@ -60,11 +61,8 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
     };
   }, [noted]);
 
-  const shown: Draft = {
-    ...draft,
-    kind: fixed?.kind ?? draft.kind,
-    exam: fixed?.kind === "homework" && draft.exam, // le choix n'est montré que dans Cours
-  };
+  const kinds = fixed?.kinds ?? ALL;
+  const shown: Draft = { ...draft, kind: kinds.find((kind) => kind === draft.kind) ?? kinds[0] };
   const Icon = label ? Plus : Lightbulb;
   const done = (said: string) => {
     onOpenChange(false);
@@ -109,7 +107,7 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
         <Sheet title={TITLES[shown.kind]} hideTitle keeps>
           <CaptureForm
             draft={shown}
-            fixed={fixed !== undefined}
+            kinds={kinds}
             onChange={(next) => {
               setDraft((now) => ({ ...now, ...next }));
             }}
