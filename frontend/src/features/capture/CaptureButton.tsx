@@ -1,9 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useRouterState } from "@tanstack/react-router";
 import { Lightbulb, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 
 import { Sheet } from "@/components/ui/sheet";
+import { AddCalendar } from "@/features/calendars/AddCalendar";
+import { AddFact } from "@/features/memory/AddFact";
 import { cn } from "@/lib/cn";
 import { inConversation } from "@/navigation";
 
@@ -13,6 +15,12 @@ import { MARGIN_PX, useLongPressMove } from "./useLongPressMove";
 
 const NOTED_MS = 2500; // la sortie de `.toast` finit alors (styles.css)
 const HEIGHT_PX = 58;
+
+/** Les pages qui n'ont pas de quoi noter, mais une chose à ajouter : même bouton, leur formulaire. */
+const ADD: Readonly<Record<string, { label: string; title: string; Form: ComponentType<{ onDone: (said: string) => void }> }>> = {
+  "/calendriers": { label: "Calendrier", title: "Ajouter un calendrier", Form: AddCalendar },
+  "/memoire": { label: "Souvenir", title: "Ajouter un souvenir", Form: AddFact },
+};
 
 /** Les pages qui disent déjà quoi noter : le bouton porte ce mot, et la feuille ne le demande plus. */
 const FIXED: Readonly<Record<string, { kind: Kind; label: string }>> = {
@@ -33,6 +41,8 @@ const FIXED: Readonly<Record<string, { kind: Kind; label: string }>> = {
 export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const path = useRouterState({ select: (state) => state.location.pathname });
   const fixed = FIXED[path];
+  const adds = ADD[path];
+  const label = fixed?.label ?? adds?.label;
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [noted, setNoted] = useState<string | null>(null);
   const place = usePlace();
@@ -55,7 +65,11 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
     kind: fixed?.kind ?? draft.kind,
     exam: fixed?.kind === "homework" && draft.exam, // le choix n'est montré que dans Cours
   };
-  const Icon = fixed ? Plus : Lightbulb;
+  const Icon = label ? Plus : Lightbulb;
+  const done = (said: string) => {
+    onOpenChange(false);
+    setNoted(said);
+  };
   if (inConversation(path)) return null;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -71,12 +85,12 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
           className={cn(
             "vt-capture absolute z-30 flex touch-none items-center gap-2 rounded-full pr-5 pl-4 font-semibold shadow-float select-none",
             "transition-[scale,box-shadow] duration-200 active:scale-[0.97] data-lifted:scale-[1.14]",
-            fixed ? "bg-accent text-accent-ink" : "bg-raised text-kind-idea dark:bg-soft",
+            label ? "bg-accent text-accent-ink" : "bg-raised text-kind-idea dark:bg-soft",
           )}
           {...handlers}
         >
           <Icon aria-hidden="true" className="size-6.5" />
-          {fixed?.label ?? "Noter"}
+          {label ?? "Noter"}
         </button>
       </Dialog.Trigger>
       {noted !== null && (
@@ -87,20 +101,25 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
           {noted}
         </p>
       )}
-      <Sheet title={TITLES[shown.kind]} hideTitle keeps>
-        <CaptureForm
-          draft={shown}
-          fixed={fixed !== undefined}
-          onChange={(next) => {
-            setDraft((now) => ({ ...now, ...next }));
-          }}
-          onDone={(said) => {
-            setDraft(EMPTY);
-            onOpenChange(false);
-            setNoted(said);
-          }}
-        />
-      </Sheet>
+      {adds ? (
+        <Sheet title={adds.title}>
+          <adds.Form onDone={done} />
+        </Sheet>
+      ) : (
+        <Sheet title={TITLES[shown.kind]} hideTitle keeps>
+          <CaptureForm
+            draft={shown}
+            fixed={fixed !== undefined}
+            onChange={(next) => {
+              setDraft((now) => ({ ...now, ...next }));
+            }}
+            onDone={(said) => {
+              setDraft(EMPTY);
+              done(said);
+            }}
+          />
+        </Sheet>
+      )}
     </Dialog.Root>
   );
 }

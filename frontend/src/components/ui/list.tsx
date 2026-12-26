@@ -119,16 +119,80 @@ export function RowLink({
   );
 }
 
+const PRESSED = "min-h-15 w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-hover focus-visible:-outline-offset-3";
+
 /** Une ligne qui ouvre une feuille : le texte, coupé à trois lignes ; la feuille dit tout. */
-export function RowOpen({ onClick, children }: { onClick: () => void; children: string }) {
+export function RowOpen({
+  onClick,
+  detail,
+  late = false,
+  children,
+}: {
+  onClick: () => void;
+  detail?: string;
+  /** Le détail dit que quelque chose ne va pas. */
+  late?: boolean;
+  children: string;
+}) {
+  return (
+    <li className={ROW}>
+      <button type="button" className={cn("block", PRESSED)} onClick={onClick}>
+        <span className="line-clamp-3 font-medium [overflow-wrap:anywhere]">{children}</span>{" "}
+        {detail && <span className={cn("mt-0.5 block text-sm", late ? "text-danger" : "text-ink-muted")}>{detail}</span>}
+      </button>
+    </li>
+  );
+}
+
+/** Un réglage et sa valeur : on touche la ligne, une feuille le change. */
+export function RowValue({ title, value, onClick }: { title: string; value?: string; onClick: () => void }) {
+  return (
+    <li className={ROW}>
+      <button type="button" className={cn("flex", PRESSED)} onClick={onClick}>
+        <span className="flex-1 font-medium">{title}</span>{" "}
+        {value && <span className="max-w-[60%] text-right text-sm text-ink-muted">{value}</span>}
+        <ChevronRight aria-hidden="true" className="-mr-1 size-6 shrink-0 text-ink-muted opacity-60" />
+      </button>
+    </li>
+  );
+}
+
+/** Un réglage oui ou non : toute la ligne le change, tout de suite. */
+export function RowSwitch({
+  title,
+  checked,
+  disabled = false,
+  onChange,
+}: {
+  title: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
   return (
     <li className={ROW}>
       <button
         type="button"
-        className="flex min-h-15 w-full items-center px-4 py-2.5 text-left transition-colors hover:bg-hover focus-visible:-outline-offset-3"
-        onClick={onClick}
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        className={cn("flex", PRESSED)}
+        onClick={() => {
+          onChange(!checked);
+        }}
       >
-        <span className="line-clamp-3 font-medium [overflow-wrap:anywhere]">{children}</span>
+        <span className="flex-1 font-medium">{title}</span>
+        <span
+          aria-hidden="true"
+          className={cn("h-8 w-13 shrink-0 rounded-full p-0.75 transition-colors", checked ? "bg-accent" : "bg-ink-muted")}
+        >
+          <span
+            className={cn(
+              "block size-6.5 rounded-full bg-background transition-transform",
+              checked && "translate-x-5",
+            )}
+          />
+        </span>
       </button>
     </li>
   );

@@ -48,7 +48,7 @@ describe("calendriers", () => {
 
     await user.click(await screen.findByRole("button", { name: "Activer" }));
 
-    expect(await screen.findByText("Aucun calendrier pour l'instant.")).toBeVisible();
+    expect(await screen.findByText(/^Aucun calendrier\./)).toBeVisible();
     expect(state.calendarsEnabled).toBe(true);
   });
 
@@ -57,14 +57,17 @@ describe("calendriers", () => {
     renderApp("/calendriers");
     const user = userEvent.setup();
 
+    await user.click(await screen.findByRole("button", { name: "Calendrier" }));
     await user.type(await screen.findByLabelText("Nom"), "Cours METU");
     await user.type(screen.getByLabelText("Adresse secrète au format iCal"), ICAL_ADDRESS);
     await user.click(screen.getByRole("button", { name: "Ajouter" }));
 
-    const list = await screen.findByRole("list", { name: "Mes calendriers" });
-    expect(within(list).getByText("Cours METU")).toBeVisible();
-    expect(within(list).getByText(/calendar\.google\.com\/… · .*Première synchronisation en cours/)).toBeVisible();
-    expect(screen.getByLabelText("Adresse secrète au format iCal")).toHaveValue("");
+    expect(await screen.findByRole("button", { name: "Cours METU Première lecture en cours" })).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("Calendrier ajouté");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Rouverte, la feuille est vide.
+    await user.click(screen.getByRole("button", { name: "Calendrier" }));
+    expect(await screen.findByLabelText("Adresse secrète au format iCal")).toHaveValue("");
     expect(document.body.innerHTML).not.toContain("private-calendrier-de-test");
     expect(state.requests.find((r) => r.method === "POST")?.body).toEqual({ name: "Cours METU", url: ICAL_ADDRESS });
   });
@@ -74,6 +77,7 @@ describe("calendriers", () => {
     renderApp("/calendriers");
     const user = userEvent.setup();
 
+    await user.click(await screen.findByRole("button", { name: "Calendrier" }));
     await user.type(await screen.findByLabelText("Nom"), "Ancien");
     // Le navigateur accepterait http:// pour un champ url : c'est le serveur qui refuse.
     await user.type(screen.getByLabelText("Adresse secrète au format iCal"), "http://example.org/a.ics");
@@ -100,20 +104,29 @@ describe("calendriers", () => {
     renderApp("/calendriers");
     const user = userEvent.setup();
 
-    expect(await screen.findByText(/112 créneaux · synchronisé il y a 5 min/)).toBeVisible();
-    expect(screen.getByText("Le serveur a refusé la demande (code 404).")).toBeVisible();
-
-    await user.click(screen.getByRole("button", { name: "Synchroniser Club maintenant" }));
+    expect(await screen.findByRole("button", { name: "Cours METU Lu il y a 5 min" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Club Ne se met plus à jour" }));
+    const club = await screen.findByRole("dialog", { name: "Club" });
+    expect(club).toHaveTextContent("Le serveur a refusé la demande (code 404).");
+    await user.click(within(club).getByRole("button", { name: "Mettre à jour" }));
     await waitFor(() => {
       expect(state.requests.some((r) => r.path === "/api/v1/calendars/subscriptions/s2/sync")).toBe(true);
     });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
 
-    await user.click(screen.getByRole("button", { name: "Supprimer Cours METU" }));
+    await user.click(screen.getByRole("button", { name: /^Cours METU/ }));
+    const cours = await screen.findByRole("dialog", { name: "Cours METU" });
+    expect(cours).toHaveTextContent("calendar.google.com/…");
+    expect(cours).toHaveTextContent("112 créneaux. Lu il y a 5 min.");
+    await user.click(within(cours).getByRole("button", { name: "Supprimer" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Supprimer « Cours METU » ?" });
     expect(dialog).toHaveTextContent("Ton calendrier d'origine n'est pas touché.");
     await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
     await waitFor(() => {
       expect(screen.queryByText("Cours METU")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(state.subscriptions.map((s) => s.id)).toEqual(["s2"]);
   });

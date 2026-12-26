@@ -12,7 +12,7 @@ import { installFakeApi, type FakeRevision } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 // Page chargée à la demande : la charger d'avance, pour ne pas mesurer ce chargement dans les tests.
-import "./RevisionScreen";
+import { daysText } from "./RevisionScreen";
 
 const LINK = "https://revisions.example/session";
 
@@ -35,19 +35,45 @@ describe("révisions", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Activer" }));
 
-    const link = await screen.findByLabelText("Lien de ta page de révision");
+    await user.click(await screen.findByRole("button", { name: "Ajouter le lien" }));
+    const link = await screen.findByLabelText("Adresse de la page");
     expect(screen.queryByRole("link", { name: "Ouvrir mes révisions" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Session faite" })).toBeNull();
-    expect(screen.getByText(/Aucun rappel prévu/)).toBeVisible();
-
     await user.type(link, LINK);
-    await user.click(screen.getByLabelText("Me rappeler ma session"));
-    await user.click(screen.getByRole("button", { name: "Dimanche" }));
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
-
     expect(await screen.findByRole("link", { name: "Ouvrir mes révisions" })).toHaveAttribute("href", LINK);
+    expect(screen.getByText("Aucun rappel prévu.")).toBeVisible();
+
+    await user.click(screen.getByRole("switch", { name: "Me rappeler ma session" }));
+    expect(await screen.findByText(/Prochain rappel : jeudi 26 novembre/)).toBeVisible();
+    expect(screen.getByRole("switch", { name: "Me rappeler ma session" })).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Jours tous les jours" }));
+    await user.click(await screen.findByRole("button", { name: "dimanche" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("button", { name: "Jours lundi à samedi" })).toBeVisible();
     expect(state.revision).toMatchObject({ enabled: true, remind_at: "18:00", days: [1, 2, 3, 4, 5, 6], url: LINK });
-    expect(screen.getByText(/Prochain rappel : jeudi 26 novembre/)).toBeVisible();
+  });
+
+  it("écrit les jours comme on les dit", () => {
+    expect(daysText([1, 2, 3, 4, 5, 6, 7])).toBe("tous les jours");
+    expect(daysText([1, 2, 3, 4, 5])).toBe("lundi à vendredi");
+    expect(daysText([6, 7])).toBe("samedi, dimanche");
+    expect(daysText([1, 3, 5])).toBe("lundi, mercredi, vendredi");
+  });
+
+  it("change l'heure sans toucher aux autres réglages", async () => {
+    const state = installFakeApi({ loggedIn: true, revisionEnabled: true, revision: settings() });
+    renderApp("/revisions");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Heure 18:00" }));
+    const field = await screen.findByLabelText("Heure");
+    await user.clear(field);
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+    await user.type(field, "07:30");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("button", { name: "Heure 07:30" })).toBeVisible();
+    expect(state.revision).toMatchObject({ enabled: true, remind_at: "07:30", days: [1, 2, 3, 4, 5], url: LINK });
   });
 
   it("ouvre la page dans un nouvel onglet, sans référent, et reste accessible", async () => {
@@ -81,7 +107,8 @@ describe("révisions", () => {
     installFakeApi({ loggedIn: true, revisionEnabled: true, revision: settings() });
     renderApp("/revisions");
     const user = userEvent.setup();
-    const link = await screen.findByLabelText("Lien de ta page de révision");
+    await user.click(await screen.findByRole("button", { name: "Lien de ta page" }));
+    const link = await screen.findByLabelText("Adresse de la page");
     await user.clear(link);
     await user.type(link, "http://revisions.example");
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
@@ -92,7 +119,9 @@ describe("révisions", () => {
   it("refuse d'enregistrer sans aucun jour", async () => {
     installFakeApi({ loggedIn: true, revisionEnabled: true, revision: settings({ days: [1] }) });
     renderApp("/revisions");
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Lundi" }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Jours lundi" }));
+    await user.click(await screen.findByRole("button", { name: "lundi" }));
     expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
   });
 
