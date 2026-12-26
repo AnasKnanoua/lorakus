@@ -10,7 +10,7 @@ propose sans horaires remplacent les 2 qui attendaient une question). La requete
 construite comme en production (system_prompt, outils du chat, blocs de donnees, messages
 precedents avec l'issue de leurs cartes) ; la boucle
 d'outils est rejouee sans base : la recherche rend les souvenirs du cas, une action write ou
-sensitive rend le texte d'une carte en attente (PENDING_FOR_MODEL), comme le service.
+sensitive rend le texte d'une carte en attente (pending_for_model), comme le service.
 
 Pas de LLM juge : chaque attente est une regle deterministe (outil demande ou interdit, texte
 present ou absent, pas de « c'est fait » avant le clic, longueur, tutoiement, langue). Les
@@ -63,15 +63,16 @@ from lorakus_modules.assistant.announced import (
     plan_card,
 )
 from lorakus_modules.assistant.day_tools import DAY_TOOLS
+from lorakus_modules.assistant.only_adds import only_adds
 from lorakus_modules.assistant.prompts import inert, reports_block, system_prompt
 from lorakus_modules.assistant.remind_me_tools import PROBLEMS, REMIND_ME_TOOLS
 from lorakus_modules.assistant.reminder_tools import REMINDER_TOOLS
 from lorakus_modules.assistant.service import (
     MAX_MODEL_CALLS,
     MAX_OUTPUT_TOKENS,
-    PENDING_FOR_MODEL,
     card_note,
     card_waiting,
+    pending_for_model,
     tool_definitions,
     wire_definitions,
 )
@@ -193,7 +194,7 @@ def build_request(case: dict[str, Any]) -> ChatRequest:
     """Requete du premier appel, construite comme AssistantService._prepare."""
     facts = [(category, content) for category, content in case.get("facts", [])]
     reports = ""
-    if "report" in case:
+    if "report" in case and not only_adds(case["message"]):  # comme _consult
         report = case["report"]
         consultation = Consultation(
             "focus",
@@ -358,8 +359,12 @@ def _tool_result(case: dict[str, Any], use: ToolUse) -> str:
         MOVE_REMINDER,
         CANCEL_REMINDER,
         ADD_IDEA,
+        # Rendaient « outil inconnu » jusqu'au 2026-12-26 : la fin de ces cas n'etait pas mesuree.
+        ADD_PROJECT,
+        ADD_PROJECT_TASK,
+        SPLIT,
     ):
-        return PENDING_FOR_MODEL
+        return pending_for_model(use.name)
     return json.dumps({"erreur": "outil inconnu"}, ensure_ascii=False)
 
 
@@ -400,8 +405,8 @@ async def run_case(provider: Provider, model: str, case: dict[str, Any]) -> Outc
             ToolResult(tool_use_id=use.id, content=_tool_result(case, use)) for use in uses
         )
         messages.append(ChatMessage(role="user", tool_results=results))
-        shown = shown or any(r.content == PENDING_FOR_MODEL for r in results)
         for use, result in zip(uses, results, strict=True):
+            shown = shown or result.content == pending_for_model(use.name)
             plan = plan_card(result.content) if use.name == PLAN_TODAY else plan
     # Comme AssistantService._missing_card : ce que l'utilisateur voit vraiment.
     if not shown:

@@ -42,8 +42,8 @@ from lorakus_modules.assistant.announced import NO_CARD_SHOWN, NO_CARD_YET, NO_N
 from lorakus_modules.assistant.prompts import SAFE_GT, SAFE_LT
 from lorakus_modules.assistant.service import (
     CUT_SHORT,
+    DAY_PENDING_FOR_MODEL,
     MAX_TOOL_CALLS,
-    PENDING_FOR_MODEL,
     TOO_MANY_CHANGES,
 )
 
@@ -314,7 +314,7 @@ def test_scenario_6_the_day_said_in_the_chat_is_used_once_confirmed(
     # Rien avant le clic ; le modele ne sait que « carte en attente ».
     assert rows() == []
     assert today(owner)["frame"]["proposed"] is True
-    assert tool_result(provider).content == PENDING_FOR_MODEL
+    assert tool_result(provider).content == DAY_PENDING_FOR_MODEL
 
     assert confirm(owner, card) == 200
 
