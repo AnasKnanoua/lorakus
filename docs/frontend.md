@@ -72,6 +72,7 @@ Jetons centralisés dans `src/styles.css` (variables CSS exposées à Tailwind) 
 
 - **Tailles** (`styles.css`) : `xs` 13 (badges), `sm` 15 (détail : date, raison, aide), `base` 17 (texte courant, boutons, champs), `lg` 21 (titre de groupe), `xl` 24 (titre de feuille), `2xl` 34 (titre de page). Pas de taille arbitraire dans un nouveau composant.
 - **Graisses** : 400 pour le texte, 500 pour ce qu'est une ligne, 600 pour les boutons, 700 pour les titres.
+- **Espaces insécables** (`src/typo`) : « mot », « : », « ? », « 1 h 30 » ne se coupent jamais en fin de ligne. Un seul endroit le fait, la fabrique d'éléments de React (`jsxImportSource`), donc pour tout texte affiché, celui du serveur compris ; rien à écrire à la main. Les champs, les envois, la copie et le code gardent le texte d'origine. Dans les tests, elle est neutre (`src/test/setup.ts`), sauf dans le sien.
 - **Deux niveaux de texte** : `ink` et `ink-muted`.
 - **Cibles** : 48 px au moins, partout où l'on touche.
 - **Espacements** : 16 px au bord de la page, 28 px entre deux groupes, lignes de 60 px.
