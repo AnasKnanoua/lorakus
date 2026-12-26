@@ -3,7 +3,7 @@
 import asyncio
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncGenerator, Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, cast
@@ -25,15 +25,16 @@ from sqlalchemy.exc import IntegrityError, ProgrammingError
 from structlog.testing import capture_logs
 
 from lorakus.ai.catalog import Catalog
-from lorakus.ai.port import ProviderError
+from lorakus.ai.port import ChatRequest, ProviderError, StreamEvent
 from lorakus.ai.router import ModelRouter
 from lorakus.ai.testing import DEV_PREFIX, FakeProvider, FakeReply
 from lorakus.ai.usage import UsageStore
 from lorakus.api.app import create_app
 from lorakus.core.identity.passwords import HASHER
+from lorakus.core.tools.runtime import ToolResult, ToolRuntime
 from lorakus.db.database import Database
 from lorakus.settings import get_settings
-from lorakus_modules.assistant.service import FALLBACKS, AssistantService
+from lorakus_modules.assistant.service import ACTED, FALLBACKS, AssistantService
 
 pytestmark = pytest.mark.integration
 
@@ -408,6 +409,64 @@ def test_an_empty_answer_is_not_called_an_internal_error(
         "warning",
     )
     assert "Bonjour" not in json.dumps(line)  # jamais de contenu dans le journal
+
+
+class Stops(FakeProvider):
+    """Le second appel finit vide, ou le fournisseur tombe en panne avant."""
+
+    def __init__(self, replies: list[str | FakeReply], failure: str) -> None:
+        super().__init__(replies=replies)
+        self.failure, self.asked = failure, 0
+
+    async def chat_stream(self, model: str, request: ChatRequest) -> AsyncGenerator[StreamEvent]:
+        self.asked += 1
+        if self.asked > 1 and self.failure == "unavailable":
+            raise ProviderError("unavailable", "panne")
+        async for event in super().chat_stream(model, request):
+            yield event
+
+
+@pytest.mark.parametrize("failure", ["empty", "unavailable"])
+def test_a_reading_without_any_answer_never_promises_a_card(
+    owner: TestClient, failure: str
+) -> None:
+    """Mesure du 2026-12-26 : une lecture, puis rien. L'ecran restait sans reponse, et « Voici ce
+    que je te propose. » etait enregistre sans aucune carte."""
+    enable(owner)
+    read = FakeReply(tool_calls=(("assistant__list_tasks", {}),))
+    use_provider(owner, Stops([read, FakeReply(text="")], failure))
+    conversation_id = new_conversation(owner)
+
+    text, done = send(owner, conversation_id, "J'ai quoi à faire ?")
+
+    assert (text, done["status"]) == (FALLBACKS[failure], "fallback")
+    saved = owner.get(f"{BASE}/conversations/{conversation_id}").json()["messages"][1]
+    assert (saved["content"], saved["status"]) == (FALLBACKS[failure], "fallback")
+    assert [a["kind"] for a in saved["actions"]] == ["activity"]  # la lecture reste visible
+
+
+@pytest.mark.parametrize("failure", ["empty", "unavailable"])
+def test_a_direct_action_without_any_answer_is_not_asked_again(
+    owner: TestClient, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """Sa reponse au rappel est enregistree : « reformule » ou « reessaie » la ferait refaire."""
+
+    async def done_at_once(*_: object, **__: object) -> ToolResult:
+        return ToolResult("assistant.answer_reminder", result={"effet": "Rappel marqué vu."})
+
+    monkeypatch.setattr(ToolRuntime, "call", done_at_once)
+    enable(owner)
+    answer = {"reminder_id": str(uuid.uuid4()), "intent": "fait"}
+    said = FakeReply(tool_calls=(("assistant__answer_reminder", answer),))
+    use_provider(owner, Stops([said, FakeReply(text="")], failure))
+    conversation_id = new_conversation(owner)
+
+    text, done = send(owner, conversation_id, "C'est rendu !")
+
+    assert (text, done["status"]) == (ACTED, "fallback")
+    saved = owner.get(f"{BASE}/conversations/{conversation_id}").json()["messages"][1]
+    assert saved["content"] == ACTED
+    assert [a["label"] for a in saved["actions"]] == ["A noté ta réponse au rappel"]
 
 
 def test_an_empty_answer_after_a_card_keeps_the_card(owner: TestClient) -> None:

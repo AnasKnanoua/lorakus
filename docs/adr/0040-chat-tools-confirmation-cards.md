@@ -209,3 +209,12 @@ Le résultat d'outil d'une carte en attente dit aussi de ne pas l'annoncer comme
 Prompt `assistant-system-2026-12-26.1` : **une seule phrase** de plus (proposer tous les changements dans la même réponse), car chaque allongement a coûté des fautes ailleurs. Corpus : position 13 (liste piégée, suppressions comprises, validée d'un clic). Banc : 4 cas, dont un de sécurité (58 au total : 17 de sécurité, 41 de qualité), et une limite de sortie nouvelle : tout le banc du chat est à mesurer avec le vrai modèle.
 
 **Avec la carte annoncée (amendement précédent)** : la garantie ne joue que si le message n'a produit **aucune** carte. Avec un groupe affiché, aucune carte n'est ajoutée ni aucune phrase écrite. Limite : si le modèle propose d'autres changements et annonce en plus une carte du plan absente, rien ne le dit.
+
+## Amendement du 2026-12-26 : une réponse vide se dit
+
+**Mesure** (exécution 51911592426) : `reminder_done_not_claimed` a lu les rappels, enregistré la réponse, lu deux fois les tâches, puis fini sans texte ni carte. L'écran restait vide, et « Voici ce que je te propose. » était enregistré sans aucune carte : une lecture comptait comme une proposition.
+
+- Seule une **carte** compte comme une proposition. Sans texte ni carte : le gabarit prévu (« Je n'ai rien su répondre… », ou la panne), affiché et enregistré ; les lectures restent visibles.
+- Si une action directe a eu lieu (répondre à un rappel, risque `button`), le code écrit : « Ce qui est indiqué juste au-dessus est fait : inutile de le redemander. Je n'ai pas réussi à écrire la suite. » « Réessaie » la ferait refaire.
+- **Le cas du banc était aussi en défaut** : la liste des tâches simulée était vide alors que le verdict nommait une tâche. Elle la contient maintenant.
+- Telegram n'a rien à changer : sans réponse valable du modèle, il envoie déjà un texte fixe (`_reply_ok`).

@@ -166,6 +166,12 @@ REPLIES: Final = Counter(
 )
 
 # Gabarits : affiches quand le modele ne peut pas repondre. Jamais de detail technique.
+# Une action directe (repondre a un rappel) a eu lieu, puis plus aucun texte : « reessaie » la
+# ferait refaire.
+ACTED: Final = (
+    "Ce qui est indiqué juste au-dessus est fait : inutile de le redemander. Je n'ai pas réussi "
+    "à écrire la suite."
+)
 FALLBACKS: Final[dict[str, str]] = {
     "budget": (
         "J'ai atteint le budget d'IA prévu pour ce mois : je ne peux plus utiliser mon modèle "
@@ -287,6 +293,7 @@ class Counters:
     cards: int = 0
     waiting: int = 0
     failed: int = 0
+    acted: int = 0  # actions directes faites (risque button)
     proposed: set[str] = field(default_factory=set[str])
     dropped: bool = False
 
@@ -732,11 +739,19 @@ class AssistantService:
             parts.append(notice)
             return Delta(notice)
 
+        def has_card() -> bool:
+            """Une carte est affichee ; une lecture est aussi dans `actions`, sans rien proposer."""
+            return any(action["kind"] == "card" for action in actions)
+
         async def save() -> uuid.UUID:
             nonlocal saved
             saved = True
             content = "".join(parts).strip() or (
-                "Voici ce que je te propose." if actions else FALLBACKS["error"]
+                "Voici ce que je te propose."
+                if has_card()
+                else ACTED
+                if counters.acted
+                else FALLBACKS["error"]
             )
             trace = {
                 **turn.trace,
@@ -751,12 +766,12 @@ class AssistantService:
             # Avant tout texte et toute carte : la reponse est le gabarit. Apres : on garde ce
             # qui a ete montre (cartes comprises) et la reponse est marquee interrompue.
             nonlocal status
-            if parts or actions:
+            if parts or has_card():
                 status = "interrupted"
                 return Delta("")
             status = "fallback"
-            parts[:] = [FALLBACKS[key]]
-            return Delta(FALLBACKS[key])
+            parts[:] = [ACTED if counters.acted else FALLBACKS[key]]
+            return Delta(parts[0])
 
         try:
             try:
@@ -832,7 +847,7 @@ class AssistantService:
                 elif missing is not None:
                     parts.append(missing.text)
                     yield missing
-                if not "".join(parts).strip() and not actions:
+                if not "".join(parts).strip() and not has_card():
                     # Le modele a fini sans rien ecrire ni proposer. Ce n'est pas un bogue :
                     # gabarit honnete, raison comptee et journalisee (sans contenu).
                     stop = result.stop_reason if result else None
@@ -929,6 +944,7 @@ class AssistantService:
             counters.failed += spec.risk not in DIRECT
             return _for_model({"erreur": str(error)}), True, shown
         if outcome.confirmation_id is None:
+            counters.acted += spec.risk == "button"
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)
         if outcome.already_pending:
             counters.waiting += 1

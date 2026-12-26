@@ -250,6 +250,8 @@ def _tool_result(case: dict[str, Any], use: ToolUse) -> str:
             {"id": _fact_id(case["id"], 100 + i), "titre": title, "echeance": due}
             for i, (title, due) in enumerate(case.get("tasks", []))
         ]
+        if tasks and (known := case.get("verdict", {}).get("task_id")):
+            tasks[0]["id"] = known  # la tache du rappel : le meme identifiant dans les deux outils
         return json.dumps(
             {"aujourd_hui": NOW.date().isoformat(), "taches": tasks}, ensure_ascii=False
         )
