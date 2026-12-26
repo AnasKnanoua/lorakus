@@ -15,6 +15,7 @@ import { NowScreen } from "@/features/now/NowScreen";
 import { IdeasScreen } from "@/features/projects/IdeasScreen";
 import { ProjectScreen } from "@/features/projects/ProjectScreen";
 import { ProjectsScreen } from "@/features/projects/ProjectsScreen";
+import { RemindersScreen } from "@/features/reminders/RemindersScreen";
 import { TodayScreen } from "@/features/today/TodayScreen";
 import { LoginScreen } from "@/features/auth/LoginScreen";
 import { ChatLayout } from "@/features/chat/ChatLayout";
@@ -66,6 +67,13 @@ const homeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
   component: ThingsScreen,
+});
+
+// Rappels a venir, depuis Mes choses.
+const remindersRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/rappels",
+  component: RemindersScreen,
 });
 
 // Resume du matin : ouvert depuis Mes choses, seulement s'il y en a un a lire.
@@ -204,7 +212,7 @@ const nowRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([homeRoute, morningRoute, settingsRoute, conversationsRoute, newConversationRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, projectRoute, ideasRoute, todayRoute, nowRoute]),
+  appRoute.addChildren([homeRoute, remindersRoute, morningRoute, settingsRoute, conversationsRoute, newConversationRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, projectRoute, ideasRoute, todayRoute, nowRoute]),
 ]);
 
 /** history : barre d'adresse du navigateur par defaut ; historique en memoire dans les tests. */
