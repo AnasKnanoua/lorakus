@@ -136,8 +136,9 @@
   - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
   - Consommateur : la page Ma journée de la refonte.
-- Retours d'Anas sur « Listes », la page « Rappels » (`feat`, **déploiement** de l'API et de l'interface, aucune clé), 2026-12-26 :
+- Retours d'Anas sur « Listes », la page « Rappels » (`feat`, **déploiement** de l'interface, après ou avec celui de l'API de la page « Rappels », aucune clé), 2026-12-26 :
   - Depuis Mes choses : les rappels demandés et pas encore partis, avec leur moment ; un appui change le jour ou l'heure, ou supprime. Les réguliers (révision) sont montrés, avec un lien vers leur réglage.
+  - Vérifié en local dans Chrome, contre la vraie API et une base PostgreSQL jetable : lister, changer l'heure puis le jour, supprimer, et les refus (heure passée, doublon, rappel déjà annulé ailleurs).
   - **À confirmer sur le téléphone** : changer l'heure d'un vrai rappel, et le recevoir à la nouvelle heure.
 - Retours d'Anas sur « Listes », noter un devoir (`feat`, **déploiement** de l'interface, aucune migration, aucune clé), 2026-12-26 :
   - Une phrase, « TP de réseaux pour vendredi » : le jour et le cours s'y lisent par des règles, sans modèle de langage, et se montrent sur deux lignes à corriger d'un appui. Ce qui est incertain reste vide.
