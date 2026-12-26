@@ -26,7 +26,6 @@ export function useStartConversation() {
       await navigate({
         to: "/c/$conversationId",
         params: { conversationId: conversation.id },
-        viewTransition: true,
       });
     } catch {
       setError(true);
