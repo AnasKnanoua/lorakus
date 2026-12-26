@@ -1,8 +1,8 @@
 /**
  * Page « Révisions », contre le faux backend : activation, lien ouvert sans référent,
- * « Session faite », réglages, refus lisible, accès par le pied de la barre latérale.
+ * « Session faite », réglages, refus lisible, accès depuis Mes choses.
  */
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { describe, expect, it } from "vitest";
@@ -125,11 +125,10 @@ describe("révisions", () => {
     expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
   });
 
-  it("s'atteint par le pied de la barre latérale, sans entrée dans la navigation", async () => {
+  it("s'atteint depuis Mes choses, sans entrée dans la navigation", async () => {
     installFakeApi({ loggedIn: true, revisionEnabled: true, revision: settings() });
     renderApp("/");
-    const nav = within(await screen.findByRole("navigation", { name: "Navigation principale" }));
-    await userEvent.setup().click(nav.getByRole("link", { name: "Révisions" }));
+    await userEvent.setup().click(await screen.findByRole("link", { name: /^Révisions/ }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { level: 1, name: "Révisions" })).toBeVisible();
     });

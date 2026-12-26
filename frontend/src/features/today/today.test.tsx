@@ -342,15 +342,15 @@ describe("ma journée", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Impossible de charger ta journée.");
   });
 
-  it("s'ouvre depuis la barre latérale, au-dessus de la mémoire", async () => {
+  it("s'ouvre depuis la barre latérale, en premier", async () => {
     installFakeApi({ loggedIn: true });
     renderApp("/");
     const user = userEvent.setup();
 
     const nav = within(await screen.findByRole("navigation", { name: "Navigation principale" }));
     const link = nav.getByRole("link", { name: "Ma journée" });
-    const memory = nav.getByRole("link", { name: "Mémoire" });
-    expect(link.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const next = nav.getByRole("link", { name: "Quoi faire" });
+    expect(link.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(link);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Ma journée" })).toBeVisible();

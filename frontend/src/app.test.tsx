@@ -224,11 +224,10 @@ describe("conversation", () => {
 
   it("la deconnexion ramene a l'ecran de connexion", async () => {
     installFakeApi({ loggedIn: true });
-    renderApp("/nouvelle");
+    renderApp("/reglages");
     const user = userEvent.setup();
 
-    const buttons = await screen.findAllByRole("button", { name: "Se déconnecter" });
-    await user.click(buttons[0] as HTMLElement);
+    await user.click(await screen.findByRole("button", { name: "Se déconnecter" }));
 
     expect(await screen.findByLabelText("Adresse e-mail")).toBeVisible();
   });
