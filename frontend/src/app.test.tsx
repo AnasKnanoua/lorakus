@@ -207,7 +207,7 @@ describe("conversation", () => {
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Discuter" })).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "Conversations" })).toBeVisible();
     expect(api.conversations.size).toBe(0);
   });
 

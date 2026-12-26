@@ -2,7 +2,7 @@
  * La navigation de Listes (D-AC), contre le faux backend : la barre à quatre mots, Mes choses,
  * le résumé du matin, Discuter, Réglages, le retour, et la barre qui se cache avec le clavier.
  */
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -50,7 +50,7 @@ describe("la barre à quatre mots", () => {
       ["Ma journée", "/today"],
       ["Quoi faire", "/maintenant"],
       ["Mes choses", "/"],
-      ["Discuter", "/discussions"],
+      ["Discuter", "/nouvelle"],
     ]);
   });
 
@@ -58,7 +58,8 @@ describe("la barre à quatre mots", () => {
     ["/", "Mes choses", "page"],
     ["/today", "Ma journée", "page"],
     ["/maintenant", "Quoi faire", "page"],
-    ["/discussions", "Discuter", "page"],
+    ["/nouvelle", "Discuter", "page"],
+    ["/discussions", "Discuter", "true"],
     ["/reglages", "Mes choses", "true"],
     ["/academic", "Mes choses", "true"],
     ["/idees", "Mes choses", "true"],
@@ -71,17 +72,17 @@ describe("la barre à quatre mots", () => {
     expect([...here].map((e) => [e.textContent, e.getAttribute("aria-current")])).toEqual([[name, current]]);
   });
 
-  it("s'efface dans une conversation, où le retour mène à Discuter", async () => {
+  it("s'efface dans une conversation, où le retour mène aux conversations", async () => {
     installFakeApi({
       loggedIn: true,
       conversations: new Map([["c1", { id: "c1", title: "Sujet", messages: [] }]]),
     });
     const { router } = renderApp("/c/c1");
     const user = userEvent.setup();
-    const back = await screen.findByRole("link", { name: "Retour à Discuter" });
+    const back = await screen.findByRole("link", { name: "Retour à Conversations" });
     expect(await bar()).toHaveClass("hidden");
     await user.click(back);
-    expect(await screen.findByRole("heading", { level: 1, name: "Discuter" })).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "Conversations" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/discussions");
     expect(await bar()).not.toHaveClass("hidden");
   });
@@ -191,11 +192,40 @@ describe("mes choses", () => {
     expect(api.requests.filter((r) => r.method === "POST")).toEqual([]);
   });
 
-  it("sans rien à faire, la page commence par les tuiles", async () => {
-    installFakeApi({ loggedIn: true, next: [] });
+  it("garde la même place en attendant, sans rien à faire et après une panne, et réessaie", async () => {
+    const api = installFakeApi({ loggedIn: true, next: [REPORT] });
+    const answer = globalThis.fetch;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (input instanceof Request && input.url.endsWith("/planning/next")) await held;
+      return answer(input);
+    });
     renderApp("/");
-    expect(await link("Cours rien à rendre")).toBeVisible();
-    expect(screen.queryByText("À faire en premier")).toBeNull();
+    const waiting = await screen.findByRole("region", { name: "À faire en premier" });
+    expect(waiting).toHaveAttribute("aria-busy", "true");
+    const place = waiting.className;
+    expect(place).toMatch(/(^| )h-\d+/); // une hauteur fixe, pas celle du contenu
+    release();
+    expect(await screen.findByRole("region", { name: REPORT.title })).toHaveClass(place, { exact: true });
+
+    cleanup();
+    api.next = [];
+    renderApp("/");
+    const none = await screen.findByText("Rien à faire pour l'instant.");
+    expect(none.closest("section")).toHaveClass(place, { exact: true });
+
+    cleanup();
+    api.next = null;
+    renderApp("/");
+    const failed = await screen.findByRole("alert");
+    expect(failed).toHaveTextContent("Ta première chose à faire n'a pas pu être lue.");
+    expect(failed.closest("section")).toHaveClass(place, { exact: true });
+    api.next = [REPORT];
+    await userEvent.setup().click(screen.getByRole("button", { name: "Réessayer" }));
+    expect(await screen.findByRole("region", { name: REPORT.title })).toBeVisible();
   });
 });
 
@@ -210,7 +240,7 @@ describe("résumé du matin", () => {
     sections: [{ heading: "Agenda", lines: ["08:40 - 10:30 · CSEC 507 · A-101"] }],
   };
 
-  it("a sa ligne et sa page ; lu, il disparaît des deux", async () => {
+  it("a toujours sa ligne ; lu, elle dit qu'il n'y a rien à lire", async () => {
     const api = installFakeApi({ loggedIn: true, preparations: [SUMMARY] });
     const { router } = renderApp("/");
     const user = userEvent.setup();
@@ -223,38 +253,54 @@ describe("résumé du matin", () => {
     await user.click(screen.getByRole("button", { name: "J'ai lu" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Mes choses" })).toBeVisible();
-    await waitFor(() => {
-      expect(screen.queryByRole("link", { name: /Résumé du matin/ })).toBeNull();
-    });
+    expect(await link("Résumé du matin rien à lire")).toBeVisible();
     expect(api.preparations).toEqual([]);
     expect(router.state.location.pathname).toBe("/");
   });
 
-  it("sans résumé, pas de ligne, et la page le dit", async () => {
+  it("sans résumé, la ligne et la page le disent", async () => {
     installFakeApi({ loggedIn: true });
     const { router } = renderApp("/");
-    expect(await link("Calendriers")).toBeVisible();
-    await link("Cours rien à rendre");
-    expect(screen.queryByRole("link", { name: /Résumé du matin/ })).toBeNull();
-    await act(() => router.navigate({ to: "/resume" }));
+    await userEvent.setup().click(await link("Résumé du matin rien à lire"));
+    expect(router.state.location.pathname).toBe("/resume");
     expect(await screen.findByText("Rien à lire pour l'instant.")).toBeVisible();
   });
 });
 
 describe("discuter", () => {
-  it("ouvre une nouvelle conversation, ou une ancienne", async () => {
+  it("s'ouvre prêt à écrire ; une ancienne conversation est à un appui de là", async () => {
     installFakeApi({
       loggedIn: true,
       conversations: new Map([["c1", { id: "c1", title: "réviser les stats", messages: [] }]]),
     });
-    const { router } = renderApp("/discussions");
+    const { router } = renderApp("/");
     const user = userEvent.setup();
+    await user.click(within(await bar()).getByRole("link", { name: "Discuter" }));
+    expect(await screen.findByLabelText("Message à Lorakus")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Organise ma journée" })).toBeVisible();
+    expect(await bar()).not.toHaveClass("hidden");
+
+    await user.click(await link("Conversations"));
     await user.click(await link("Réviser les stats"));
     expect(router.state.location.pathname).toBe("/c/c1");
-    await user.click(await screen.findByRole("link", { name: "Retour à Discuter" }));
-    await user.click(await link("Nouvelle conversation"));
+    // Au bout du fil, pas dans la barre du haut : près du pouce.
+    const fresh = await link("Nouvelle conversation");
+    expect(fresh.closest("header")).toBeNull();
+    await user.click(fresh);
     expect(await screen.findByLabelText("Message à Lorakus")).toBeVisible();
     expect(router.state.location.pathname).toBe("/nouvelle");
+  });
+
+  it("au doigt, le clavier attend qu'on touche le champ", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: media === "(pointer: coarse)",
+      media,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    installFakeApi({ loggedIn: true });
+    renderApp("/nouvelle");
+    expect(await screen.findByLabelText("Message à Lorakus")).not.toHaveFocus();
   });
 
   it("affiche 25 conversations, puis les suivantes sur demande", async () => {
@@ -282,9 +328,9 @@ describe("réglages", () => {
     installFakeApi({ loggedIn: true });
     const { router } = renderApp("/");
     const user = userEvent.setup();
-    await user.click(await link("Réglages"));
+    await user.click(await link("Réglages mémoire, notifications, données"));
     await screen.findByRole("heading", { level: 1, name: "Réglages" });
-    await user.click(await link(name));
+    await user.click(await link(new RegExp(`^${name}`)));
     expect(await screen.findByRole("heading", { level: 1, name })).toBeVisible();
     expect(router.state.location.pathname).toBe(path);
     await user.click(screen.getByRole("link", { name: "Retour à Réglages" }));
@@ -300,7 +346,7 @@ describe("réglages", () => {
   });
 });
 
-it.each(["/", "/discussions", "/reglages", "/resume"])("%s n'a pas de défaut d'accessibilité détectable", async (path) => {
+it.each(["/", "/nouvelle", "/discussions", "/reglages", "/resume"])("%s n'a pas de défaut d'accessibilité détectable", async (path) => {
   installFakeApi({ loggedIn: true, next: [REPORT] });
   renderApp(path);
   await screen.findByRole("heading", { level: 1 });

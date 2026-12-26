@@ -5,7 +5,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { installFakeApi, type FakeReminder, type FakeReminderWhy } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
@@ -13,6 +13,10 @@ import { renderApp } from "@/test/renderApp";
 // Pages chargées à la demande : les charger d'avance (temps de test).
 import "@/features/revision/RevisionScreen";
 import "@/features/today/TodayScreen";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const HOMEWORK: FakeReminder = {
   id: "r1",
@@ -51,6 +55,32 @@ async function unfold(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("rappels", () => {
+  it("la journée les attend, pour ne pas être poussée vers le bas ; une panne ne la retient pas", async () => {
+    installFakeApi({ loggedIn: true, reminders: [HOMEWORK] });
+    const answer = globalThis.fetch;
+    let settle: (failed: boolean) => void = () => undefined;
+    const held = new Promise<boolean>((resolve) => {
+      settle = resolve;
+    });
+    let read = false;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const path = input instanceof Request ? new URL(input.url).pathname : "";
+      if (path.endsWith("/notifications/cards") && (await held)) throw new TypeError("réseau coupé");
+      const response = await answer(input);
+      if (path.endsWith("/planning/today")) read = true;
+      return response;
+    });
+    renderApp("/today");
+    await waitFor(() => {
+      expect(read).toBe(true);
+    });
+    expect(await screen.findByText(/^\p{Lu}\S+ \d+ \p{L}+/u)).toBeVisible(); // le jour est lu
+    expect(screen.getByText("Chargement…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Organiser" })).toBeNull();
+    settle(true);
+    expect(await screen.findByRole("button", { name: "Organiser" })).toBeVisible();
+  });
+
   it("un seul rappel à la fois ; un rappel replié n'est marqué vu qu'une fois montré", async () => {
     const state = installFakeApi({ loggedIn: true, reminders: [HOMEWORK, EXAM] });
     const { queryClient } = renderApp("/today");

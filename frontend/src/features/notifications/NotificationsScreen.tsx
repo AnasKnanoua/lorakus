@@ -7,6 +7,7 @@ import { registerDevice, removeDevice, sendTestNotification, type PushDevice } f
 import { Button } from "@/components/ui/button";
 import { Card, Group, List, Row, RowButton } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
+import { Placeholder } from "@/components/ui/placeholder";
 import { TopBar } from "@/features/chat/layout";
 import {
   PushPermissionError,
@@ -16,7 +17,7 @@ import {
   subscribeThisDevice,
   type PushSupport,
 } from "@/lib/push";
-import { accountSettingsQuery, pushQuery } from "@/lib/queries";
+import { accountSettingsQuery, pushQuery, telegramQuery } from "@/lib/queries";
 
 import { TelegramSection } from "./TelegramSection";
 
@@ -37,9 +38,10 @@ interface Notice {
 export function NotificationsScreen() {
   const push = useQuery(pushQuery);
   const account = useQuery(accountSettingsQuery);
+  const telegram = useQuery(telegramQuery);
   const queryClient = useQueryClient();
   const [support] = useState<PushSupport>(() => pushSupport());
-  const [thisEndpoint, setThisEndpoint] = useState<string | null>(null);
+  const [thisEndpoint, setThisEndpoint] = useState<string | null | undefined>(support === "supported" ? undefined : null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -49,7 +51,9 @@ export function NotificationsScreen() {
       .then((subscription) => {
         setThisEndpoint(subscription?.endpoint ?? null);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        setThisEndpoint(null);
+      });
   }, [support]);
 
   async function refresh() {
@@ -101,15 +105,23 @@ export function NotificationsScreen() {
   }
 
   const data = push.data;
+  // Tout arrive ensemble : aucune partie n'en pousse une autre.
+  const waiting = push.isPending || account.isPending || telegram.isPending || thisEndpoint === undefined;
+  if (waiting) {
+    return (
+      <>
+        <TopBar back={false} />
+        <Page title="Notifications">
+          <Placeholder className="h-80" />
+        </Page>
+      </>
+    );
+  }
   return (
     <>
       <TopBar back={false} />
       <Page title="Notifications">
-        {push.isPending ? (
-          <p className="text-ink-muted" aria-busy="true">
-            Chargement…
-          </p>
-        ) : push.isError ? (
+        {push.isError ? (
           <p role="alert" className="text-danger">
             Impossible de charger tes appareils. Réessaie dans un instant.
           </p>

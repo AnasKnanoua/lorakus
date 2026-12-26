@@ -5,8 +5,9 @@ import { useEffect, useRef, type ReactNode } from "react";
  * remonte lire plus haut. role="log" : les lecteurs d'ecran annoncent les ajouts, mais pas
  * chaque morceau pendant l'ecriture (aria-busy). Le bas est degage pour le champ flottant ;
  * en haut, un fondu fait disparaitre le texte sous la barre au lieu de le couper net.
+ * `after` : au bout du fil, a droite, donc pres du pouce et jamais par-dessus un texte.
  */
-export function MessageList({ children, busy }: { children: ReactNode; busy: boolean }) {
+export function MessageList({ children, after, busy }: { children: ReactNode; after?: ReactNode; busy: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -30,10 +31,11 @@ export function MessageList({ children, busy }: { children: ReactNode; busy: boo
         role="log"
         aria-live="polite"
         aria-busy={busy}
-        className="mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-4 pb-32 sm:px-6"
+        className="mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-4 sm:px-6"
       >
         {children}
       </div>
+      <div className="mx-auto flex max-w-3xl justify-end px-4 pt-6 pb-32 sm:px-6">{after}</div>
     </div>
   );
 }

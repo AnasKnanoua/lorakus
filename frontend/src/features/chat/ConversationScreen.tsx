@@ -7,6 +7,7 @@ import { useState } from "react";
 import { deleteConversation, type ReplyStatus } from "@/api/assistant";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
+import { cn } from "@/lib/cn";
 import { conversationQuery } from "@/lib/queries";
 import { displayTitle } from "@/lib/titles";
 import { touchScreen } from "@/lib/touch";
@@ -57,17 +58,7 @@ export function ConversationScreen() {
   const messages = withoutLiveTurn(conversation.data?.messages ?? [], live);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <TopBar
-        actions={
-          <Link
-            to="/nouvelle"
-            aria-label="Nouvelle conversation"
-            className={buttonVariants({ variant: "quiet", size: "icon", className: "lg:hidden" })}
-          >
-            <SquarePen aria-hidden="true" className="text-accent" />
-          </Link>
-        }
-      >
+      <TopBar>
         {/* Le titre ouvre ce qu'on peut faire de la conversation : une icône de moins à l'écran. */}
         {title && (
           <h1 className="min-w-0">
@@ -92,7 +83,18 @@ export function ConversationScreen() {
         </p>
       )}
 
-      <MessageList busy={busy}>
+      <MessageList
+        busy={busy}
+        after={
+          <Link
+            to="/nouvelle"
+            className={buttonVariants({ variant: "secondary", size: "sm", className: cn("lg:hidden", busy && "invisible") })}
+          >
+            <SquarePen aria-hidden="true" />
+            Nouvelle conversation
+          </Link>
+        }
+      >
         {messages.map((m) =>
           m.role === "user" ? (
             <UserMessage key={m.id} text={m.content} />

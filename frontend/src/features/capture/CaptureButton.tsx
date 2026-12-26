@@ -7,7 +7,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { AddCalendar } from "@/features/calendars/AddCalendar";
 import { AddFact } from "@/features/memory/AddFact";
 import { cn } from "@/lib/cn";
-import { inConversation } from "@/navigation";
+import { isWriting } from "@/navigation";
 
 import { CaptureForm, EMPTY, TITLES, type Draft, type Kind } from "./CaptureForm";
 import { usePlace } from "./place";
@@ -70,7 +70,7 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
     onOpenChange(false);
     setNoted(said);
   };
-  if (inConversation(path)) return null;
+  if (isWriting(path)) return null;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Trigger asChild>
