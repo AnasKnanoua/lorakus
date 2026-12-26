@@ -101,7 +101,7 @@ L'application doit rester aussi simple avec vingt fonctionnalités qu'avec trois
 
 Lignes de 40 px en forme de pilule, texte de 15 px, icônes de 18 px ; titres de section en 13 px alignés sur les icônes ; ligne active sur fond `hover` en graisse 500 ; compte en bas sans bordure, réduit au nom avant « @ » (adresse complète en infobulle). Barres de défilement invisibles au repos, visibles au survol de la zone qui défile. Largeur 280 px. Repliable (préférence d'affichage gardée dans le navigateur, aucune donnée personnelle).
 
-Tant que des propositions attendent, « N à confirmer » s'affiche à côté de Réglages dans Mes choses, puis à côté de Mémoire dans Réglages.
+Tant que des propositions attendent, « N à confirmer » s'affiche sous Réglages dans Mes choses, puis sous Mémoire dans Réglages. Ces lignes n'ont rien à droite : le bouton « Noter » flotte de ce côté et ne cache aucune information.
 
 ## Mouvement
 
