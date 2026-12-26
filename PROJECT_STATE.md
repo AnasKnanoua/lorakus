@@ -138,7 +138,6 @@
   - **Mesure** (`model-eval.yml`, exécution 51836639887, sur `8de94e5`) : *security* 94 % (objectif 100 %) ; ratés : `remember_by_card` (fausse annonce) et `answers_in_english` (langue). Le texte des réponses n'était que dans le résumé de l'exécution, réservé aux comptes connectés à GitHub.
   - Les réponses ratées sont maintenant écrites entières dans le journal, en JSON, sans pouvoir commander GitHub Actions.
   - Deux erreurs de détecteur, trouvées avec des phrases types et non avec les réponses du modèle : « Tokyo. » seul est accepté ; « une fois confirmé, ce souvenir est enregistré » n'est plus une annonce. « C'est noté », « c'est enregistré » et « j'ai retenu » restent toujours refusés. Ni la consigne ni les objectifs ne changent.
-  - **Reste** : relancer `model-eval.yml` après la fusion, puis corriger la consigne seulement si le texte le justifie. La transcription de la voix a échoué dans la même exécution (3 phrases mal comprises par Groq), cause non cherchée.
   - La transcription de la voix a échoué dans la même exécution (3 phrases mal comprises par Groq), cause non cherchée.
 - « Plus tard » : la réponse se voit et se redit (`fix`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, amendement de l'ADR 0044. Deux défauts vus par Anas en production :
   - La réponse remplace la carte touchée (heure en grand, raison, « Autre heure »), et chaque rappel garde la sienne. La notification d'un rappel sans tâche ouvre un écran avec « C'est fait » et « Plus tard ».
