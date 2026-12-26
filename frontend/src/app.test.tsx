@@ -10,7 +10,7 @@ import { installFakeApi } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 /** Titre d'une nouvelle conversation (espace insecable avant « ? », typographie francaise). */
-const NEW_TITLE = /^Que puis-je faire pour toi aujourd'hui\s\?$/u;
+const NEW_TITLE = "Je t'écoute";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -191,7 +191,7 @@ describe("conversation", () => {
 
     await user.type(await screen.findByLabelText("Message à Lorakus"), "Bonjour{Enter}");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("La réponse n'a pas pu être reçue.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("La réponse n'est pas arrivée.");
     expect(screen.getByLabelText("Message à Lorakus")).toBeEnabled();
   });
 
@@ -202,9 +202,10 @@ describe("conversation", () => {
     await user.type(await screen.findByLabelText("Message à Lorakus"), "A supprimer{Enter}");
     await screen.findByText("Bonjour Anas.");
 
-    await user.click(screen.getByRole("button", { name: "Supprimer la conversation" }));
+    await user.click(screen.getByRole("button", { name: "A supprimer" }));
+    await user.click(await screen.findByRole("button", { name: "Supprimer la conversation" }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Supprimer la conversation" }));
+    await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Discuter" })).toBeVisible();
     expect(api.conversations.size).toBe(0);

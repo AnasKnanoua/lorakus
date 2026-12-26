@@ -39,7 +39,7 @@ export function ToolActivity({ actions }: { actions: readonly ToolAction[] }) {
     return null;
   }
   return (
-    <div className="mb-2 flex flex-col gap-1 text-sm text-ink-faint">
+    <div className="mb-2 flex flex-col gap-1 text-sm text-ink-muted">
       {labels.length > 0 && (
         <p className="flex items-center gap-1.5">
           <Search aria-hidden="true" className="size-3.5 shrink-0" />
@@ -175,12 +175,13 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
 
   const titleId = `${id}-title`;
   return (
-    <section aria-labelledby={titleId} className="rounded-2xl bg-raised p-4">
-      <h2 id={titleId} className="flex items-center gap-2 text-sm font-medium text-ink-faint">
-        {sensitive && <TriangleAlert aria-hidden="true" className="size-4 text-danger" />}
+    <section aria-labelledby={titleId} className="rounded-card bg-raised p-4.5">
+      {/* Ses boutons disent déjà qu'elle attend une réponse ; « définitive » se voit, lui. */}
+      <h2 id={titleId} className={sensitive ? "mb-2 flex items-center gap-2 text-sm font-medium text-danger" : "sr-only"}>
+        {sensitive && <TriangleAlert aria-hidden="true" className="size-4.5" />}
         {sensitive ? "Action définitive à confirmer" : "Action à confirmer"}
       </h2>
-      <p className="mt-2 text-md whitespace-pre-line [overflow-wrap:anywhere]">{action.summary}</p>
+      <p className="font-medium whitespace-pre-line [overflow-wrap:anywhere]">{action.summary}</p>
 
       {status === "pending" ? (
         <form
@@ -225,14 +226,12 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
               {error}
             </p>
           )}
-          <div className="flex gap-2">
-            <Button type="submit" variant={sensitive ? "danger" : "primary"} size="sm" disabled={busy}>
-              <Check aria-hidden="true" />
-              {needsProof ? "Confirmer mon identité" : "Confirmer"}
-            </Button>
-            <Button variant="quiet" size="sm" disabled={busy} onClick={refuse}>
-              <X aria-hidden="true" />
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button variant="secondary" disabled={busy} onClick={refuse}>
               Refuser
+            </Button>
+            <Button type="submit" variant={sensitive ? "danger" : "primary"} disabled={busy}>
+              Confirmer
             </Button>
           </div>
         </form>

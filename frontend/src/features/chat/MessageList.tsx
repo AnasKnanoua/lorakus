@@ -30,7 +30,7 @@ export function MessageList({ children, busy }: { children: ReactNode; busy: boo
         role="log"
         aria-live="polite"
         aria-busy={busy}
-        className="mx-auto flex max-w-3xl flex-col gap-8 px-4 pt-4 pb-44 sm:px-6"
+        className="mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-4 pb-32 sm:px-6"
       >
         {children}
       </div>
