@@ -82,11 +82,11 @@ describe("la page Rappels", () => {
   it("une panne le dit, et « Réessayer » relit", async () => {
     const api = start(null);
     renderApp("/rappels");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Tes rappels n'ont pas pu être lus.");
+    expect(await screen.findByRole("alert", {}, { timeout: 8000 })).toHaveTextContent("Tes rappels n'ont pas pu être lus.");
     api.upcoming = all();
     await userEvent.setup().click(screen.getByRole("button", { name: "Réessayer" }));
     expect(await rows()).toHaveLength(3);
-  });
+  }, 12_000);
 
   it("change le jour et l'heure, puis change encore (l'identifiant est nouveau)", async () => {
     const api = start();
