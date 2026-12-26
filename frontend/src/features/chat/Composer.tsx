@@ -3,33 +3,22 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 
 import { DictationButton } from "@/features/speech/DictationButton";
 import { cn } from "@/lib/cn";
+import { touchScreen } from "@/lib/touch";
 
 export const MAX_MESSAGE_CHARS = 8000;
 
-/** Sur un ecran tactile, Entree va a la ligne ; on envoie avec le bouton. */
-function enterSends(): boolean {
-  return !window.matchMedia("(pointer: coarse)").matches;
-}
-
 /**
- * Zone de saisie flottante.
+ * Le champ, en bas de la conversation, sur un fondu qui laisse deviner les messages derriere (aucune
+ * ligne de separation). Il porte le nom de transition « composer » : il reste a sa place quand une
+ * nouvelle conversation devient une conversation.
  *
- * - variant « hero » : au centre de l'accueil ; « docked » : en bas de la conversation, sur un
- *   fondu qui laisse deviner les messages qui defilent derriere (aucune ligne de separation).
- * - Les deux portent le nom de transition « composer » : en passant de l'accueil a la
- *   conversation, le navigateur fait glisser le champ du centre vers le bas.
- * - Micro (PR 63) : la dictee ajoute le texte entendu au champ, sans l'envoyer ; on le relit.
- * - leading / trailing : emplacements reserves aux futurs outils (piece jointe, choix du
- *   modele). Rien n'y est affiche tant que la fonction n'existe pas.
+ * Micro (PR 63) : la dictee ajoute le texte entendu au champ, sans l'envoyer ; on le relit.
  */
 export function Composer({
   onSend,
   disabled = false,
   busy = false,
   autoFocus = false,
-  variant = "docked",
-  leading,
-  trailing,
   footer,
 }: {
   onSend: (text: string) => void;
@@ -37,9 +26,6 @@ export function Composer({
   /** Une reponse s'ecrit : on peut preparer la suite, mais pas l'envoyer. */
   busy?: boolean;
   autoFocus?: boolean;
-  variant?: "hero" | "docked";
-  leading?: ReactNode;
-  trailing?: ReactNode;
   footer?: ReactNode;
 }) {
   const [text, setText] = useState("");
@@ -74,7 +60,8 @@ export function Composer({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && enterSends()) {
+    // Au doigt, Entree va a la ligne : on envoie avec le bouton.
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !touchScreen()) {
       event.preventDefault();
       send();
     }
@@ -84,15 +71,10 @@ export function Composer({
     <div
       style={{ viewTransitionName: "composer" }}
       className={cn(
-        "group/composer flex items-end gap-1 rounded-[30px] border border-line bg-raised p-1 pl-5 shadow-float",
-        "transition-[border-color,box-shadow]",
-        // Focus calme : la bordure s'eclaircit a peine, sans halo colore. Le champ est souvent
-        // focalise d'office (ecran d'accueil) : un cadre vert permanent attirait l'oeil a tort.
-        "focus-within:border-[color-mix(in_srgb,var(--ink)_22%,var(--line))]",
-        tooLong && "border-danger",
+        "flex items-end gap-0.5 rounded-[30px] bg-raised p-1 pl-5 shadow-float",
+        tooLong && "shadow-[inset_0_0_0_2px_var(--danger)]",
       )}
     >
-      {leading}
       <label id={labelId} className="sr-only">
         Message à Lorakus
       </label>
@@ -105,14 +87,13 @@ export function Composer({
         value={text}
         autoFocus={autoFocus}
         disabled={disabled}
-        placeholder="Demande à Lorakus"
+        placeholder="Écris à Lorakus"
         onChange={(e) => {
           setText(e.target.value);
         }}
         onKeyDown={onKeyDown}
-        className="max-h-56 min-h-12 flex-1 resize-none bg-transparent py-3 text-reading leading-6 text-ink outline-none placeholder:text-ink-faint disabled:opacity-60"
+        className="max-h-56 min-h-12 flex-1 resize-none bg-transparent py-3 text-reading leading-6 text-ink outline-none placeholder:text-ink-muted disabled:opacity-60"
       />
-      {trailing}
       <DictationButton onText={dictated} onError={setDictationError} disabled={disabled} />
       <button
         type="button"
@@ -122,10 +103,10 @@ export function Composer({
         className={cn(
           "grid size-12 shrink-0 place-items-center rounded-full transition-[background-color,color,scale]",
           "active:scale-95 disabled:cursor-not-allowed",
-          canSend ? "bg-accent text-accent-ink hover:brightness-110" : "bg-hover text-ink-faint",
+          canSend ? "bg-accent text-accent-ink hover:brightness-110" : "bg-soft text-ink-muted",
         )}
       >
-        <ArrowUp aria-hidden="true" className="size-5" strokeWidth={2.25} />
+        <ArrowUp aria-hidden="true" className="size-6" />
       </button>
     </div>
   );
@@ -144,16 +125,6 @@ export function Composer({
       )}
     </>
   );
-
-  if (variant === "hero") {
-    return (
-      <div className="w-full">
-        {field}
-        {error}
-        {footer}
-      </div>
-    );
-  }
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
