@@ -220,6 +220,26 @@ describe("plusieurs changements dans une réponse", () => {
     });
   });
 
+  it("réponse finie mais relecture ratée : l'écran le dit, au lieu de l'effacer sans un mot", async () => {
+    const { user } = await ask(THREE);
+    await ready();
+    const real = globalThis.fetch;
+    let sent = false;
+    vi.stubGlobal("fetch", (input: Request) => {
+      if (input.method === "POST" && input.url.includes("/messages")) {
+        sent = true;
+        return real(input);
+      }
+      if (sent && /conversations\/[^/]+$/.test(input.url)) {
+        return Promise.resolve(new Response("{}", { status: 429 }));
+      }
+      return real(input);
+    });
+    await user.type(screen.getByLabelText("Message à Lorakus"), "Et demain ?");
+    await user.click(screen.getByRole("button", { name: "Envoyer" }));
+    expect(await screen.findByText(/La réponse n'est pas arrivée/)).toBeInTheDocument();
+  });
+
   it("une relecture ratée ne cache pas la liste déjà affichée", async () => {
     const { user } = await ask(THREE);
     const group = await ready();

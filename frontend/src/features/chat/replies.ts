@@ -93,6 +93,10 @@ export async function startReply(
     }
     update(conversationId, { user: text, assistant, status: done.status, actions });
     await refresh();
+    // Relecture ratee : la reponse n'est pas encore dans la liste, l'effacer la ferait disparaitre.
+    if (queryClient.getQueryState(["assistant", "conversation", conversationId])?.status === "error") {
+      throw new Error("relecture");
+    }
     update(conversationId, null);
   } catch {
     // Le serveur a peut-etre enregistre le message (et une reponse partielle) : on recharge

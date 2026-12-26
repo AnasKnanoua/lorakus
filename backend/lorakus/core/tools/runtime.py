@@ -427,7 +427,8 @@ class ToolRuntime:
         try:
             return tool, tool.input_model.model_validate(arguments)
         except ValidationError as error:
-            raise ToolError(_invalid(error, tool.input_model.model_fields)) from error
+            # `from None` : l'erreur de pydantic cite les valeurs recues, et partirait en trace.
+            raise ToolError(_invalid(error, tool.input_model.model_fields)) from None
 
     async def _execute(
         self,

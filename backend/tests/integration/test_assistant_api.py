@@ -26,15 +26,17 @@ from structlog.testing import capture_logs
 
 from lorakus.ai.catalog import Catalog
 from lorakus.ai.port import ChatRequest, ProviderError, StreamEvent
-from lorakus.ai.router import ModelRouter
+from lorakus.ai.router import AIInterruptedError, ModelRouter
 from lorakus.ai.testing import DEV_PREFIX, FakeProvider, FakeReply
 from lorakus.ai.usage import UsageStore
 from lorakus.api.app import create_app
 from lorakus.core.identity.passwords import HASHER
 from lorakus.core.tools.runtime import ToolResult, ToolRuntime
+from lorakus.core.tools.spec import ToolError
 from lorakus.db.database import Database
 from lorakus.settings import get_settings
-from lorakus_modules.assistant.service import ACTED, FALLBACKS, AssistantService
+from lorakus_modules.assistant.config import AssistantConfig
+from lorakus_modules.assistant.service import ACTED, ACTED_PARTLY, FALLBACKS, AssistantService
 
 pytestmark = pytest.mark.integration
 
@@ -354,8 +356,6 @@ async def test_client_leaving_mid_answer_keeps_the_partial_reply() -> None:
         )
         service = AssistantService(database, router)
         conversation = await service.create_conversation(user_id)
-        from lorakus_modules.assistant.config import AssistantConfig
-
         turn = await service.start_turn(user_id, conversation.id, "Compte", AssistantConfig())
         reply = service.play(turn)
         await anext(reply)
@@ -422,6 +422,8 @@ class Stops(FakeProvider):
         self.asked += 1
         if self.asked > 1 and self.failure == "unavailable":
             raise ProviderError("unavailable", "panne")
+        if self.asked > 1 and self.failure == "interrupted":
+            raise AIInterruptedError("coupe")
         async for event in super().chat_stream(model, request):
             yield event
 
@@ -467,6 +469,56 @@ def test_a_direct_action_without_any_answer_is_not_asked_again(
     saved = owner.get(f"{BASE}/conversations/{conversation_id}").json()["messages"][1]
     assert saved["content"] == ACTED
     assert [a["label"] for a in saved["actions"]] == ["A noté ta réponse au rappel"]
+
+
+def test_one_failed_direct_action_among_two_is_not_called_done(
+    owner: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = iter([ToolResult("assistant.answer_reminder", result={"effet": "vu"})])
+
+    async def once(*_: object, **__: object) -> ToolResult:
+        try:
+            return next(results)
+        except StopIteration:
+            raise ToolError("Ce rappel n'est plus ouvert : rien à répondre.") from None
+
+    monkeypatch.setattr(ToolRuntime, "call", once)
+    enable(owner)
+    answers = [{"reminder_id": str(uuid.uuid4()), "intent": "fait"} for _ in range(2)]
+    said = FakeReply(tool_calls=tuple(("assistant__answer_reminder", a) for a in answers))
+    use_provider(owner, FakeProvider(replies=[said, FakeReply(text="")]))
+    text, _ = send(owner, new_conversation(owner), "Les deux sont rendus !")
+    assert text == ACTED_PARTLY
+
+
+@pytest.mark.parametrize("how", ["fournisseur", "client parti"])
+def test_a_reply_stopped_after_a_reading_is_not_an_internal_error(
+    owner: TestClient, how: str
+) -> None:
+    """« Une erreur interne… elle a été signalée » etait enregistre : rien n'avait ete signale."""
+    enable(owner)
+    read = FakeReply(tool_calls=(("assistant__list_tasks", {}),))
+    use_provider(owner, Stops([read, FakeReply(text="")], "interrupted"))
+    conversation_id = new_conversation(owner)
+    if how == "fournisseur":
+        text, done = send(owner, conversation_id, "J'ai quoi à faire ?")
+        assert (text, done["status"]) == (FALLBACKS["interrupted"], "fallback")
+    else:
+        state = _app(owner).state
+        user = uuid.UUID(owner.get("/api/v1/auth/me").json()["id"])
+
+        async def leave() -> None:
+            service = AssistantService(state.database, state.ai, tools=state.tools)
+            conversation = uuid.UUID(conversation_id)
+            turn = await service.start_turn(user, conversation, "Alors ?", AssistantConfig())
+            reply = service.play(turn)
+            await anext(reply)  # la lecture
+            await reply.aclose()
+
+        asyncio.run(leave())
+    saved = owner.get(f"{BASE}/conversations/{conversation_id}").json()["messages"][-1]
+    assert (saved["content"], saved["status"]) == (FALLBACKS["interrupted"], "fallback")
+    assert [a["kind"] for a in saved["actions"]] == ["activity"]
 
 
 def test_a_direct_action_that_failed_is_never_called_done(owner: TestClient) -> None:
