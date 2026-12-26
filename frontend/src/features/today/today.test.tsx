@@ -140,7 +140,7 @@ describe("ma journée", () => {
   });
 
   it("montre en une ligne les retards que le plan ne replace pas", async () => {
-    const other = task({ id: "t4", title: "Dossier de bourse", module: null, overdue: true, days_left: -1, due_on: "2026-11-17" });
+    const other = task({ id: "t4", title: "Dossier de bourse", module: null, group: null, overdue: true, days_left: -1, due_on: "2026-11-17" });
     installFakeApi({ loggedIn: true, today: { ...FULL, overdue: [REPORT, other] } });
     renderApp("/today");
     const user = userEvent.setup();
@@ -174,7 +174,7 @@ describe("ma journée", () => {
 
     await user.click(await screen.findByRole("button", { name: "Terminer Rapport" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Terminer « Rapport » ?" }));
-    expect(sheet.getByText(/avec ses étapes s'il en reste/)).toBeVisible();
+    expect(sheet.getByText("Pour de bon. Ça t'a pris combien de temps ?")).toBeVisible();
     expect(posts()).toEqual([]);
     await user.click(sheet.getByRole("button", { name: "1 h 30" }));
     await user.click(sheet.getByRole("button", { name: "Terminer" }));
@@ -185,6 +185,34 @@ describe("ma journée", () => {
     expect(posts().map((r) => [r.path, r.body])).toEqual([
       ["/api/v1/planning/tasks/t2/complete", { actual_minutes: 90 }],
     ]);
+  });
+
+  it("dit combien d'étapes se terminent avec la tâche", async () => {
+    const site = { id: "p1", name: "Site : version 2" };
+    const late = [
+      task({ id: "a", title: "Site : version 2 : Choisir un nom", overdue: true, module: "projects", group: site, open_steps: 1 }),
+      task({ id: "b", title: "Maquette", overdue: true, module: "projects", group: site, open_steps: 3 }),
+    ];
+    installFakeApi({ loggedIn: true, today: emptyToday({ overdue: late }) });
+    renderApp("/today");
+    const user = userEvent.setup();
+    const ask = async (title: string) => {
+      await user.click(await screen.findByRole("button", { name: "2 en retard" }));
+      await user.click(await screen.findByRole("button", { name: `Terminer ${title}` }));
+      const words = within(await screen.findByRole("dialog", { name: `Terminer « ${title} » ?` })).getByText(/^Pour de bon/);
+      const said = words.textContent;
+      await user.keyboard("{Escape}");
+      return said;
+    };
+    await user.click(await screen.findByRole("button", { name: "2 en retard" }));
+    // Le nom du projet est à part, même s'il contient « : » ; une étape n'a que son titre.
+    expect(texts(await screen.findByRole("list", { name: "En retard" }))).toEqual([
+      expect.stringMatching(/^Choisir un nom Site : version 2/),
+      expect.stringMatching(/^Maquette Site : version 2/),
+    ]);
+    await user.keyboard("{Escape}");
+    expect(await ask("Choisir un nom")).toBe("Pour de bon, avec l'étape qui reste. Ça t'a pris combien de temps ?");
+    expect(await ask("Maquette")).toBe("Pour de bon, avec les 3 étapes qui restent. Ça t'a pris combien de temps ?");
   });
 
   it("un échec se dit, et la tâche reste", async () => {

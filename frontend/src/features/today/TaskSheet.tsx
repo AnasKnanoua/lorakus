@@ -36,6 +36,12 @@ export function TaskSheet({ open, onClose }: { open: OpenTask | null; onClose: (
   );
 }
 
+/** Terminer une tâche termine aussi ses étapes : le dire avant. */
+function withSteps(open: number): string {
+  if (open === 0) return "";
+  return open === 1 ? ", avec l'étape qui reste" : `, avec les ${String(open)} étapes qui restent`;
+}
+
 function TaskContent({ task, finishing, onClose }: OpenTask & { onClose: () => void }) {
   const [asked, setAsked] = useState(finishing);
   const [spent, setSpent] = useState<number | null>(null);
@@ -52,15 +58,14 @@ function TaskContent({ task, finishing, onClose }: OpenTask & { onClose: () => v
       );
     },
   });
-  const { title, course } = names(task);
+  const { title, from } = names(task);
   const page = NAV_ITEMS.find((item) => item.id === task.module);
 
   if (asked) {
     return (
       <Sheet
         title={`Terminer « ${title} » ?`}
-        // Le serveur ne dit pas ici combien d'étapes restent : la phrase vaut dans les deux cas.
-        description="Pour de bon, avec ses étapes s'il en reste. Ça t'a pris combien de temps ?"
+        description={`Pour de bon${withSteps(task.open_steps)}. Ça t'a pris combien de temps ?`}
       >
         <div role="group" aria-label="Temps passé" className="mt-5 grid grid-cols-3 gap-2">
           {[...SPENT, null].map((minutes) => (
@@ -97,7 +102,7 @@ function TaskContent({ task, finishing, onClose }: OpenTask & { onClose: () => v
   return (
     <Sheet title={title}>
       <p className="mt-1.5 text-ink-muted">
-        {course && `${course}. `}
+        {from && `${from}. `}
         {task.estimate_minutes === null
           ? "Durée inconnue : Lorakus compte 1 h. Dis-lui si c'est plus long ou plus court."
           : `Environ ${duration(task.estimate_minutes)}.`}

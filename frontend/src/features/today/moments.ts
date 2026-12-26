@@ -45,8 +45,9 @@ export function elapsed({ start, end }: Moment, now: string): number {
   return Math.min(1, Math.max(0, (at(now) - at(start)) / (at(end) - at(start))));
 }
 
-/** Le serveur nomme un devoir « Cours : titre » : le cours se lit à part, sous le titre. */
-export function names(task: PlannedTask): { title: string; course?: string } {
-  const cut = task.module === "academic" ? task.title.indexOf(" : ") : -1;
-  return cut < 0 ? { title: task.title } : { title: task.title.slice(cut + 3), course: task.title.slice(0, cut) };
+/** Le serveur nomme une tâche « Cours : titre » ou « Projet : titre » : ce nom se lit à part, sous le titre. */
+export function names({ title, group }: PlannedTask): { title: string; from?: string } {
+  if (group === null) return { title };
+  const start = `${group.name} : `; // une étape n'a que son titre
+  return { title: title.startsWith(start) ? title.slice(start.length) : title, from: group.name };
 }

@@ -121,7 +121,7 @@
 - Refonte « Listes », 4 sur 9 : Ma journée (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - Ce qui se passe maintenant, les retards en une ligne, puis la suite dans l'ordre des heures ; le reste est replié. Une tâche se termine depuis son rond, après une question. Le résumé du matin n'est plus ici.
   - Un seul rappel affiché à la fois ; un rappel replié n'est pas marqué vu, donc sa notification part. Critère tenu : à 412 × 870, avec trois rappels, un cours en cours et des retards, trois lignes de « Ensuite » se voient à l'ouverture.
-  - Le serveur ne dit pas dans cette vue combien d'étapes restent à une tâche : la question le rappelle sans nombre.
+  - Le nom du cours ou du projet se lit sous le titre (`group`), et « Terminer ? » dit combien d'étapes se terminent avec la tâche (`open_steps`).
   - **Pas testé** : un vrai téléphone, un lecteur d'écran réel.
 - Refonte « Listes », 3 sur 9 : « Noter » (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - Le bouton note une idée, un devoir (date et cours en un appui) ou un projet. Un appui long le déplace, il garde sa place ; Réglages le change de côté sans geste. Absent des conversations.
@@ -135,7 +135,7 @@
 - Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
   - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
-  - Consommateur, à venir : la page Ma journée de la refonte, 4 sur 9 (nom sous l'étape, couleur du projet, nombre d'étapes dans « Terminer ? »).
+  - Consommateur : la page Ma journée de la refonte, 4 sur 9.
 - Refonte « Listes », 1 sur 9 : les bases (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - Couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, et les composants des pages suivantes : `Page`, `List`, `Row`, `Sheet` (`docs/frontend.md`). Barre du téléphone et icône sur fond noir. L'aurore disparaît.
   - Déjà à la nouvelle forme : Mes données, Notifications, les fenêtres de confirmation, « Noter une idée » et « Pourquoi ? » d'une réponse. Les autres pages ont seulement les couleurs et les tailles.

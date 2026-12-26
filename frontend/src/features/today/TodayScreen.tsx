@@ -178,8 +178,8 @@ function TaskLine({
   time?: string;
   onOpen: (open: OpenTask) => void;
 }) {
-  const { title, course } = names(task);
-  const about = [course, detail].filter(Boolean).join(" · ");
+  const { title, from } = names(task);
+  const about = [from, detail].filter(Boolean).join(" · ");
   return (
     <li className={LINE}>
       <button
