@@ -543,7 +543,9 @@ tests:
     input_series:
       # Une heure de zeros d'abord : l'augmentation sur 1 h est alors exacte (sans extrapolation).
       - series: 'lorakus_assistant_replies_total{status="fallback", reason="empty"}'
-        values: '0x60 1 2 2'
+        values: '0x60 1 1 1'
+      - series: 'lorakus_assistant_replies_total{status="fallback", reason="cut"}'
+        values: '0x61 1 1'
       - series: 'lorakus_assistant_replies_total{status="fallback", reason="model_refused"}'
         values: '0x62 1'
       - series: 'lorakus_assistant_replies_total{status="fallback", reason="error"}'

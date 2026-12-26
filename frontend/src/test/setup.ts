@@ -31,3 +31,16 @@ if (!("matchMedia" in window) || typeof window.matchMedia !== "function") {
     }),
   });
 }
+
+// jsdom ne met rien en page : aucune taille ne change jamais.
+if (!("ResizeObserver" in window)) {
+  Object.defineProperty(window, "ResizeObserver", {
+    writable: true,
+    configurable: true,
+    value: class {
+      observe = () => undefined;
+      unobserve = () => undefined;
+      disconnect = () => undefined;
+    },
+  });
+}

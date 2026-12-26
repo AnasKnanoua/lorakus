@@ -12,10 +12,12 @@ executes par le ToolRuntime. Un outil read rend son resultat au modele ; un outi
 sensitive produit une CARTE pour l'utilisateur, et le modele apprend seulement qu'elle attend
 sa confirmation (jamais son identifiant : il ne peut pas la confirmer). Au plus
 MAX_MODEL_CALLS appels au modele par message, le dernier sans outil ; au plus
-MAX_TOOL_CALLS appels d'outils et MAX_CARDS cartes.
+MAX_TOOL_CALLS appels d'outils et MAX_CARDS cartes. Ce qui depasse, ou se perd dans une
+reponse coupee, est dit a l'ecran par le code (PR 64c).
 """
 
 import json
+import re
 import uuid
 from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass, field
@@ -52,7 +54,7 @@ from lorakus.core.agents.routing import IntentRouter, Routing
 from lorakus.core.background import DebouncedTasks
 from lorakus.core.identity.service import audit
 from lorakus.core.memory.service import MemoryService, SourceMessage
-from lorakus.core.tools.runtime import ConfirmationStatus, ToolRuntime
+from lorakus.core.tools.runtime import MAX_GROUP, ConfirmationStatus, ToolRuntime
 from lorakus.core.tools.spec import DIRECT, ToolError, ToolSpec
 from lorakus.db.database import Database
 from lorakus.observability.telemetry import current_trace_id
@@ -62,7 +64,7 @@ from lorakus_modules.assistant.announced import (
 )
 from lorakus_modules.assistant.config import AssistantConfig
 from lorakus_modules.assistant.models import AssistantConversation, AssistantMessage
-from lorakus_modules.assistant.prompts import PROMPT_VERSION, reports_block, system_prompt
+from lorakus_modules.assistant.prompts import PROMPT_VERSION, inert, reports_block, system_prompt
 
 _TRACER = otel.get_tracer("lorakus.assistant")
 log = structlog.get_logger("lorakus.assistant")
@@ -117,9 +119,24 @@ CHAT_TOOLS: Final = (
     "projects.add_project",
     "projects.add_task",
 )
-MAX_MODEL_CALLS: Final = 4  # par message ; le dernier appel est sans outil
-MAX_TOOL_CALLS: Final = 6  # par message
-MAX_CARDS: Final = 3  # cartes de confirmation par message
+# Une liste de MAX_CARDS changements, raisonnement compris (meme valeur dans routing.toml).
+MAX_OUTPUT_TOKENS: Final = 8192
+# Par message ; le dernier appel est sans outil. Lire, proposer, corriger un refus ou reprendre une
+# demande coupee, puis repondre, avec un tour de marge.
+MAX_MODEL_CALLS: Final = 6
+MAX_TOOL_CALLS: Final = 24  # par message : des lectures, une liste entiere, des corrections
+NOTE_CHARS: Final = 700  # une carte rappelee au modele
+NOTES_CHARS: Final = 6000  # toutes celles d'une reponse : l'historique garde de la place
+NAME_CHARS: Final = 80  # nom d'un element dans la liste de ce qui n'a pas pu etre prepare
+MAX_CARDS: Final = MAX_GROUP  # cartes par message : une liste se valide toujours d'un clic
+# Ecrits par le code a la fin de la reponse, jamais laisses au modele.
+TOO_MANY_CHANGES: Final = (
+    f"Je prépare {MAX_CARDS} changements au plus par message. "
+    "S'il en manque, redemande-moi le reste dans un autre message."
+)
+CUT_SHORT: Final = "Ma réponse a été coupée : vérifie qu'il ne manque aucun changement."
+# Suivi d'une ligne par changement refuse, quand le modele n'en a rien dit.
+NOT_READY: Final = "Je n'ai pas pu préparer :"
 PLAN_TOOL: Final = "assistant__plan_today"
 SET_DAY_TOOL: Final = "assistant__set_day"
 # Ce que le modele recoit pour une action mise en attente : jamais l'identifiant de la carte.
@@ -133,6 +150,10 @@ ALREADY_PENDING_FOR_MODEL: Final = (
     "Cette action attend déjà la confirmation de l'utilisateur sur une carte affichée plus "
     "haut : aucune nouvelle carte. Ne la propose pas de nouveau."
 )
+# Derniere demande d'une reponse coupee par la limite de sortie : jamais executee.
+CUT_FOR_MODEL: Final = json.dumps(
+    {"erreur": "demande coupée avant la fin : refais-la en entier"}, ensure_ascii=False
+)
 # Issue d'une carte d'un message precedent. « faite » et non « confirmee » : un modele lisait
 # « confirmee par l'utilisateur » comme un accord a executer, et rappelait l'outil.
 CARD_STATUS_FOR_MODEL: Final[dict[str, str]] = {
@@ -141,6 +162,12 @@ CARD_STATUS_FOR_MODEL: Final[dict[str, str]] = {
     "cancelled": "refusée par l'utilisateur",
     "expired": "expirée sans réponse",
 }
+
+# Champs qui nomment un element, et ce a quoi il appartient.
+_WHAT: Final = ("title", "name", "text", "content")
+_WHERE: Final = ("course", "project")
+_LINK: Final = re.compile(r"(https?://|www\.)\S*", re.IGNORECASE)
+_MARKDOWN: Final = re.compile(r"[\[\]*`\\~|]")
 
 MessageStatus = Literal["ok", "interrupted", "fallback"]
 Role = Literal["user", "assistant"]
@@ -152,6 +179,16 @@ REPLIES: Final = Counter(
 )
 
 # Gabarits : affiches quand le modele ne peut pas repondre. Jamais de detail technique.
+# Une action directe (repondre a un rappel) a eu lieu, puis plus aucun texte : « reessaie » la
+# ferait refaire.
+ACTED: Final = (
+    "Ce qui est indiqué juste au-dessus est fait : inutile de le redemander. Je n'ai pas réussi "
+    "à écrire la suite."
+)
+ACTED_PARTLY: Final = (
+    "Juste au-dessus, ce qui est marqué en échec n'est pas fait ; le reste l'est. Je n'ai pas "
+    "réussi à écrire la suite."
+)
 FALLBACKS: Final[dict[str, str]] = {
     "budget": (
         "J'ai atteint le budget d'IA prévu pour ce mois : je ne peux plus utiliser mon modèle "
@@ -173,6 +210,16 @@ FALLBACKS: Final[dict[str, str]] = {
     # Le modele a fini sans rien ecrire ni proposer : ce n'est pas un bogue de Lorakus.
     "empty": (
         "Je n'ai rien su répondre à ce message. Reformule-le ou réessaie ; il est bien enregistré."
+    ),
+    # Limite de sortie atteinte sans texte ni carte (le raisonnement compte dedans).
+    "cut": (
+        "Ma réponse a été coupée avant le premier mot : rien de nouveau n'est préparé. "
+        "Redis-le-moi en deux messages plus courts."
+    ),
+    # Fournisseur coupe, ou application fermee, avant le premier mot.
+    "interrupted": (
+        "Ma réponse s'est arrêtée avant le premier mot. Renvoie ton message ; il est bien "
+        "enregistré."
     ),
     # Le fournisseur a refuse de repondre (stop_reason « refusal »).
     "model_refused": (
@@ -210,6 +257,9 @@ class Card:
     risk: str
     summary: str
     expires_at: datetime
+    # Peut etre une ligne d'une liste validee d'un clic (ToolSpec.groupable) : dit par le
+    # serveur, jamais deduit par l'ecran.
+    groupable: bool
 
 
 @dataclass(frozen=True)
@@ -256,6 +306,46 @@ class Turn:
         return f"conversation:{self.conversation_id}"
 
 
+@dataclass(frozen=True)
+class Refusal:
+    """Un changement refuse par son outil. target : ce qu'il visait ; turn : a quel tour."""
+
+    target: str
+    turn: int
+    line: str
+
+
+@dataclass
+class Counters:
+    """Ce qu'un message a deja demande (bornes : MAX_TOOL_CALLS, MAX_CARDS).
+
+    proposed : les demandes devenues des cartes. Une demande de trop identique a l'une d'elles
+    n'est pas un changement perdu. dropped : au moins un changement demande n'a pas de carte.
+    waiting : demandes dont la carte attendait deja. failed : cartes demandees et
+    pas faites (refus de l'outil, demande coupee ou de trop). refused : ce que les outils ont
+    refuse et qui n'a pas ete corrige depuis. broken : lectures et actions directes ratees.
+    """
+
+    tools: int = 0
+    cards: int = 0
+    waiting: int = 0
+    failed: int = 0
+    acted: int = 0  # actions directes faites (risque button)
+    broken: int = 0
+    turn: int = 0  # tour de la boucle d'outils
+    proposed: set[str] = field(default_factory=set[str])
+    refused: list[Refusal] = field(default_factory=list[Refusal])
+    dropped: bool = False
+
+    def settle(self, target: str) -> None:
+        """Une demande sur `target` remplace le plus ancien refus d'un tour PRECEDENT. Jamais du
+        meme tour : « a 8 h et a 20 h » fait deux demandes, dont une seule est refusee."""
+        for known in self.refused:
+            if known.target == target and known.turn < self.turn:
+                self.refused.remove(known)
+                return
+
+
 def wire_name(tool_name: str) -> str:
     """Nom d'outil accepte par les fournisseurs : `module.action` -> `module__action`."""
     return tool_name.replace(".", "__")
@@ -282,9 +372,44 @@ def wire_definitions(tools: dict[str, ToolSpec]) -> tuple[ToolDefinition, ...]:
     )
 
 
-def card_note(summary: str, status: str) -> str:
+def _first(arguments: dict[str, Any], *keys: str) -> str:
+    return next((v for k in keys if isinstance(v := arguments.get(k), str) and v.strip()), "")
+
+
+def target_of(tool: str, arguments: dict[str, Any]) -> str:
+    """Ce qu'une demande vise, pour reconnaitre sa correction au tour suivant : l'element designe,
+    sinon le nom de ce qu'elle cree (l'outil peut changer), sinon l'outil (cadre du jour)."""
+    known = _first(arguments, "task_id", "reminder_id", "fact_id")
+    if known:
+        return f"{tool} {known}"
+    return _first(arguments, *_WHAT, *_WHERE).casefold() or tool
+
+
+def _plain(text: str) -> str:
+    """Une ligne de texte brut : le nom vient du modele, donc peut-etre d'un texte externe, et la
+    reponse s'affiche en Markdown. Ni lien, ni mise en forme, ni ligne de plus."""
+    return _MARKDOWN.sub("", _LINK.sub("(lien)", inert(text)))
+
+
+def refusal_line(arguments: dict[str, Any], error: str) -> str:
+    """« - « DM 3 » (Maths). Il manque la date. » : le nom, puis la premiere phrase du refus (la
+    suite est pour le modele)."""
+
+    def short(*keys: str) -> str:
+        line = _plain(_first(arguments, *keys)).strip()
+        return line if len(line) <= NAME_CHARS else line[: NAME_CHARS - 1] + "…"
+
+    what, where = short(*_WHAT), short(*_WHERE)
+    name = f"« {what} » ({where})" if what and where else f"« {what or where} »"
+    reason = _plain(re.split(r"(?<=[.!?])\s", error, maxsplit=1)[0])
+    return f"- {name}. {reason}" if what or where else f"- {reason}"
+
+
+def card_note(summary: str, status: str, limit: int = NOTE_CHARS) -> str:
     """Rappel, pour le modele, d'une carte d'un message precedent et de son issue."""
     line = " ".join(summary.split())
+    if len(line) > limit:  # l'historique envoye reste court ; l'ecran, lui, montre tout
+        line = line[: limit - 1] + "…"
     return f"[Carte proposée : {line} ; {CARD_STATUS_FOR_MODEL.get(status, status)}]"
 
 
@@ -531,6 +656,7 @@ class AssistantService:
             ),
             messages=messages,
             tools=wire_definitions(tools),
+            max_output_tokens=MAX_OUTPUT_TOKENS,
         )
         self._schedule_memory(user_id, conversation_id)
         span.set_attributes(
@@ -589,13 +715,14 @@ class AssistantService:
         history: list[StoredMessage] = []
         for message in stored:
             content = message.content
+            cards = [action for action in message.actions if action.get("kind") == "card"]
             notes = [
                 card_note(
-                    str(action["summary"]),
-                    statuses.get(uuid.UUID(str(action["confirmation_id"])), "expired"),
+                    str(card["summary"]),
+                    statuses.get(uuid.UUID(str(card["confirmation_id"])), "expired"),
+                    min(NOTE_CHARS, NOTES_CHARS // len(cards)),
                 )
-                for action in message.actions
-                if action.get("kind") == "card"
+                for card in cards
             ]
             if notes:
                 content = "\n\n".join([content, *notes]) if content.strip() else "\n".join(notes)
@@ -674,17 +801,51 @@ class AssistantService:
         calls = 0  # appels au modele reussis pour ce message
         budget_warning = False
         saved = False
+        counters = Counters()
+        cut = False  # une reponse coupee par la limite de sortie
+        told = False
+        silent = True  # le dernier appel au modele n'a encore rien ecrit
         # Span de la reponse (PR 40) : pas « courant » (generateur suspendu a chaque morceau),
         # ferme a la fin, client parti compris.
         span = _TRACER.start_span(
             "assistant.reply", attributes={"lorakus.reply_id": str(turn.reply_id)}
         )
 
+        def incomplete() -> Delta | None:
+            """Ce que le code dit, une seule fois, quand un changement peut manquer."""
+            nonlocal told
+            if told or not (counters.dropped or cut):
+                return None
+            told = True
+            notice = TOO_MANY_CHANGES if counters.dropped else CUT_SHORT
+            notice = f"\n\n{notice}" if parts else notice
+            parts.append(notice)
+            return Delta(notice)
+
+        def not_ready() -> Delta | None:
+            """Ce que les outils ont refuse, si le modele n'a rien ecrit depuis pour le dire."""
+            if not counters.refused or not silent or status == "fallback":
+                return None
+            lines = "\n".join(dict.fromkeys(r.line for r in counters.refused))
+            counters.refused.clear()  # dit une seule fois, meme si le client part maintenant
+            notice = f"{NOT_READY}\n\n{lines}"
+            notice = f"\n\n{notice}" if "".join(parts).strip() else notice
+            parts.append(notice)
+            return Delta(notice)
+
+        def has_card() -> bool:
+            """Une carte est affichee ; une lecture est aussi dans `actions`, sans rien proposer."""
+            return any(action["kind"] == "card" for action in actions)
+
+        def blank() -> bool:
+            """Rien a lire : ni texte, ni carte, ni refus a dire."""
+            return not ("".join(parts).strip() or has_card() or counters.refused)
+
         async def save() -> uuid.UUID:
             nonlocal saved
             saved = True
             content = "".join(parts).strip() or (
-                "Voici ce que je te propose." if actions else FALLBACKS["error"]
+                "Voici ce que je te propose." if has_card() else FALLBACKS["error"]
             )
             trace = {
                 **turn.trace,
@@ -699,17 +860,17 @@ class AssistantService:
             # Avant tout texte et toute carte : la reponse est le gabarit. Apres : on garde ce
             # qui a ete montre (cartes comprises) et la reponse est marquee interrompue.
             nonlocal status
-            if parts or actions:
+            if parts or not blank():
                 status = "interrupted"
                 return Delta("")
             status = "fallback"
-            parts[:] = [FALLBACKS[key]]
-            return Delta(FALLBACKS[key])
+            acted = ACTED_PARTLY if counters.broken else ACTED
+            parts[:] = [acted if counters.acted else FALLBACKS[key]]
+            return Delta(parts[0])
 
         try:
             try:
                 messages = list(turn.request.messages)
-                counters = {"tools": 0, "cards": 0, "waiting": 0, "failed": 0}
                 plan: dict[str, Any] | None = None  # la carte du dernier plan lu
                 for call_index in range(MAX_MODEL_CALLS if turn.tools else 1):
                     last = call_index == MAX_MODEL_CALLS - 1
@@ -720,6 +881,7 @@ class AssistantService:
                             "tool_choice": "none" if last else "auto",
                         }
                     )
+                    silent = True
                     round_text: list[str] = []
                     uses: list[ToolUse] = []
                     async for event in self._ai.chat_stream(
@@ -733,6 +895,7 @@ class AssistantService:
                             if not round_text and parts and not parts[-1].endswith(("\n", " ")):
                                 parts.append("\n\n")  # texte d'un nouveau tour : un paragraphe
                                 yield Delta("\n\n")
+                            silent = silent and not event.text.strip()
                             round_text.append(event.text)
                             parts.append(event.text)
                             yield Delta(event.text)
@@ -743,6 +906,9 @@ class AssistantService:
                             cost += event.cost_usd
                             calls += 1
                             budget_warning = budget_warning or event.budget_warning
+                    # Limite de sortie atteinte, avant meme une demande d'outil peut-etre.
+                    truncated = result is not None and result.stop_reason == "max_tokens"
+                    cut = cut or truncated
                     if not uses or last:
                         break
                     messages.append(
@@ -751,7 +917,17 @@ class AssistantService:
                         )
                     )
                     results: list[ToolResult] = []
-                    for use in uses:
+                    counters.turn += 1
+                    # La derniere demande d'une reponse coupee peut etre incomplete (ses
+                    # arguments illisibles deviennent {}). Elle n'est pas executee.
+                    for index, use in enumerate(uses, start=1):
+                        if truncated and index == len(uses):
+                            asked = turn.tools.get(use.name)
+                            counters.failed += asked is not None and asked.risk not in DIRECT
+                            results.append(
+                                ToolResult(tool_use_id=use.id, content=CUT_FOR_MODEL, is_error=True)
+                            )
+                            break
                         content, is_error, shown = await self._run_tool(turn, use, counters)
                         if use.name == PLAN_TOOL:
                             plan = None if is_error else plan_card(content)
@@ -769,11 +945,12 @@ class AssistantService:
                 elif missing is not None:
                     parts.append(missing.text)
                     yield missing
-                if not "".join(parts).strip() and not actions:
+                if blank():
                     # Le modele a fini sans rien ecrire ni proposer. Ce n'est pas un bogue :
                     # gabarit honnete, raison comptee et journalisee (sans contenu).
                     stop = result.stop_reason if result else None
-                    reason = "model_refused" if stop == "refusal" else "empty"
+                    reason = "model_refused" if stop == "refusal" else "cut" if cut else "empty"
+                    told = told or (reason == "cut" and not counters.acted)  # le gabarit le dit
                     log.warning(
                         "assistant_reply_empty",
                         stop_reason=stop,
@@ -794,7 +971,10 @@ class AssistantService:
                 if notice.text:
                     yield notice
             except AIInterruptedError:
-                status, reason = "interrupted", "provider"
+                reason = "provider"
+                notice = fallback("interrupted")
+                if notice.text:
+                    yield notice
             except Exception:
                 # Bogue : l'utilisateur recoit un gabarit, la trace complete part au journal.
                 log.exception("assistant_reply_failed")
@@ -802,6 +982,13 @@ class AssistantService:
                 notice = fallback("error")
                 if notice.text:
                     yield notice
+
+            refusals = not_ready()
+            if refusals is not None:
+                yield refusals
+            warning = incomplete()
+            if warning is not None:
+                yield warning
 
             message_id = await save()
             REPLIES.labels(status=status, reason=reason).inc()
@@ -822,7 +1009,10 @@ class AssistantService:
                 # serait annulee a son tour.
                 status, reason = "interrupted", "client_left"
                 with anyio.CancelScope(shield=True):
-                    if parts or actions:
+                    if parts or actions or counters.refused:
+                        fallback("interrupted")
+                        not_ready()
+                        incomplete()  # l'avis est garde meme si personne ne l'a vu arriver
                         try:
                             await save()
                         except Exception:  # ex. conversation supprimee pendant la reponse
@@ -830,7 +1020,7 @@ class AssistantService:
                 REPLIES.labels(status=status, reason=reason).inc()
 
     async def _run_tool(
-        self, turn: Turn, use: ToolUse, counters: dict[str, int]
+        self, turn: Turn, use: ToolUse, counters: Counters
     ) -> tuple[str, bool, Activity | Card | None]:
         """Execute une demande du modele par le ToolRuntime.
 
@@ -840,45 +1030,62 @@ class AssistantService:
         spec = turn.tools.get(use.name)
         if spec is None or self._tools is None:
             return _for_model({"erreur": "outil inconnu"}), True, None
-        counters["tools"] += 1
-        if counters["tools"] > MAX_TOOL_CALLS:
+        counters.tools += 1
+        asked = f"{spec.name} {json.dumps(use.input, sort_keys=True)}"
+        if counters.tools > MAX_TOOL_CALLS:
+            counters.failed += spec.risk not in DIRECT
+            if spec.risk not in DIRECT and asked not in counters.proposed:
+                counters.dropped = True
             return _for_model({"erreur": "trop d'appels d'outils pour ce message"}), True, None
-        if spec.risk not in DIRECT and counters["cards"] >= MAX_CARDS:
+        if spec.risk not in DIRECT and counters.cards >= MAX_CARDS:
+            if asked not in counters.proposed:
+                counters.dropped = True
             return _for_model({"erreur": "trop d'actions proposées pour ce message"}), True, None
         label = spec.activity or spec.description
+        target = target_of(spec.name, use.input)
+        if spec.risk not in DIRECT:
+            counters.settle(target)
         try:
             outcome = await self._tools.call(
                 turn.user_id, spec.name, use.input, turn.ip, origin=turn.origin
             )
         except ToolError as error:
             shown = Activity(spec.name, label, ok=False) if spec.risk in DIRECT else None
-            counters["failed"] += spec.risk not in DIRECT
+            if spec.risk not in DIRECT:
+                counters.failed += 1
+                line = refusal_line(use.input, str(error))
+                counters.refused.append(Refusal(target, counters.turn, line))
+            else:
+                counters.broken += 1
             return _for_model({"erreur": str(error)}), True, shown
         if outcome.confirmation_id is None:
+            counters.acted += spec.risk == "button"
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)
         if outcome.already_pending:
-            counters["waiting"] += 1
+            counters.waiting += 1
             return ALREADY_PENDING_FOR_MODEL, False, None
         if outcome.summary is None or outcome.expires_at is None:  # garanti par ToolRuntime
             return _for_model({"erreur": "action impossible a decrire"}), True, None
-        counters["cards"] += 1
+        counters.cards += 1
+        counters.proposed.add(asked)
         card = Card(
             confirmation_id=outcome.confirmation_id,
             tool=spec.name,
             risk=spec.risk,
             summary=outcome.summary,
             expires_at=outcome.expires_at,
+            groupable=spec.groupable,
         )
         return PENDING_FOR_MODEL, False, card
 
     async def _missing_card(
-        self, turn: Turn, text: str, plan: dict[str, Any] | None, counters: dict[str, int]
+        self, turn: Turn, text: str, plan: dict[str, Any] | None, counters: Counters
     ) -> Card | Delta | None:
         """Une carte annoncee existe toujours (announced.py) : celle du plan lu est affichee par
         le code s'il l'a demandee lui-meme ; sinon, la reponse dit qu'il n'y en a pas."""
-        if counters["cards"] or counters["waiting"]:
+        if counters.cards or counters.waiting:
             return None
-        failed = counters["failed"] > 0
+        failed = counters.failed > 0
         waiting = turn.card_waiting
         missing = missing_card(text, turn.asked, plan, waiting=waiting, failed=failed)
         if isinstance(missing, dict):
@@ -887,7 +1094,7 @@ class AssistantService:
             if isinstance(shown, Card):
                 log.info("assistant_card_announced", shown=True)
                 return shown
-            if counters["waiting"]:  # exactement cette carte attend deja
+            if counters.waiting:  # exactement cette carte attend deja
                 return None
             missing = missing_card(text, turn.asked, plan, waiting=waiting, failed=True)
         if not isinstance(missing, str):
@@ -989,4 +1196,5 @@ def _action(event: Activity | Card) -> dict[str, object]:
         "risk": event.risk,
         "summary": event.summary,
         "expires_at": event.expires_at.isoformat(),
+        "groupable": event.groupable,
     }

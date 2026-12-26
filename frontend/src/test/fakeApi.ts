@@ -26,6 +26,8 @@ export interface FakeAction {
   confirmation_id?: string;
   risk?: "write" | "sensitive";
   summary?: string;
+  /** Le changement peut etre valide avec d'autres, en une liste (PR 64c). */
+  groupable?: boolean;
   expires_at?: string;
   status?: "pending" | "confirmed" | "cancelled" | "expired";
 }
@@ -73,6 +75,8 @@ export interface FakeState {
   reauthStale: boolean;
   /** Cartes de confirmation, par identifiant (PR 38). */
   cards: Map<string, FakeAction>;
+  /** Cartes que le serveur ne peut pas executer : identifiant -> raison (PR 64c). */
+  failingCards: Map<string, string>;
   /** Explications des reponses (PR 39), par identifiant de message ; absente : 404. */
   traces: Map<string, unknown>;
   /** Exports telecharges (PR 41) : contenu renvoye par GET /api/v1/data/export. */
@@ -284,6 +288,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     proposalsEnabled: true,
     reauthStale: false,
     cards: new Map(),
+    failingCards: new Map(),
     traces: new Map(),
     exportBody: { format: 1, account: { email: "anas@example.com" } },
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -556,6 +561,23 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       const deleted = state.facts.length;
       state.facts = [];
       return json(200, { deleted });
+    }
+    if (path === "/api/v1/tools/confirmations/decide" && request.method === "POST") {
+      // Comme le serveur : refus d'abord, une ligne en echec n'arrete pas les autres, l'etat reel
+      // est rendu, et la raison seulement si ce n'est pas l'etat demande.
+      const { confirm, refuse } = body as { confirm: string[]; refuse: string[] };
+      const decide = (id: string, choice: "confirmed" | "cancelled") => {
+        const card = state.cards.get(id);
+        if (!card) return { confirmation_id: id, status: "expired", error: "Cette action n'est plus disponible." };
+        let why = "Cette action n'est plus disponible (déjà traitée ou expirée).";
+        if (card.status === "pending") {
+          if (choice === "confirmed" && !card.groupable) why = "Cette action se confirme seule, sur sa propre carte.";
+          else if (choice === "confirmed" && state.failingCards.has(id)) why = state.failingCards.get(id) ?? "";
+          else card.status = choice;
+        }
+        return { confirmation_id: id, status: card.status, error: card.status === choice ? null : why };
+      };
+      return json(200, [...refuse.map((id) => decide(id, "cancelled")), ...confirm.map((id) => decide(id, "confirmed"))]);
     }
     const cardMatch = /^\/api\/v1\/tools\/confirmations\/([^/]+)(\/cancel)?$/.exec(path);
     if (cardMatch && request.method === "POST") {

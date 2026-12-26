@@ -38,7 +38,13 @@ async function ask(actions: FakeAction[], chunks = ["Je te propose de le retenir
 }
 
 async function findCard(name = "Action à confirmer"): Promise<HTMLElement> {
-  return screen.findByRole("region", { name });
+  const region = await screen.findByRole("region", { name });
+  // Ses boutons ne repondent qu'une fois la reponse enregistree (PR 64c).
+  await waitFor(() => {
+    const button = within(screen.getByRole("region", { name })).queryByRole("button", { name: "Confirmer" });
+    expect(button?.hasAttribute("disabled") ?? false).toBe(false);
+  });
+  return region.isConnected ? region : screen.getByRole("region", { name });
 }
 
 describe("cartes de confirmation", () => {
