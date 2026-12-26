@@ -20,19 +20,21 @@ dit. L'utilisateur corrige s'il le veut, au lieu de devoir choisir d'abord.
 import re
 from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta
-from typing import Final
+from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
 from lorakus.core.account.dates import duration, french_date, relative_day
-from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport
+from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport, SuggestedAction
 from lorakus.core.planning.planner import BREAK_MINUTES, Block
 from lorakus.core.planning.proposal import ADVICE
 from lorakus.core.planning.service import AgendaView, TaskView
 from lorakus.core.planning.today import TodayView
 
 PLAN_SOURCE: Final = "Plan calculé par Lorakus (règles)"
+# Outil du chat qui affiche la carte du cadre du jour.
+DAY_TOOL: Final = "assistant.set_day"
 FRAME_SOURCE: Final = "Ta journée, telle que tu l'as dite"
 CONFIDENCE: Final = Confidence(
     level=1.0,
@@ -66,6 +68,7 @@ def _fit(
     summary: Callable[[int], str],
     facts: Sequence[Fact],
     freshness: datetime,
+    actions: Sequence[SuggestedAction] = (),
 ) -> SpecialistReport:
     """Le rapport le plus complet qui respecte le contrat : les faits sont pris dans l'ordre
     (le plus important d'abord) tant que le rapport tient ; il est partiel s'il en manque.
@@ -79,6 +82,7 @@ def _fit(
                 facts=list(facts[:kept]),
                 confidence=CONFIDENCE,
                 freshness=freshness,
+                suggested_actions=list(actions),
             )
         except ValidationError:
             continue
@@ -116,8 +120,9 @@ def _sittings(blocks: Sequence[Block]) -> list[tuple[datetime, datetime, Block]]
     return found
 
 
-def day_report(view: TodayView) -> SpecialistReport:
-    """Ce qu'il y a a faire dans la journee en cours."""
+def day_report(view: TodayView, card: dict[str, Any] | None = None) -> SpecialistReport:
+    """Ce qu'il y a a faire dans la journee en cours. `card` : la carte du cadre propose, pour
+    le code seulement (le modele ne lit que les faits)."""
     tz = ZoneInfo(view.timezone)
     plan, day = view.plan, view.day
     frame = plan.frame
@@ -250,7 +255,9 @@ def day_report(view: TodayView) -> SpecialistReport:
         rest = f" ;{_more(dropped)}" if dropped else "."
         return f"{opening} Tâches : {', '.join(counts)}{rest}"
 
-    return _fit(summary, facts, view.now)
+    why = "Le cadre que Lorakus propose, à confirmer."
+    actions = [] if card is None else [SuggestedAction(tool=DAY_TOOL, arguments=card, why=why)]
+    return _fit(summary, facts, view.now, actions)
 
 
 def _agenda_fact(

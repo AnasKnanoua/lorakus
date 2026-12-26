@@ -102,6 +102,16 @@ def test_without_a_frame_a_plan_is_proposed_and_nothing_is_asked() -> None:
     assert report.confidence is not None and report.confidence.level == 1.0
 
 
+def test_the_card_of_the_plan_takes_no_room_from_what_the_model_reads() -> None:
+    today = view([TP, LATE, DM], [event((15, 0), (17, 0), "CENG 499")])
+    pause = {"kind": "repas", "start": "19:30", "end": "20:30"}
+    card = {"day": "aujourd_hui", "start": "13:30", "end": "21:30", "breaks": [pause] * 6}
+    report = day_report(today, card)
+    [action] = report.suggested_actions
+    assert (action.tool, action.arguments) == ("assistant.set_day", card)
+    assert report.model_copy(update={"suggested_actions": []}) == day_report(today)
+
+
 def test_only_three_late_tasks_are_detailed() -> None:
     late = [task(f"Retard {n}", due=date(2026, 11, 10 + n), minutes=30) for n in range(4)]
     report = day_report(view(late, day_frame=frame((13, 0), (13, 30))))

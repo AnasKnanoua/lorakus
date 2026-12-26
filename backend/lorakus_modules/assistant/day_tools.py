@@ -26,8 +26,8 @@ from pydantic.json_schema import SkipJsonSchema
 
 from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
+from lorakus.core.planning.day_card import KIND, day_card, next_day_card
 from lorakus.core.planning.days import (
-    BreakKind,
     DayFrame,
     InvalidFrameError,
     build_frame,
@@ -53,12 +53,6 @@ from lorakus_modules.assistant.announced import NO_CARD_YET
 from lorakus_modules.assistant.prompts import inert
 
 HOUR: Final = r"^([01]\d|2[0-3]):[0-5]\d$"
-KIND: Final[dict[str, BreakKind]] = {
-    "repas": "meal",
-    "pause": "break",
-    "sport": "sport",
-    "autre": "other",
-}
 
 
 class PlanIn(BaseModel):
@@ -143,39 +137,6 @@ def _at(moment: datetime, tz: ZoneInfo, day: date) -> dict[str, Any]:
     return line
 
 
-def _card_arguments(frame: DayFrame, tz: ZoneInfo, day: str) -> dict[str, Any]:
-    """Le cadre propose, tel que l'outil du cadre du jour l'attend."""
-    names = {kind: name for name, kind in KIND.items()}
-
-    def hour(moment: datetime | None) -> str:
-        return "" if moment is None else f"{moment.astimezone(tz):%H:%M}"
-
-    return {
-        "day": day,
-        "start": hour(frame.start),
-        "end": hour(frame.end),
-        "breaks": [
-            {"kind": names[p.kind], "start": hour(p.start), "end": hour(p.end)}
-            for p in frame.breaks
-        ],
-    }
-
-
-async def _card_day(
-    call: ToolCall, frame: DayFrame, tz: ZoneInfo, said: str, day: date
-) -> str | None:
-    """Le jour a ecrire sur la carte. Une plage qui commence apres minuit est celle du
-    lendemain ; aucune carte si elle y remplacerait des horaires qu'il a donnes."""
-    if frame.start is None or frame.start.astimezone(tz).date() == day:
-        return said
-    given = await get_frame(call.session, day)
-    if given is not None and given.end is not None and given.end > frame.start:
-        return None  # sa nuit continue
-    if said == "demain" or await get_frame(call.session, day + timedelta(days=1)) is not None:
-        return None
-    return "demain"
-
-
 async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
     now = call.ports.clock()
     tz = await user_timezone(call.session)
@@ -200,9 +161,9 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
         result["alerte"] = inert(view.warning)
     if plan.frame is not None and plan.frame.proposed:
         result["cadre"] = "choisi par Lorakus, pas encore confirmé"
-        card_day = await _card_day(call, plan.frame, tz, args.day, day)
-        if card_day is not None:
-            result["cadre_propose"] = _card_arguments(plan.frame, tz, card_day)
+        card = await day_card(call.session, view, tz, args.day)
+        if card is not None:
+            result["cadre_propose"] = card
     elif plan.frame is not None:
         result["cadre"] = frame_lines(plan.frame, tz)
     result["agenda"] = [
@@ -237,8 +198,9 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
             ],
         }
         # La carte dit « demain » par rapport a la journee en cours : pas pour le jour d'apres.
-        if tomorrow.proposed and args.day == "aujourd_hui":
-            tomorrow_plan["cadre_propose"] = _card_arguments(tomorrow, tz, "demain")
+        tomorrow_card = next_day_card(view, tz) if args.day == "aujourd_hui" else None
+        if tomorrow_card is not None:
+            tomorrow_plan["cadre_propose"] = tomorrow_card
         result["demain"] = tomorrow_plan
     if "cadre_propose" in result or "cadre_propose" in result.get("demain", {}):
         result["carte"] = NO_CARD_YET

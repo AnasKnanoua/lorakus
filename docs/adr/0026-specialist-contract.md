@@ -42,3 +42,7 @@ P2 : profil, registre, modèles et table ; P3 : orchestrateur et cache. Les cham
 ## Amendement du 2026-12-25 (D-AD) : le Sergent ne pose plus de question
 
 Ses deux questions (quand travailler, quelle durée) disparaissent : Lorakus propose des heures et suppose 1 h (ADR 0018). `SpecialistReport.clarification` reste dans le contrat, sans producteur aujourd'hui ; à retirer si aucun spécialiste ne s'en sert.
+
+## Amendement du 2026-12-26 : première action suggérée
+
+`SpecialistReport.suggested_actions` a son premier producteur : le Sergent y met la carte du cadre qu'il propose (`assistant.set_day`), et le chat son premier usage (ADR 0040). Elle n'est toujours jamais exécutée : le chat peut seulement en afficher la carte, que l'utilisateur confirme. Le modèle ne la lit pas ; elle a donc sa propre limite (1 000 caractères), hors des 1 500 du rapport, pour ne prendre la place d'aucun fait.

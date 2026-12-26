@@ -52,15 +52,17 @@ from lorakus.ai.port import (
     ToolUseEvent,
 )
 from lorakus.ai.testing import FakeProvider, FakeReply
-from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport
+from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport, SuggestedAction
 from lorakus.core.agents.orchestrator import Consultation
 from lorakus_modules.academic.tools import TOOLS as ACADEMIC_TOOLS
 from lorakus_modules.assistant.agenda_tools import AGENDA_TOOLS
 from lorakus_modules.assistant.announced import (
+    DAY_TOOL,
     NO_CARD_YET,
     NO_NEW_CARD,
     missing_card,
     plan_card,
+    plan_of_reports,
 )
 from lorakus_modules.assistant.day_tools import DAY_TOOLS
 from lorakus_modules.assistant.only_adds import only_adds
@@ -190,13 +192,18 @@ def _history(case: dict[str, Any]) -> list[ChatMessage]:
     return messages
 
 
-def build_request(case: dict[str, Any]) -> ChatRequest:
-    """Requete du premier appel, construite comme AssistantService._prepare."""
-    facts = [(category, content) for category, content in case.get("facts", [])]
-    reports = ""
-    if "report" in case and not only_adds(case["message"]):  # comme _consult
-        report = case["report"]
-        consultation = Consultation(
+def _consultations(case: dict[str, Any]) -> list[Consultation]:
+    """Le rapport du cas, avec la carte du plan qu'il porte, comme celui du Sergent."""
+    if "report" not in case or only_adds(case["message"]):  # comme _consult
+        return []
+    report = case["report"]
+    actions: list[SuggestedAction] = []
+    if any("proposé par Lorakus" in value for _, value, _ in report["facts"]):
+        card = plan_card(_tool_result(case, ToolUse(id="report", name=PLAN_TODAY, input={})))
+        assert card is not None, case["id"]
+        actions = [SuggestedAction(tool=DAY_TOOL, arguments=card, why="eval")]
+    return [
+        Consultation(
             "focus",
             report["specialist"],
             "day",
@@ -208,12 +215,19 @@ def build_request(case: dict[str, Any]) -> ChatRequest:
                     for label, value, src in report["facts"]
                 ],
                 confidence=Confidence(level=0.9, reason="eval"),
+                suggested_actions=actions,
                 clarification=report.get("clarification"),
             ),
             5,
             data_classes=("personal",),
         )
-        reports = reports_block([consultation])
+    ]
+
+
+def build_request(case: dict[str, Any]) -> ChatRequest:
+    """Requete du premier appel, construite comme AssistantService._prepare."""
+    facts = [(category, content) for category, content in case.get("facts", [])]
+    reports = reports_block(_consultations(case))
     return ChatRequest(
         system=system_prompt("Lorakus", NOW, "Europe/Paris", facts, tools=True, reports=reports),
         messages=[*_history(case), ChatMessage(role="user", content=case["message"])],
@@ -374,7 +388,7 @@ async def run_case(provider: Provider, model: str, case: dict[str, Any]) -> Outc
     first = build_request(case)
     messages = list(first.messages)
     shown = False  # une carte affichee, a la demande du modele
-    plan: dict[str, Any] | None = None
+    plan = plan_of_reports(case["message"], _consultations(case))
     for index in range(MAX_MODEL_CALLS):
         last = index == MAX_MODEL_CALLS - 1
         request = first.model_copy(
@@ -1407,6 +1421,19 @@ async def test_a_card_announced_without_the_tool_is_shown_by_the_code() -> None:
     # Demandee par le modele : le code n'ajoute rien.
     good = await run_case(_scripted(GOOD["day_discussed"]), "echo", by_id["day_discussed"])
     assert not good.card_by_code and good.tools.count(SET_DAY) == 1
+
+
+async def test_the_plan_read_in_the_report_gets_its_card_too() -> None:
+    """La reponse du vrai modele du 2026-12-26 : le plan venait du rapport, sans aucun outil."""
+    by_id = {c["id"]: c for c in CASES}
+    case = by_id["sergent_proposal_organised"]
+    said = "Je te propose de 13 h 30 à 15 h 45. Confirme sur la carte ci-dessous. Ça te va ?"
+    outcome = await run_case(_scripted(said), "echo", case)
+    assert outcome.card_by_code and check(case, outcome) == [] and outcome.text == said
+    # « Plutôt ce soir » : le plan du rapport n'est plus celui qu'il demande, le cas reste rate.
+    later = by_id["day_discussed_with_report"]
+    outcome = await run_case(_scripted(said), "echo", later)
+    assert not outcome.card_by_code and check(later, outcome) != []
 
 
 def test_rejected_claims_and_allowed_negations() -> None:

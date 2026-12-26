@@ -54,6 +54,8 @@ Chaque fait porte une source lisible et dit s'il est mesuré ou estimé :
 
 Le rapport respecte le contrat (ADR 0026) : 3 phrases au plus, 10 faits au plus, 1 500 caractères. Les faits sont ajoutés par ordre d'importance tant qu'il y a la place ; s'il en manque, le rapport est « partiel » et le résumé dit combien d'éléments ne sont pas détaillés. Un titre trop long est coupé. Heures dans le fuseau du compte, « (le lendemain) » après minuit.
 
+Quand Lorakus propose la journée, le rapport porte aussi la carte à confirmer (`suggested_actions`), pour le code seulement : si le modèle l'annonce sans appeler l'outil, le chat l'affiche (ADR 0040).
+
 ## Routage
 
 Mots-clés et exemples dans `lorakus_modules/focus/specialist.py`, écrits sur la partie `tuning` de `backend/tests/evals/sergent_routing.json`. La partie `measure` a été écrite avant eux et ne sert qu'à mesurer ; on ne retouche pas le profil en regardant ses erreurs. Objectif fixé avant mesure : 90 % de bonnes décisions sur `measure`, avec le vrai modèle (job de la CI).

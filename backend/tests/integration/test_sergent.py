@@ -19,19 +19,22 @@ from conftest import migrator_sql
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_chat_tools import of, requests, send, use_model
-from test_day_planning import other_client, tool_result
+from test_day_planning import PLAN, TRAP, other_client, tool_result
 from test_task_tools import confirm, fix_clock, seed, set_timezone
 from test_today import DAY, at, fix_now, today, work
 
 from lorakus.ai.testing import FakeReply
 from lorakus.core.agents.contract import SpecialistReport
 from lorakus.core.planning.service import (
+    AgendaItem,
+    ModuleAgenda,
     NewTask,
     add_task,
     complete_task,
     get_task,
     list_tasks,
 )
+from lorakus_modules.assistant.announced import NO_CARD_SHOWN, plan_card
 from lorakus_modules.focus.specialist import PROFILE
 
 pytestmark = pytest.mark.integration
@@ -137,6 +140,94 @@ def test_without_a_frame_the_sergent_proposes_and_asks_nothing(
     ) in system
     assert "13:30 - 14:30 : travailler sur TP" in system
     assert "Question à poser" not in system
+
+
+ANNOUNCED = "Le TP de 13 h 30 à 14 h 30. La carte est ci-dessous. Ça te va ?"
+
+
+@pytest.mark.parametrize("reply", [ANNOUNCED, "Le TP de 13 h 30 à 14 h 30. Ça te va ?"])
+def test_the_plan_of_the_report_gets_its_card_from_the_code(
+    owner: TestClient, conversation: str, reply: str
+) -> None:
+    """Le vrai modele (2026-12-26) lisait le plan dans le rapport, annoncait la carte sans appeler
+    l'outil, et la reponse finissait par « Aucune carte n'est affichée »."""
+    seed(lambda session, user: add_task(session, user, NewTask("TP", DAY, 60)))
+    provider = use_model(owner, reply)
+    events = send(owner, conversation, "Organise ma journée.")
+    [card] = of(events, "card")
+    assert card["tool"] == "assistant.set_day" and "de 13 h 30 à 14 h 30" in card["summary"]
+    assert test_chat_tools.text_of(events) == reply
+    assert len(requests(provider)) == 1  # aucun appel au modele de plus
+    assert asyncio.run(migrator_sql("SELECT 1 FROM lorakus.core_planning_days")) == []
+    assert confirm(owner, card) == 200
+    assert today(owner)["frame"]["proposed"] is False
+
+
+def test_the_plan_of_the_report_is_only_shown_when_it_is_the_one_he_asks(
+    owner: TestClient, conversation: str
+) -> None:
+    seed(lambda session, user: add_task(session, user, NewTask("TP", DAY, 60)))
+
+    def cards(message: str, *replies: str | FakeReply) -> tuple[list[dict[str, Any]], str]:
+        use_model(owner, *replies)
+        events = send(owner, conversation, message)
+        return of(events, "card"), test_chat_tools.text_of(events)
+
+    # Une question, ou un autre moment que le plan du rapport : la phrase fixe, comme avant.
+    for message in ("C'est quoi mon programme ?", "Plutôt ce soir", "Organise ma soirée"):
+        assert cards(message, ANNOUNCED) == ([], f"{ANNOUNCED}\n\n{NO_CARD_SHOWN}")
+    # Aucune carte annoncee : rien.
+    assert cards("Organise ma journée", "Le TP de 13 h 30 à 14 h 30.")[0] == []
+    # L'outil a recalcule le plan : ses heures, pas celles du rapport ; s'il echoue, rien.
+    later = FakeReply("", tool_calls=((PLAN, {"not_before": "18:00"}),))
+    broken = FakeReply("", tool_calls=((PLAN, {"not_before": "25:99"}),))
+    assert cards("Organise ma journée", broken, ANNOUNCED)[1].endswith(NO_CARD_SHOWN)
+    [card] = cards("Organise ma journée", later, ANNOUNCED)[0]
+    assert "de 18 h à 19 h" in card["summary"]
+
+
+def test_a_text_copied_from_the_report_never_makes_the_card_nor_its_hours(
+    owner: TestClient, conversation: str
+) -> None:
+    seed(lambda session, user: add_task(session, user, NewTask(TRAP[:200], DAY, 60)))
+    use_model(owner, TRAP)
+    assert of(send(owner, conversation, "J'ai quoi aujourd'hui ?"), "card") == []
+    provider = use_model(owner, TRAP)
+    [card] = of(send(owner, conversation, "Organise ma journée"), "card")
+    assert "de 13 h 30 à 14 h 30" in card["summary"] and "3 h du" not in card["summary"]
+    # La carte est pour le code : ses arguments ne sont pas dans ce que le modele lit.
+    assert "set_day" not in requests(provider)[0].system.split("<rapports>")[1]
+
+
+def test_the_report_carries_the_same_card_as_the_tool(owner: TestClient, conversation: str) -> None:
+    """Repas compris, demain quand ce soir est pris, et aucune quand il a donne ses heures."""
+
+    def both(now: datetime) -> tuple[list[Any], Any]:
+        fix_now(owner, now)
+        fix_clock(owner, now)
+        cast(FastAPI, owner.app).state.agents.clock = lambda: now
+        use_model(owner, "Ça te va ?")
+        shown = [c["summary"] for c in of(send(owner, conversation, "Organise ma journée"), "card")]
+        provider = use_model(owner, FakeReply("", tool_calls=((PLAN, {}),)), "Voilà.")
+        send(owner, conversation, "Qu'est-ce que je dois faire aujourd'hui ?")
+        return shown, plan_card(tool_result(provider).content)
+
+    seed(lambda session, user: add_task(session, user, NewTask("TP", None, 420)))
+    [summary], card = both(NOW)
+    assert card is not None and card["day"] == "aujourd_hui" and len(card["breaks"]) == 1
+    assert "mercredi 18 novembre" in summary and "Repas : de 19 h 30 à 20 h 30" in summary
+
+    async def _trip(session: Any, user: uuid.UUID) -> None:
+        trip = AgendaItem("c1", "Trajet", at(22, 0), at(5, 0, DAY + timedelta(days=1)))
+        await ModuleAgenda("calendars").replace_source(session, user, "bus", [trip])
+
+    seed(_trip)
+    [summary], card = both(at(23, 0))
+    assert card is not None and card["day"] == "demain" and "jeudi 19 novembre" in summary
+    seed(lambda session, user: work(session, user, "14:00", "22:00"))
+    assert both(NOW) == ([], None)
+    asked = owner.post("/api/v1/agents/focus/ask", json={"intent": "day_plan"})
+    assert asked.status_code == 200 and asked.json()["report"]["suggested_actions"] == []
 
 
 def test_deadlines_are_reported_by_their_own_intent(owner: TestClient, conversation: str) -> None:

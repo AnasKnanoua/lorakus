@@ -153,6 +153,11 @@ def _one_line(text: str, limit: int = 300) -> str:
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
+def readable(consultation: Consultation) -> bool:
+    """Le rapport va au modele : classes tracees non vides, et utile (ok, partiel)."""
+    return bool(consultation.data_classes) and consultation.report.status in ("ok", "partial")
+
+
 def reports_block(consultations: Sequence[Consultation]) -> str:
     """Rapports des specialistes consultes, presentes comme des DONNEES (PR 39).
 
@@ -162,7 +167,7 @@ def reports_block(consultations: Sequence[Consultation]) -> str:
     """
     lines: list[str] = []
     for c in consultations:
-        if not c.data_classes or c.report.status not in ("ok", "partial"):
+        if not readable(c):
             continue
         name = _one_line(c.display_name, 40)
         lines.append(f"- [{name}{_STATUS_FR[c.report.status]}] {_one_line(c.report.summary)}")

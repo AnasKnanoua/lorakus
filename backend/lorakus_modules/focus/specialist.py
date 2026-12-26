@@ -12,7 +12,9 @@ de ce jeu ne sert qu'a mesurer.
 
 from typing import Final
 
+from lorakus.core.account.service import user_timezone
 from lorakus.core.agents.contract import SpecialistContext, SpecialistProfile, SpecialistReport
+from lorakus.core.planning.day_card import day_card, next_day_card
 from lorakus.core.planning.today import read_today
 from lorakus_modules.focus.reports import day_report, deadlines_report
 
@@ -71,8 +73,10 @@ EXAMPLES: Final[dict[str, list[str]]] = {
 async def handle(ctx: SpecialistContext) -> SpecialistReport:
     async with ctx.open_transaction() as session:
         view = await read_today(session, ctx.now, asked=True)
-    if ctx.request.intent == "day_plan":
-        return day_report(view)
+        if ctx.request.intent == "day_plan":
+            tz = await user_timezone(session)
+            card = await day_card(session, view, tz) or next_day_card(view, tz)
+            return day_report(view, card)
     return deadlines_report(view)
 
 

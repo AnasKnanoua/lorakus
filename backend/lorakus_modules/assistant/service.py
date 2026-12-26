@@ -61,6 +61,7 @@ from lorakus.observability.telemetry import current_trace_id
 from lorakus_modules.assistant.announced import (
     missing_card,
     plan_card,
+    plan_of_reports,
 )
 from lorakus_modules.assistant.config import AssistantConfig
 from lorakus_modules.assistant.models import AssistantConversation, AssistantMessage
@@ -312,6 +313,8 @@ class Turn:
     asked: str = ""
     # Une carte d'avant attend encore, meme sortie de l'historique envoye au modele.
     card_waiting: bool = False
+    # La carte du plan lu dans le rapport du Sergent (announced.py), s'il demande sa journee.
+    plan: dict[str, Any] | None = None
     # Ce que la trace « Pourquoi ? » dira de la preparation (souvenirs, routage, specialistes).
     trace: dict[str, object] = field(default_factory=dict[str, object])
 
@@ -696,6 +699,7 @@ class AssistantService:
             request=request,
             asked=text,
             card_waiting=card_waiting(history),
+            plan=plan_of_reports(text, consultations),
             tools=tools,
             ip=ip,
             reply_id=reply_id,
@@ -887,7 +891,7 @@ class AssistantService:
         try:
             try:
                 messages = list(turn.request.messages)
-                plan: dict[str, Any] | None = None  # la carte du dernier plan lu
+                plan = turn.plan  # la carte du dernier plan lu : rapport, puis outil
                 for call_index in range(MAX_MODEL_CALLS if turn.tools else 1):
                     last = call_index == MAX_MODEL_CALLS - 1
                     request = turn.request.model_copy(
@@ -944,9 +948,12 @@ class AssistantService:
                                 ToolResult(tool_use_id=use.id, content=CUT_FOR_MODEL, is_error=True)
                             )
                             break
+                        acted = counters.acted
                         content, is_error, shown = await self._run_tool(turn, use, counters)
                         if use.name == PLAN_TOOL:
                             plan = None if is_error else plan_card(content)
+                        elif counters.acted > acted:
+                            plan = None  # calcule avant cette action : peut-etre plus vrai
                         if shown is not None:
                             actions.append(_action(shown))
                             yield shown
