@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 
 import { newTelegramCode, setTelegramNotify, unlinkTelegram, type TelegramCode } from "@/api/telegram";
 import { Button } from "@/components/ui/button";
+import { Card, Group, List, Row, RowButton } from "@/components/ui/list";
 import { clockTime } from "@/lib/format";
 import { telegramQuery } from "@/lib/queries";
 
@@ -20,7 +21,6 @@ export function TelegramSection({ timeZone }: { timeZone: string }) {
     refetchInterval: (query) => (code && !query.state.data?.linked ? 5_000 : false),
   });
   const queryClient = useQueryClient();
-  const titleId = useId();
   const notifyId = useId();
   const data = status.data;
 
@@ -42,82 +42,76 @@ export function TelegramSection({ timeZone }: { timeZone: string }) {
   const linked = data.linked;
 
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-2">
-      <h2 id={titleId} className="px-3 text-sm font-medium text-ink-faint">
-        Telegram
-      </h2>
-      <div className="flex flex-col items-start gap-2 rounded-2xl bg-raised px-4 py-3.5 text-base">
-        {!data.available ? (
-          <p className="text-ink-muted">Le bot Telegram n'est pas configuré sur ce serveur.</p>
-        ) : linked ? (
-          <>
-            <p className="text-ink">Ton compte Telegram est lié : envoie une idée au bot, elle arrive dans ta boîte.</p>
-            <div className="flex items-start gap-3">
+    <Group title="Telegram">
+      {!data.available ? (
+        <Card>Le bot Telegram n'est pas configuré sur ce serveur.</Card>
+      ) : linked ? (
+        <List>
+          <Row title="Ton compte Telegram est lié : envoie une idée au bot, elle arrive dans ta boîte." />
+          <li className="relative before:absolute before:right-0 before:left-4 before:h-px before:bg-line">
+            <label htmlFor={notifyId} className="flex min-h-15 cursor-pointer items-start gap-3.5 px-4 py-3.5">
               <input
                 id={notifyId}
                 type="checkbox"
-                className="mt-1 size-4 accent-[var(--accent)]"
+                className="size-6 shrink-0 accent-[var(--accent)]"
                 checked={data.notify}
                 onChange={(event) => {
                   const next = event.target.checked;
                   void run(() => setTelegramNotify(next), "Ton choix n'a pas pu être enregistré. Réessaie.");
                 }}
               />
-              <label htmlFor={notifyId} className="text-ink-muted">
-                Recevoir aussi les rappels sur Telegram, sans aucun détail (« un rappel t'attend ») : les serveurs de
-                Telegram lisent les messages d'un bot.
-              </label>
-            </div>
-            <Button
-              variant="quiet"
-              size="sm"
-              className="-ml-2"
-              onClick={() => {
-                setCode(null);
-                void run(unlinkTelegram, "Le compte n'a pas pu être délié. Réessaie.");
-              }}
-            >
-              Délier Telegram
-            </Button>
-          </>
-        ) : code ? (
-          <>
-            <p className="text-ink-muted">Envoie ce code à ton bot Telegram :</p>
-            <p className="font-mono text-2xl tracking-widest text-ink" aria-label={`Code ${code.code}`}>
-              {code.code}
-            </p>
-            <p className="text-sm text-ink-faint">
-              Valable jusqu'à {clockTime(code.expires_at, timeZone)}, une seule fois. La page se met à jour dès que
-              c'est fait.
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="text-ink-muted">
-              Envoie tes idées à ton bot Telegram, en un message : elles arrivent dans ta boîte à idées.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setFailed(null);
-                void newTelegramCode()
-                  .then(setCode)
-                  .catch(() => {
-                    setFailed("Le code n'a pas pu être créé. Réessaie.");
-                  });
-              }}
-            >
-              Lier Telegram
-            </Button>
-          </>
-        )}
-      </div>
+              <span>
+                <span className="font-medium">Recevoir aussi les rappels sur Telegram</span>
+                <span className="mt-0.5 block text-sm text-ink-muted">
+                  Sans aucun détail (« un rappel t'attend ») : les serveurs de Telegram lisent les messages d'un bot.
+                </span>
+              </span>
+            </label>
+          </li>
+          <RowButton
+            tone="danger"
+            onClick={() => {
+              setCode(null);
+              void run(unlinkTelegram, "Le compte n'a pas pu être délié. Réessaie.");
+            }}
+          >
+            Délier Telegram
+          </RowButton>
+        </List>
+      ) : code ? (
+        <Card className="flex flex-col gap-2 p-5">
+          <p>Envoie ce code à ton bot Telegram :</p>
+          <p className="font-mono text-2xl tracking-widest" aria-label={`Code ${code.code}`}>
+            {code.code}
+          </p>
+          <p className="text-sm text-ink-muted">
+            Valable jusqu'à {clockTime(code.expires_at, timeZone)}, une seule fois. La page se met à jour dès que
+            c'est fait.
+          </p>
+        </Card>
+      ) : (
+        <Card className="flex flex-col gap-4 p-5">
+          <p>Envoie tes idées à ton bot Telegram, en un message : elles arrivent dans ta boîte à idées.</p>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setFailed(null);
+              void newTelegramCode()
+                .then(setCode)
+                .catch(() => {
+                  setFailed("Le code n'a pas pu être créé. Réessaie.");
+                });
+            }}
+          >
+            Lier Telegram
+          </Button>
+        </Card>
+      )}
       {failed && (
-        <p role="alert" className="px-3 text-sm text-danger">
+        <p role="alert" className="px-4 pt-2.5 text-sm text-danger">
           {failed}
         </p>
       )}
-    </section>
+    </Group>
   );
 }
