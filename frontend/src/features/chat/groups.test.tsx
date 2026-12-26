@@ -220,6 +220,24 @@ describe("plusieurs changements dans une réponse", () => {
     });
   });
 
+  it("une relecture ratée ne cache pas la liste déjà affichée", async () => {
+    const { user } = await ask(THREE);
+    const group = await ready();
+    let reads = 0;
+    vi.stubGlobal("fetch", (input: Request) => {
+      if (input.url.endsWith("/decide")) return Promise.reject(new TypeError("réseau"));
+      reads += 1;
+      return Promise.resolve(new Response("{}", { status: 429 })); // reponse definitive : aucun nouvel essai
+    });
+    await user.click(press(group, "Valider 3 changements"));
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(0);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(group).toBeInTheDocument();
+    expect(screen.queryByText("Conversation introuvable")).toBeNull();
+  });
+
   it("sans réseau, rien n'est perdu : les choix restent et se renvoient", async () => {
     const { api, user } = await ask(THREE);
     const group = await ready();
