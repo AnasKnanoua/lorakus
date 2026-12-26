@@ -130,7 +130,7 @@
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
   - Consommateur : la page Ma journée de la refonte.
 - Premiers retours d'Anas sur « Listes », Discuter et Mes choses (`feat`, **déploiement** de l'interface, aucune migration, aucune clé), 2026-12-26 :
-  - Discuter ouvre « Je t'écoute », prêt à écrire ou à parler, avec les trois phrases prêtes ; les conversations d'avant sont à un appui. « Nouvelle conversation » passe du haut de l'écran au bout du fil, à droite.
+  - Discuter ouvre « Je t'écoute », prêt à écrire ou à parler, avec les trois phrases prêtes ; les conversations d'avant sont à un appui. « Nouvelle conversation » passe du haut de l'écran au bout du fil, à droite, juste au-dessus du champ ; elle ne bouge pas quand une carte ou une liste de changements est validée.
   - Micro et envoi : un seul bouton rond, tout à droite, dans le chat et dans « Noter ».
   - Rien ne bouge pendant le chargement (Mes choses, Ma journée, Notifications, Cours) : mesuré dans Chrome avec des réponses lentes (`layout-shift`), de 0,2 à 0 sur Mes choses.
   - **À confirmer sur le téléphone** : tout atteindre du pouce droit ; dicter puis envoyer au même endroit.
