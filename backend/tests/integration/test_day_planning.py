@@ -797,6 +797,15 @@ def test_a_card_asked_beyond_the_limit_is_not_replaced_by_another(
     assert of(events, "card") == []
     said = test_chat_tools.text_of(events)
     assert said == f"{ANNOUNCED}\n\n{NO_CARD_SHOWN}\n\n{TOO_MANY_CHANGES}"
+
+    # Une ancienne carte attend, et aucun plan n'a pu etre lu : elle n'est pas la nouvelle.
+    use_model(owner, FakeReply("", tool_calls=(asked,)), "Confirme ci-dessous.")
+    assert len(of(send(owner, conversation, "Je bosse de 20 h à 21 h"), "card")) == 1
+    wrong = [(PLAN, {"not_before": f"99:{minute:02}"}) for minute in range(MAX_TOOL_CALLS)]
+    later = (SET_DAY, {"day": "aujourd_hui", "start": "21:00", "end": "22:00", "breaks": []})
+    use_model(owner, FakeReply("", tool_calls=(*wrong, later)), ANNOUNCED)
+    said = test_chat_tools.text_of(send(owner, conversation, "Plutôt à 21 h"))
+    assert said == f"{ANNOUNCED}\n\n{NO_NEW_CARD}\n\n{TOO_MANY_CHANGES}"
     assert rows() == []
 
 
