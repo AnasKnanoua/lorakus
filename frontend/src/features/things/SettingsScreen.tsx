@@ -1,16 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Brain, LogOut, ShieldCheck } from "lucide-react";
+import { Bell, Brain, Lightbulb, LogOut, ShieldCheck } from "lucide-react";
 
 import { Badge, List, RowButton, RowLink } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
 import { useSignOut } from "@/features/auth/useSignOut";
+import { savePlace, usePlace } from "@/features/capture/place";
 import { TopBar } from "@/features/chat/layout";
 import { factsQuery } from "@/lib/queries";
 
-/** Réglages : les mêmes noms que les pages ouvertes, et se déconnecter à part. */
+/** Réglages : les mêmes noms que les pages ouvertes, puis le côté du bouton « Noter » (il se
+ * déplace aussi par un appui long) et se déconnecter. */
 export function SettingsScreen() {
   const facts = useQuery(factsQuery);
   const signOut = useSignOut();
+  const place = usePlace();
   const pending = facts.data?.filter((f) => f.status === "proposed").length ?? 0;
   return (
     <>
@@ -32,6 +35,15 @@ export function SettingsScreen() {
           </RowLink>
         </List>
         <List>
+          <RowButton
+            onClick={() => {
+              savePlace({ left: !place.left, up: 0 });
+            }}
+          >
+            <Badge kind="idea" icon={Lightbulb} />
+            <span className="ml-0.5 text-ink">Bouton Noter</span>{" "}
+            <span className="ml-auto text-sm font-normal text-ink-muted">{place.left ? "à gauche" : "à droite"}</span>
+          </RowButton>
           <RowButton onClick={() => void signOut()}>
             <Badge kind="plain" icon={LogOut} />
             <span className="ml-0.5 text-ink">Se déconnecter</span>

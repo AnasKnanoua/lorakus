@@ -196,12 +196,12 @@ describe("dicter une idée", () => {
     const api = installFakeApi({ loggedIn: true, transcripts: ["Une appli pour réviser"] });
     const user = userEvent.setup();
     renderApp("/today");
-    await user.click(await screen.findByRole("button", { name: "Noter une idée" }));
+    await user.click(await screen.findByRole("button", { name: "Noter" }));
     const dialog = await screen.findByRole("dialog", { name: "Noter une idée" });
 
     await user.click(await within(dialog).findByRole("button", { name: "Dicter" }));
     await user.click(await within(dialog).findByRole("button", { name: /Arrêter la dictée/ }));
-    const field = within(dialog).getByLabelText("Ton idée");
+    const field = within(dialog).getByLabelText("Quelle idée ?");
     await waitFor(() => {
       expect(field).toHaveValue("Une appli pour réviser");
     });
@@ -216,7 +216,7 @@ describe("dicter une idée", () => {
     const api = installFakeApi({ loggedIn: true });
     const user = userEvent.setup();
     renderApp("/today");
-    await user.click(await screen.findByRole("button", { name: "Noter une idée" }));
+    await user.click(await screen.findByRole("button", { name: "Noter" }));
     const dialog = await screen.findByRole("dialog", { name: "Noter une idée" });
     await user.click(await within(dialog).findByRole("button", { name: "Dicter" }));
     await within(dialog).findByRole("button", { name: /Arrêter la dictée/ });
@@ -234,7 +234,7 @@ describe("dicter une idée", () => {
     installFakeApi({ loggedIn: true });
     const user = userEvent.setup();
     renderApp("/today");
-    await user.click(await screen.findByRole("button", { name: "Noter une idée" }));
+    await user.click(await screen.findByRole("button", { name: "Noter" }));
     const dialog = await screen.findByRole("dialog", { name: "Noter une idée" });
     await user.click(await within(dialog).findByRole("button", { name: "Dicter" }));
     await within(dialog).findByRole("button", { name: /Arrêter la dictée/ });

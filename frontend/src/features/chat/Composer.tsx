@@ -1,7 +1,6 @@
 import { ArrowUp } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { COMPOSER_CLEARANCE_VAR } from "@/features/capture/CaptureButton";
 import { DictationButton } from "@/features/speech/DictationButton";
 import { cn } from "@/lib/cn";
 
@@ -46,7 +45,6 @@ export function Composer({
   const [text, setText] = useState("");
   const [dictationError, setDictationError] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
-  const docked = useRef<HTMLDivElement>(null);
   const labelId = useId();
   const errorId = useId();
   const trimmed = text.trim();
@@ -61,24 +59,6 @@ export function Composer({
       el.style.height = `${String(Math.min(el.scrollHeight, 224))}px`;
     }
   }, [text]);
-
-  // Champ en bas de la conversation : le bouton « Noter une idée » se pose juste au-dessus
-  // (PR 62), quelle que soit la hauteur du champ (texte sur plusieurs lignes, erreur).
-  useEffect(() => {
-    const el = docked.current;
-    if (!el) return;
-    const root = document.documentElement;
-    const update = () => {
-      root.style.setProperty(COMPOSER_CLEARANCE_VAR, `${String(el.offsetHeight)}px`);
-    };
-    update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(el);
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty(COMPOSER_CLEARANCE_VAR);
-    };
-  }, [variant]);
 
   function send() {
     if (canSend) {
@@ -176,7 +156,7 @@ export function Composer({
   }
 
   return (
-    <div ref={docked} className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
       {/* Fondu : les messages s'effacent sous le champ au lieu d'etre coupes par une ligne. */}
       <div className="h-8 bg-gradient-to-t from-background to-transparent" />
       <div className="pointer-events-auto bg-background px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
