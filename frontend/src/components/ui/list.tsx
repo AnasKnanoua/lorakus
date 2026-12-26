@@ -1,5 +1,5 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
@@ -75,7 +75,8 @@ export function Badge({ kind, icon: Icon }: { kind: Kind; icon: LucideIcon }) {
   );
 }
 
-/** Une ligne qui ouvre une page ; la flèche seulement avec une icône : dans une longue liste, elle ne dit rien. */
+/** Une ligne qui ouvre une page. Son détail est dessous, et rien n'est à droite : le bouton « Noter »
+ * flotte de ce côté et ne doit rien cacher. */
 export function RowLink({
   badge,
   detail,
@@ -86,12 +87,13 @@ export function RowLink({
     <li className={cn(ROW, badge && "before:left-16")}>
       <Link
         {...props}
-        className="flex min-h-15 min-w-0 flex-1 items-center gap-3.5 py-2 pr-3 pl-4 transition-colors hover:bg-hover focus-visible:-outline-offset-3"
+        className="flex min-h-15 min-w-0 flex-1 items-center gap-3.5 px-4 py-2 transition-colors hover:bg-hover focus-visible:-outline-offset-3"
       >
         {badge && <Badge {...badge} />}
-        <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{children}</span>{" "}
-        {detail && <span className="shrink-0 text-sm text-ink-muted">{detail}</span>}
-        {badge && <ChevronRight aria-hidden="true" className="size-6 shrink-0 text-ink-muted opacity-60" />}
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium [overflow-wrap:anywhere]">{children}</span>{" "}
+          {detail && <span className="block text-sm text-ink-muted">{detail}</span>}
+        </span>
       </Link>
     </li>
   );
