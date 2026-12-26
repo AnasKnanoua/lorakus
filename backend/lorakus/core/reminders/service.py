@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.account.dates import day_and_time, french_date
@@ -28,7 +28,15 @@ from lorakus.core.identity.service import audit
 from lorakus.core.planning.service import InvalidTaskError, clean_line
 from lorakus.core.signals.models import SignalRow
 from lorakus.core.signals.policy import USER_REMINDER
-from lorakus.core.signals.service import Fact, SignalDraft, emit, list_devices, withdraw
+from lorakus.core.signals.postpone import why_silent
+from lorakus.core.signals.service import (
+    Fact,
+    SignalDraft,
+    emit,
+    list_devices,
+    silent_return,
+    withdraw,
+)
 from lorakus.core.telegram.service import notify_chat
 
 MODULE: Final = "core"
@@ -67,7 +75,8 @@ class ReminderGoneError(ReminderError):
 class Reminder:
     id: uuid.UUID
     text: str
-    at: datetime  # UTC : quand la notification partira (« Plus tard » compris)
+    at: datetime  # UTC : quand il partira ou reviendra (« Plus tard » compris)
+    silent: str | None = None  # repousse sans notification : pourquoi
 
 
 def clean_text(text: str) -> str:
@@ -90,11 +99,12 @@ def spoken(moment: datetime, now: datetime, tz: ZoneInfo) -> str:
 
 def _pending(now: datetime):
     """Pas encore partis : le dispatch n'a pas conclu. A l'heure dite passee de quelques
-    secondes, un rappel que le worker n'a pas encore pris s'annule donc toujours."""
+    secondes, un rappel que le worker n'a pas encore pris s'annule donc toujours. Ou repousses
+    sans notification : sans eux, un rappel disparaitrait de partout jusqu'a son retour."""
     return (
         SignalRow.module == MODULE,
         SignalRow.name == USER_REMINDER,
-        SignalRow.status == "active",
+        or_(SignalRow.status == "active", silent_return(now)),
         SignalRow.closed_at.is_(None),
         SignalRow.expires_at > now,
     )
@@ -105,7 +115,10 @@ async def upcoming(session: AsyncSession, now: datetime) -> list[Reminder]:
     rows = await session.scalars(
         select(SignalRow)
         .where(*_pending(now))
-        .order_by(func.greatest(SignalRow.not_before, SignalRow.next_check_at), SignalRow.id)
+        .order_by(
+            func.greatest(SignalRow.not_before, SignalRow.next_check_at, SignalRow.snoozed_until),
+            SignalRow.id,
+        )
     )
     return [_view(row) for row in rows]
 
@@ -200,7 +213,9 @@ async def last_from_telegram(session: AsyncSession, now: datetime) -> Reminder |
 
 
 def _view(row: SignalRow) -> Reminder:
-    return Reminder(row.id, row.title, max(row.not_before, row.next_check_at or row.not_before))
+    at = max(m for m in (row.not_before, row.next_check_at, row.snoozed_until) if m is not None)
+    silent = why_silent(row.outcome) if row.status == "done" else None
+    return Reminder(row.id, row.title, at, silent)
 
 
 async def _row(

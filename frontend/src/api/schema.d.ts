@@ -2998,8 +2998,8 @@ export interface components {
         };
         /**
          * UpcomingReminderOut
-         * @description `at` : quand la notification partira (« Plus tard » compris) ; `date` et `time`, la meme
-         *     heure dans le fuseau du compte.
+         * @description `at` : quand il partira ou reviendra (« Plus tard » compris) ; `date` et `time`, la meme
+         *     heure dans le fuseau du compte. `when` dit aussi s'il revient sans notification.
          */
         UpcomingReminderOut: {
             /**

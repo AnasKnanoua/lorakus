@@ -167,9 +167,10 @@ async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
     tz = await user_timezone(call.session)
     regular = [
         {
-            "texte": r.text,
-            "quand": r.when,
+            "texte": inert(r.text),
+            "quand": inert(r.when),
             "prochain": "aucun" if r.next_at is None else spoken(r.next_at, now, tz),
+            "page": r.url,
         }
         for r in await call.ports.recurring(call.session, now)
     ]
@@ -180,7 +181,12 @@ async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
         remarks.append(f"{len(cards)} ouverts, seuls les {len(found['rappels'])} premiers sont là.")
     if pending:
         lines = [
-            {"id": str(r.id), "texte": inert(r.text), "quand": spoken(r.at, now, tz)}
+            {
+                "id": str(r.id),
+                "texte": inert(r.text),
+                "quand": spoken(r.at, now, tz),
+                **({"notification": f"aucune : {r.silent}"} if r.silent else {}),
+            }
             for r in pending[:MAX_UPCOMING]
         ]
         found["à venir"] = _fitting(found, "à venir", lines)
@@ -233,7 +239,7 @@ REMINDER_TOOLS: Final = [
         "assistant.list_reminders",
         "Lit les rappels ouverts (cartes « À noter » : échéances proches, retards), avec leur "
         "urgence calculée et l'heure limite pour commencer, et ceux qu'il a demandés et qui "
-        "viendront plus tard (« à venir »). « réguliers » : à régler dans leur page. "
+        "viendront plus tard (« à venir »). « réguliers » : ils se règlent dans leur `page`. "
         "Un rappel repoussé donne sa prochaine notification, "
         "ou pourquoi il n'y en aura pas : dis-le. À lire avant de répondre quand l'utilisateur "
         "parle d'un rappel ou y répond, et avant d'en déplacer ou d'en annuler un.",

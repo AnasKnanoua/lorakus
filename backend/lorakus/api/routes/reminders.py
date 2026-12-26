@@ -69,8 +69,8 @@ Now = Annotated[datetime, Depends(get_now)]
 
 
 class UpcomingReminderOut(BaseModel):
-    """`at` : quand la notification partira (« Plus tard » compris) ; `date` et `time`, la meme
-    heure dans le fuseau du compte."""
+    """`at` : quand il partira ou reviendra (« Plus tard » compris) ; `date` et `time`, la meme
+    heure dans le fuseau du compte. `when` dit aussi s'il revient sans notification."""
 
     id: uuid.UUID
     text: str
@@ -104,14 +104,14 @@ class ReminderMoveIn(BaseModel):
 
 
 def _out(reminder: Reminder, now: datetime, tz: ZoneInfo) -> UpcomingReminderOut:
-    local = reminder.at.astimezone(tz)
+    local, when = reminder.at.astimezone(tz), spoken(reminder.at, now, tz)
     return UpcomingReminderOut(
         id=reminder.id,
         text=reminder.text,
         at=reminder.at,
         date=local.date(),
         time=f"{local:%H:%M}",
-        when=spoken(reminder.at, now, tz),
+        when=when if reminder.silent is None else f"{when}, sans notification",
     )
 
 

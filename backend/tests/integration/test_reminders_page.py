@@ -36,7 +36,7 @@ from test_signals import (
 from test_telegram import FakeBot, PollState, available, link, projects
 
 from lorakus.api.routes import reminders as page
-from lorakus.core.reminders.service import add
+from lorakus.core.reminders.service import ReminderGoneError, add, move
 from lorakus.core.signals.webpush import VapidKeys
 from lorakus.core.tools.spec import MAX_RESULT_CHARS
 from lorakus_modules.assistant.reminder_tools import REMARK_CHARS
@@ -131,6 +131,41 @@ def test_once_gone_it_leaves_the_page_and_comes_back_when_postponed(
     ]
 
 
+def test_postponed_without_any_notification_it_never_disappears(owner: TestClient) -> None:
+    """Aucun appareil : rien ne sera notifie, mais la carte revient. Entre les deux, le rappel
+    reste visible, et se change ou s'annule."""
+    ask("Sortir le linge", at(15))
+    ask("Appeler le dentiste", at(16))
+    dispatch(at(15), None)
+    [card] = cards(owner, at(15, 1))
+    later(owner, card["id"], at(15, 1), "17:00")
+    assert texts(owner, at(15, 2)) == [
+        ("Appeler le dentiste", "aujourd'hui, lundi 23 novembre 2026, à 16:00"),
+        ("Sortir le linge", "aujourd'hui, lundi 23 novembre 2026, à 17:00, sans notification"),
+    ]
+    listed = in_chat(owner, at(15, 2))
+    assert listed["rappels"] == []
+    assert listed["à venir"][1]["notification"].startswith("aucune : aucun appareil")
+    assert "notification" not in listed["à venir"][0]
+
+    moved = patch(owner, card["id"], "2026-11-23", "18:00", at(15, 2))
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["when"] == "aujourd'hui, lundi 23 novembre 2026, à 18:00"
+    assert cards(owner, at(17, 1)) == []  # l'ancienne carte ne revient pas
+
+
+def test_a_silent_return_can_be_cancelled_and_ends_when_the_card_is_back(owner: TestClient) -> None:
+    for text in ("Sortir le linge", "Appeler le dentiste"):
+        ask(text, at(15))
+    dispatch(at(15), None)
+    for card in cards(owner, at(15, 1)):
+        later(owner, card["id"], at(15, 1), "17:00")
+    [first, second] = shown(owner, at(15, 2))["upcoming"]
+    assert delete(owner, first["id"], at(15, 2)).status_code == 204
+    assert [c["id"] for c in cards(owner, at(17))] == [second["id"]]
+    assert texts(owner, at(17)) == []
+
+
 # ------------------------------------------------------------------ changer l'heure
 def test_a_new_hour_gives_a_new_reminder_and_removes_the_old_one(
     owner: TestClient, vapid: VapidKeys
@@ -155,6 +190,28 @@ def test_a_new_hour_gives_a_new_reminder_and_removes_the_old_one(
     assert pusher.sent == []  # l'ancienne heure ne donne plus rien
     dispatch(at(9, 30, TUESDAY), pusher)
     assert [payload["title"] for _, payload, _ in pusher.sent] == ["Appeler le dentiste"]
+
+
+def test_two_changes_at_once_leave_one_reminder(owner: TestClient) -> None:
+    target = uuid.UUID(ask("Appeler le dentiste", at(15)))
+    [(found,)] = asyncio.run(migrator_sql("SELECT id FROM lorakus.core_users WHERE role = 'owner'"))
+    user = cast(uuid.UUID, found)
+
+    async def race(database: Any) -> None:
+        async def second() -> None:
+            async with database.transaction(user) as session:
+                await move(session, user, target, at(17), NOW, "page")
+
+        async with database.transaction(user) as session:
+            await move(session, user, target, at(16), NOW, "page")
+            waiting = asyncio.create_task(second())
+            await asyncio.sleep(0.3)
+            assert not waiting.done()
+        with pytest.raises(ReminderGoneError):
+            await waiting
+
+    run(race)
+    assert [r["time"] for r in shown(owner)["upcoming"]] == ["16:00"]
 
 
 @pytest.mark.parametrize(
@@ -341,6 +398,24 @@ def test_its_next_time_follows_what_really_happens(revision: TestClient) -> None
     assert regular(revision, at(18, 1)) == [wednesday]
 
 
+@pytest.mark.parametrize("device", [True, False])
+def test_postponed_today_its_next_time_is_today(
+    revision: TestClient, vapid: VapidKeys, device: bool
+) -> None:
+    if device:
+        add_device(revision)
+    configure(revision, at(9))
+    assert tick(at(18)) == 1
+    dispatch(at(18), FakePusher())
+    [card] = cards(revision, at(18, 1))
+    later(revision, card["id"], at(18, 1), "20:00")
+    [(_, coming)] = regular(revision, at(18, 2))
+    assert coming == "aujourd'hui, lundi 23 novembre 2026, à 20:00"
+    done(revision, at(19))
+    [(_, coming)] = regular(revision, at(19, 1))
+    assert coming == "demain, mardi 24 novembre 2026, à 18:00"
+
+
 def test_already_sent_today_it_comes_back_tomorrow_even_at_a_later_hour(
     revision: TestClient,
 ) -> None:
@@ -378,6 +453,7 @@ def test_the_chat_lists_both_kinds(revision: TestClient) -> None:
                 "texte": "Session de révision",
                 "quand": "tous les jours, à 18:00",
                 "prochain": "aujourd'hui, lundi 23 novembre 2026, à 18:00",
+                "page": "/revisions",
             }
         ],
         "rappels": [],

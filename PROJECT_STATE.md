@@ -122,7 +122,8 @@
   - `GET`, `PATCH /{id}` et `DELETE /{id}` sous `/api/v1/reminders` : voir les rappels à venir, en changer l'heure, annuler. L'identifiant change avec l'heure.
   - Le rappel quotidien de révision y figure en lecture, et dans la réponse du chat à « quels sont mes rappels » : avant, le chat ne le citait qu'une fois sa carte sortie.
   - **L'écran est une autre PR** : cette PR seule ne montre rien de plus, sauf dans le chat.
-  - **À mesurer avec le vrai modèle** : le banc du chat (une phrase de la description de `assistant.list_reminders` a changé).
+  - Un rappel repoussé sans notification reste visible jusqu'à son retour ; la prochaine fois de la révision suit un « Plus tard » du jour (page Révisions comprise).
+  - **À mesurer avec le vrai modèle** : tout le banc du chat (64 cas : `all_my_reminders` ajouté, la description et le résultat de `assistant.list_reminders` ont changé).
 - PR 64c, plusieurs changements validés d'un clic (`feat`, **déploiement** de l'API et de l'interface, aucune migration, aucune clé), 2026-12-26, D-AE, amendement de l'ADR 0040. Branche `feat/grouped-confirmations` :
   - Le chat propose jusqu'à 15 changements dans une réponse. À partir de deux, une seule liste : tout est coché, « Valider 3 changements » ou « Tout refuser », puis chaque ligne dit son résultat. Une ligne en échec dit pourquoi et se retente.
   - Suppressions, actions sensibles et annulation de rappel : jamais dans la liste, elles gardent leur carte.

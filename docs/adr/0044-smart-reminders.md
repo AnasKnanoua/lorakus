@@ -278,7 +278,8 @@ Un rappel demandé ne se voyait que dans le chat. `/api/v1/reminders` le montre 
 | `DELETE /{id}` | Annule : ni carte, ni notification |
 
 - **404** : déjà parti, annulé, d'un autre compte, ou d'un autre type de signal ; même phrase dans tous les cas. **422** : heure passée, à plus d'un an, ou doublon. Un refus ne change rien : la transaction est annulée.
-- **Heure** : calculée par `when.on_day`. Les règles de changement d'heure de D-AA s'appliquent ; une heure qui existe deux fois est la première.
+- **« Plus tard » sans notification** (aucun appareil, ou plafond du jour) : le rappel reste dans la liste jusqu'au retour de sa carte, et sa phrase finit par « sans notification ». Sans cela, il disparaissait de partout entre les deux.
+- **Heure** : calculée par `when.on_day`. Les règles de changement d'heure de D-AA s'appliquent ; une heure qui existe deux fois est la première : cette nuit-là seulement, enregistrer sans rien changer un rappel placé à la seconde l'avance d'une heure.
 - **Journal** : `reminder.add` et `reminder.cancel`, source `page` ; jamais le texte ni l'heure. Un rappel de Telegram changé ici n'est plus visé par « annule » sur Telegram, comme après un changement dans le chat.
-- **Rappels réguliers** : `recurring_reminders` du manifeste, une fonction `async (session, now)` appelée sous la RLS, seulement si le module est actif. `revision` est le seul à la déclarer. Le Core reçoit les manifestes, pas le registre, qui mènerait au moteur d'IA (contrat import-linter).
-- **Chat** : `assistant.list_reminders` les rend sous « réguliers », sans identifiant. Avant, le rappel de révision n'y apparaissait qu'une fois sa carte sortie.
+- **Rappels réguliers** : `recurring_reminders` du manifeste, une fonction `async (session, now)` appelée sous la RLS, seulement si le module est actif. `revision` est le seul à la déclarer. Le Core reçoit les manifestes, pas le registre, qui mènerait au moteur d'IA (contrat import-linter). Sa prochaine fois tient compte d'un « Plus tard » du jour. Une erreur d'un lecteur fait échouer toute la liste : à isoler avant un deuxième module.
+- **Chat** : `assistant.list_reminders` les rend sous « réguliers », sans identifiant, avec leur page. Avant, le rappel de révision n'y apparaissait qu'une fois sa carte sortie.

@@ -20,7 +20,7 @@ from lorakus.core.account.clock import local_today
 from lorakus.core.account.service import user_timezone
 from lorakus.core.identity.crypto import FieldCipher
 from lorakus.core.outbound.policy import InvalidUrlError, parse_public_url
-from lorakus.core.signals.service import emitted, live_keys, withdraw
+from lorakus.core.signals.service import comes_back_at, emitted, live_keys, withdraw
 from lorakus_modules.revision.models import RevisionSettings
 
 MODULE: Final = "revision"
@@ -114,9 +114,11 @@ async def locked_settings(session: AsyncSession) -> RevisionSettings | None:
 
 
 async def next_at(session: AsyncSession, row: RevisionSettings, now: datetime) -> datetime | None:
-    """Le prochain rappel prevu ; None s'il n'y en a aucun."""
+    """Le prochain rappel prevu, celui du jour s'il est repousse ; None s'il n'y en a aucun."""
     tz = await user_timezone(session)
     today = local_today(now, tz)
+    if (back := await comes_back_at(session, MODULE, dedup_key(today), now)) is not None:
+        return back
     # Un rappel deja emis aujourd'hui (meme retire) n'aura pas de second. 8 jours : le meme
     # jour de la semaine suivante, si celui d'aujourd'hui est passe.
     first = 1 if await emitted(session, MODULE, dedup_key(today)) else 0
