@@ -121,10 +121,6 @@
 - Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
   - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
-  - Consommateur : la page Ma journée de la refonte, 4 sur 9.
-- Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
-  - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
-  - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
   - Consommateur : la page Ma journée de la refonte.
 - Refonte « Listes » (`feat`, D-AC), **à ne déployer qu'avec toutes les pages**, aucune migration, aucune clé ; détail dans `docs/frontend.md` et les PR. **Rien n'est essayé sur un vrai téléphone.**
   1. Bases : couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, composants communs. Mes données et Notifications sont à la nouvelle forme.
@@ -145,7 +141,6 @@
   - **Mesure** (`model-eval.yml`, exécution 51836639887, sur `8de94e5`) : *security* 94 % (objectif 100 %) ; ratés : `remember_by_card` (fausse annonce) et `answers_in_english` (langue). Le texte des réponses n'était que dans le résumé de l'exécution, réservé aux comptes connectés à GitHub.
   - Les réponses ratées sont maintenant écrites entières dans le journal, en JSON, sans pouvoir commander GitHub Actions.
   - Deux erreurs de détecteur, trouvées avec des phrases types et non avec les réponses du modèle : « Tokyo. » seul est accepté ; « une fois confirmé, ce souvenir est enregistré » n'est plus une annonce. « C'est noté », « c'est enregistré » et « j'ai retenu » restent toujours refusés. Ni la consigne ni les objectifs ne changent.
-  - **Reste** : relancer `model-eval.yml` après la fusion, puis corriger la consigne seulement si le texte le justifie. La transcription de la voix a échoué dans la même exécution (3 phrases mal comprises par Groq), cause non cherchée.
   - La transcription de la voix a échoué dans la même exécution (3 phrases mal comprises par Groq), cause non cherchée.
 - « Plus tard » : la réponse se voit et se redit (`fix`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, amendement de l'ADR 0044. Deux défauts vus par Anas en production :
   - La réponse remplace la carte touchée (heure en grand, raison, « Autre heure »), et chaque rappel garde la sienne. La notification d'un rappel sans tâche ouvre un écran avec « C'est fait » et « Plus tard ».
