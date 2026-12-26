@@ -1276,6 +1276,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reminders */
+        get: operations["reminders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reminders/{reminder_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel */
+        delete: operations["reminders_delete"];
+        options?: never;
+        head?: never;
+        /** Reschedule */
+        patch: operations["reminders_patch"];
+        trace?: never;
+    };
     "/api/v1/revision/done": {
         parameters: {
             query?: never;
@@ -2316,6 +2351,19 @@ export interface components {
             /** Second Factor */
             second_factor?: string | null;
         };
+        /** RecurringReminderOut */
+        RecurringReminderOut: {
+            /** Key */
+            key: string;
+            /** Next When */
+            next_when: string | null;
+            /** Text */
+            text: string;
+            /** Url */
+            url: string;
+            /** When */
+            when: string;
+        };
         /** ReminderDecisionOut */
         ReminderDecisionOut: {
             /**
@@ -2445,6 +2493,25 @@ export interface components {
             rule: string;
             /** Status */
             status: string;
+        };
+        /** RemindersOut */
+        RemindersOut: {
+            /** Notice */
+            notice: string | null;
+            /** Recurring */
+            recurring: components["schemas"]["RecurringReminderOut"][];
+            /** Upcoming */
+            upcoming: components["schemas"]["UpcomingReminderOut"][];
+        };
+        /** RescheduleIn */
+        RescheduleIn: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Time */
+            time: string;
         };
         /** RevisionSettingsIn */
         RevisionSettingsIn: {
@@ -2867,6 +2934,30 @@ export interface components {
         TranscriptOut: {
             /** Text */
             text: string;
+        };
+        /** UpcomingReminderOut */
+        UpcomingReminderOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Time */
+            time: string;
+            /** When */
+            when: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -5119,6 +5210,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reminders_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemindersOut"];
+                };
+            };
+        };
+    };
+    reminders_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reminders_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpcomingReminderOut"];
                 };
             };
             /** @description Validation Error */

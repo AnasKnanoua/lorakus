@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { BookOpenCheck, CalendarDays, Folder, GraduationCap, Lightbulb, Settings, Sunrise, type LucideIcon } from "lucide-react";
+import { Bell, BookOpenCheck, CalendarDays, Folder, GraduationCap, Lightbulb, Settings, Sunrise, type LucideIcon } from "lucide-react";
 import { useId } from "react";
 
 import { ModuleDisabledError } from "@/api/client";
@@ -12,7 +12,7 @@ import { Bars } from "@/components/ui/placeholder";
 import { TopBar } from "@/features/chat/layout";
 import { cn } from "@/lib/cn";
 import { duration, weekday } from "@/lib/format";
-import { assessmentsQuery, factsQuery, ideasQuery, morningQuery, nextQuery, projectsQuery, revisionQuery } from "@/lib/queries";
+import { assessmentsQuery, factsQuery, ideasQuery, morningQuery, nextQuery, projectsQuery, revisionQuery, upcomingQuery } from "@/lib/queries";
 import { useStartTask } from "@/lib/useStartTask";
 
 /** Garde la hauteur d'un détail pas encore lu. */
@@ -28,6 +28,10 @@ function late(count: number): Status | undefined {
   return count > 0 ? { text: `${String(count)} en retard`, late: true } : undefined;
 }
 
+function count(upcoming: number): string {
+  return upcoming === 0 ? "aucun à venir" : `${String(upcoming)} à venir`;
+}
+
 /**
  * Mes choses (D-AC), l'accueil : la première chose à faire, une tuile par sorte de chose, puis le
  * reste. Chaque tuile ouvre sa page. Un état absent (lecture ratée) n'empêche pas d'y aller. Chaque
@@ -40,6 +44,7 @@ export function ThingsScreen() {
   const revision = useQuery(revisionQuery);
   const facts = useQuery(factsQuery);
   const morning = useQuery(morningQuery);
+  const reminders = useQuery(upcomingQuery);
 
   const summary = morning.data?.[0];
   const pending = facts.data?.filter((f) => f.status === "proposed").length ?? 0;
@@ -101,6 +106,13 @@ export function ThingsScreen() {
           />
         </div>
         <List>
+          <RowLink
+            to="/rappels"
+            badge={{ kind: "alert", icon: Bell }}
+            detail={reminders.data ? count(reminders.data.upcoming.length) : BLANK}
+          >
+            Rappels
+          </RowLink>
           {/* Toujours là, avec son détail : une ligne qui arrive ou qui grandit décalerait les autres. */}
           <RowLink
             to="/resume"

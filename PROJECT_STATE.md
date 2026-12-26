@@ -122,6 +122,9 @@
   - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
   - Consommateur : la page Ma journée de la refonte.
+- Retours d'Anas sur « Listes », la page « Rappels » (`feat`, **déploiement** de l'API et de l'interface, aucune clé), 2026-12-26 :
+  - Depuis Mes choses : les rappels demandés et pas encore partis, avec leur moment ; un appui change le jour ou l'heure, ou supprime. Les réguliers (révision) sont montrés, avec un lien vers leur réglage.
+  - **À confirmer sur le téléphone** : changer l'heure d'un vrai rappel, et le recevoir à la nouvelle heure.
 - Retours d'Anas sur « Listes », noter un devoir (`feat`, **déploiement** de l'interface, aucune migration, aucune clé), 2026-12-26 :
   - Une phrase, « TP de réseaux pour vendredi » : le jour et le cours s'y lisent par des règles, sans modèle de langage, et se montrent sur deux lignes à corriger d'un appui. Ce qui est incertain reste vide.
   - Un vrai calendrier du mois et une liste de cours ; un nouveau cours se crée sans quitter la feuille. Un examen se note aussi depuis toutes les pages. Mêmes choix pour corriger un devoir et dater une étape de projet.
@@ -445,7 +448,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), changer une échéance (64b, faite, à déployer), mises à jour groupées validées en une liste (64c).
-3. Affichage « Listes » (D-AC) : en production, retours d'Anas en cours (Discuter, Mes choses et noter un devoir faits ; puis la page « Rappels »). Points à confirmer sur le téléphone dans l'entrée « Refonte ». 65c (devoir sans cours, projet daté) reste à faire.
+3. Affichage « Listes » (D-AC) : en production, retours d'Anas en cours (Discuter, Mes choses, noter un devoir et la page « Rappels » faits). Points à confirmer sur le téléphone dans l'entrée « Refonte ». 65c (devoir sans cours, projet daté) reste à faire.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

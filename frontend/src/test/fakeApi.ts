@@ -108,6 +108,10 @@ export interface FakeState {
   transcripts: (string | { status: number; detail: string })[];
   dictations: { type: string; size: number }[];
   projects: FakeProject[];
+  /** Page « Rappels » : à venir, réguliers et avertissement ; null : panne du réseau. Un moment avant
+   * `remindersNow` (AAAA-MM-JJTHH:MM, heure du compte) est refusé. */
+  upcoming: Schemas["RemindersOut"] | null;
+  remindersNow: string;
   /** Rappels de Ma journée (P5) : ce que rend GET /notifications/cards ; une réponse les retire
    * (close) ou les cache (later). Explications par identifiant ; absente : 404. */
   reminders: FakeReminder[];
@@ -306,6 +310,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     transcripts: [],
     dictations: [],
     projects: [],
+    upcoming: { upcoming: [], recurring: [], notice: null },
+    remindersNow: "2026-11-18T14:20",
     reminders: [],
     focusEnabled: true,
     focusEnableStatus: 200,
@@ -733,6 +739,26 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       return state.preparations.length < before
         ? new Response(null, { status: 204 })
         : json(404, { detail: "Préparation inconnue." });
+    }
+    if (path === "/api/v1/reminders" && request.method === "GET") {
+      if (state.upcoming === null) throw new TypeError("Failed to fetch");
+      return json(200, state.upcoming);
+    }
+    const planned = /^\/api\/v1\/reminders\/([^/]+)$/.exec(path);
+    if (planned && state.upcoming) {
+      const found = state.upcoming.upcoming.find((r) => r.id === planned[1]);
+      if (!found) return json(404, { detail: "Rappel introuvable." });
+      const others = state.upcoming.upcoming.filter((r) => r !== found);
+      if (request.method === "DELETE") {
+        state.upcoming = { ...state.upcoming, upcoming: others };
+        return new Response(null, { status: 204 });
+      }
+      const { date, time } = body as Schemas["RescheduleIn"];
+      if (`${date}T${time}` <= state.remindersNow) return json(422, { detail: "Cette heure est déjà passée." });
+      const moved = { ...found, id: nextId(), at: `${date}T${time}:00Z`, date, time, when: `le ${date} à ${time}` };
+      const upcoming = [...others, moved].sort((a, b) => a.at.localeCompare(b.at));
+      state.upcoming = { ...state.upcoming, upcoming };
+      return json(200, moved);
     }
     if (path === "/api/v1/notifications/cards" && request.method === "GET") {
       return json(200, state.reminders);
