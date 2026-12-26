@@ -469,6 +469,22 @@ def test_a_direct_action_without_any_answer_is_not_asked_again(
     assert [a["label"] for a in saved["actions"]] == ["A noté ta réponse au rappel"]
 
 
+def test_a_direct_action_that_failed_is_never_called_done(owner: TestClient) -> None:
+    """Le rappel n'est plus ouvert : rien n'a ete enregistre, le code ne dit pas que c'est fait."""
+    enable(owner)
+    answer = {"reminder_id": str(uuid.uuid4()), "intent": "fait"}  # n'existe pas
+    said = FakeReply(tool_calls=(("assistant__answer_reminder", answer),))
+    use_provider(owner, FakeProvider(replies=[said, FakeReply(text="")]))
+    conversation_id = new_conversation(owner)
+
+    text, done = send(owner, conversation_id, "C'est rendu !")
+
+    assert (text, done["status"]) == (FALLBACKS["empty"], "fallback")
+    saved = owner.get(f"{BASE}/conversations/{conversation_id}").json()["messages"][1]
+    assert saved["content"] == FALLBACKS["empty"]
+    assert [(a["kind"], a["ok"]) for a in saved["actions"]] == [("activity", False)]
+
+
 def test_an_empty_answer_after_a_card_keeps_the_card(owner: TestClient) -> None:
     enable(owner)
     use_provider(
