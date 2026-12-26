@@ -141,6 +141,29 @@ describe("mémoire", () => {
     });
   });
 
+  it("au doigt, n'ouvre le clavier que pour un nouveau souvenir", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: media === "(pointer: coarse)",
+      media,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    installFakeApi({ loggedIn: true, facts: [known("f1", "Joue aux échecs"), proposal("f2", "Aime le thé")] });
+    renderApp("/memoire");
+    const user = userEvent.setup();
+
+    for (const name of ["Joue aux échecs", "Corriger"]) {
+      await user.click(await screen.findByRole("button", { name }));
+      expect(await screen.findByLabelText("Texte du souvenir")).not.toHaveFocus();
+      await user.click(screen.getByRole("button", { name: "Fermer" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+    }
+    await user.click(screen.getByRole("button", { name: "Souvenir" }));
+    expect(await screen.findByLabelText("Texte du souvenir")).toHaveFocus();
+  });
+
   it("signale les propositions en attente depuis Mes choses, puis Réglages", async () => {
     installFakeApi({
       loggedIn: true,

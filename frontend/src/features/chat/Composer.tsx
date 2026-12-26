@@ -3,13 +3,9 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 
 import { DictationButton } from "@/features/speech/DictationButton";
 import { cn } from "@/lib/cn";
+import { touchScreen } from "@/lib/touch";
 
 export const MAX_MESSAGE_CHARS = 8000;
-
-/** Au doigt, Entree va a la ligne (on envoie avec le bouton) et le clavier ne s'ouvre pas tout seul. */
-export function touchScreen(): boolean {
-  return window.matchMedia("(pointer: coarse)").matches;
-}
 
 /**
  * Le champ, en bas de la conversation, sur un fondu qui laisse deviner les messages derriere (aucune
@@ -64,6 +60,7 @@ export function Composer({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // Au doigt, Entree va a la ligne : on envoie avec le bouton.
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !touchScreen()) {
       event.preventDefault();
       send();
