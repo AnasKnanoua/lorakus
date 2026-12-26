@@ -35,6 +35,7 @@ def test_only_things_to_add(message: str) -> None:
     "message",
     [
         "Ajoute du pain, et j'ai quoi à rendre ?",
+        "Ajoute le TP à rendre vendredi, tu crois que je suis en retard ?",  # le « ? » seul
         "Ajoute du pain et organise ma journée",
         "Ajoute du pain et dis-moi ce que je dois rendre",
         "Rappelle-moi ce que j'ai à rendre",
