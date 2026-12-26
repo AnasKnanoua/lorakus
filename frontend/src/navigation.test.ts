@@ -13,7 +13,13 @@ describe("mouvement entre deux pages", () => {
     ["/", "/today", null],
     ["/today", "/", null],
     ["/academic", "/today", null],
-    ["/projets/p1", "/discussions", null],
+    ["/projets/p1", "/nouvelle", null],
+    // Discuter : le champ, les conversations d'avant, puis l'une d'elles.
+    ["/nouvelle", "/discussions", "enter"],
+    ["/discussions", "/c/c1", "enter"],
+    ["/c/c1", "/discussions", "back"],
+    ["/c/c1", "/nouvelle", "back"],
+    ["/nouvelle", "/c/c1", "compose"],
   ])("%s → %s : %s", (from, to, move) => {
     expect(moveBetween(from, to)).toBe(move);
   });

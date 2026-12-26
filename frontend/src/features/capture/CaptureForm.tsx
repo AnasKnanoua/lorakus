@@ -12,6 +12,7 @@ import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { KindChoice } from "@/features/academic/AssessmentSheet";
 import { DictationButton } from "@/features/speech/DictationButton";
+import { useDictation } from "@/features/speech/useDictation";
 import { cn } from "@/lib/cn";
 import { coursesQuery, todayQuery } from "@/lib/queries";
 
@@ -96,6 +97,15 @@ export function CaptureForm({
   const { kind, text, due, course, exam, about } = draft;
   const ask = kind === "homework" && exam ? "Quel examen ?" : KINDS[kind].ask;
   const ready = text.trim() !== "" && (kind !== "homework" || (due !== "" && course !== null));
+
+  const dictation = useDictation({
+    onText: (heard) => {
+      onChange({ text: text.trim() === "" ? heard : `${text.trimEnd()} ${heard}` });
+    },
+    onError: setError,
+  });
+  // Comme dans une conversation : le micro tant que rien n'est écrit, puis « Noter » à sa place.
+  const talking = dictation.available && (text.trim() === "" || dictation.active);
 
   async function submit() {
     if (busy || !ready) return;
@@ -196,17 +206,13 @@ export function CaptureForm({
           {error}
         </p>
       )}
-      <div className="flex items-center justify-between gap-2">
-        <DictationButton
-          disabled={busy}
-          onText={(heard) => {
-            onChange({ text: text.trim() === "" ? heard : `${text.trimEnd()} ${heard}` });
-          }}
-          onError={setError}
-        />
-        <Button type="submit" className="ml-auto min-w-38" disabled={busy || !ready}>
-          Noter
-        </Button>
+      <div className="flex min-h-14 items-center justify-end gap-2">
+        <DictationButton dictation={dictation} main={talking} disabled={busy} className="size-14" />
+        {!talking && (
+          <Button type="submit" className="min-w-38" disabled={busy || !ready}>
+            Noter
+          </Button>
+        )}
       </div>
     </form>
   );

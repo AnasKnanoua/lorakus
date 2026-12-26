@@ -7,6 +7,7 @@ import { clearDay, type DayFrame, type PlannedTask, type Today } from "@/api/pla
 import { Button } from "@/components/ui/button";
 import { Fold, Group, KINDS, List, RowTime, TaskRow, type Kind } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
+import { Placeholder } from "@/components/ui/placeholder";
 import { Sheet } from "@/components/ui/sheet";
 import { usePlace } from "@/features/capture/place";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
@@ -15,7 +16,7 @@ import { useStartConversation } from "@/features/chat/startConversation";
 import { cn } from "@/lib/cn";
 import { clockTime, duration, longDate, shortDay } from "@/lib/format";
 import { hues } from "@/lib/hues";
-import { coursesQuery, projectsQuery, todayQuery } from "@/lib/queries";
+import { coursesQuery, projectsQuery, remindersQuery, todayQuery } from "@/lib/queries";
 
 import { blocks, elapsed, names, splitDay, type Moment } from "./moments";
 import { Reminders } from "./Reminders";
@@ -33,19 +34,21 @@ export const ORGANISE_MESSAGE = "Organise ma journée.";
  */
 export function TodayScreen() {
   const today = useQuery(todayQuery);
+  const reminders = useQuery(remindersQuery);
+  // Les rappels sont au-dessus du reste : on les attend, ou ils pousseraient la journée en arrivant.
+  // Une première lecture ratée ne la retient pas.
+  const waiting = today.isPending || (reminders.isPending && reminders.failureCount === 0);
   const day = today.data && longDate(today.data.day);
   return (
     <>
       <TopBar />
-      <Page title="Ma journée" lead={day ? day.charAt(0).toUpperCase() + day.slice(1) : " "}>
-        {today.isPending ? (
-          <p className="text-ink-muted" aria-busy="true">
-            Chargement…
-          </p>
-        ) : today.isError ? (
+      <Page title="Ma journée" lead={day ? day.charAt(0).toUpperCase() + day.slice(1) : "\u00a0"}>
+        {today.isError ? (
           <p role="alert" className="text-danger">
             Impossible de charger ta journée. Réessaie dans un instant.
           </p>
+        ) : waiting ? (
+          <Placeholder className="h-80" />
         ) : (
           <Day data={today.data} />
         )}

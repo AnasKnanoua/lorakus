@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, Fold, Group, List, Row, RowButton, TaskRow, type Kind } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
+import { Placeholder } from "@/components/ui/placeholder";
 import { Sheet } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { TopBar } from "@/features/chat/layout";
@@ -35,6 +36,7 @@ const WEEK_DAYS = 7;
 export function AcademicScreen() {
   const courses = useQuery(coursesQuery);
   const open = useQuery(assessmentsQuery("open"));
+  const done = useQuery(assessmentsQuery("done"));
   const disabled = courses.error instanceof AcademicDisabledError;
   return (
     <>
@@ -42,10 +44,8 @@ export function AcademicScreen() {
       <Page title="Cours">
         {disabled ? (
           <EnableAcademic />
-        ) : courses.isPending || open.isPending ? (
-          <p className="text-ink-muted" aria-busy="true">
-            Chargement…
-          </p>
+        ) : courses.isPending || open.isPending || done.isPending ? (
+          <Placeholder className="h-80" />
         ) : courses.isError || open.isError ? (
           <p role="alert" className="text-danger">
             Impossible de charger tes cours. Réessaie dans un instant.

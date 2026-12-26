@@ -95,6 +95,34 @@ describe("dicter dans le chat", () => {
     expect(await screen.findByRole("button", { name: "Dicter" })).toBeEnabled();
   });
 
+  it("un seul bouton : le micro, puis l'envoi dès qu'il y a du texte, jamais pendant une dictée", async () => {
+    installFakeApi({ loggedIn: true, transcripts: ["Bonjour"] });
+    const user = userEvent.setup();
+    const field = await chatField();
+    const send = () => screen.queryByRole("button", { name: "Envoyer" });
+    const mic = await screen.findByRole("button", { name: "Dicter" });
+    expect(send()).toBeNull();
+
+    await user.type(field, "Un");
+    expect(send()).toBeEnabled();
+    expect(mic).toBeVisible();
+    // Le dernier à droite est l'envoi.
+    expect(mic.compareDocumentPosition(send() as HTMLElement)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await user.clear(field);
+    expect(send()).toBeNull();
+
+    // Écrire pendant qu'on parle ne met pas l'envoi sous le doigt qui va arrêter, et ne coupe rien.
+    await user.click(mic);
+    const stop = await screen.findByRole("button", { name: /Arrêter la dictée/ });
+    await user.type(field, "Vite :");
+    expect(send()).toBeNull();
+    await user.click(stop);
+    await waitFor(() => {
+      expect(field).toHaveValue("Vite : Bonjour");
+    });
+    expect(send()).toBeEnabled();
+  });
+
   it("ajoute la dictée à ce qui est déjà écrit", async () => {
     installFakeApi({ loggedIn: true, transcripts: ["pour jeudi"] });
     const user = userEvent.setup();
@@ -200,11 +228,13 @@ describe("dicter une idée", () => {
     const dialog = await screen.findByRole("dialog", { name: "Noter une idée" });
 
     await user.click(await within(dialog).findByRole("button", { name: "Dicter" }));
+    expect(within(dialog).queryByRole("button", { name: "Noter" })).toBeNull();
     await user.click(await within(dialog).findByRole("button", { name: /Arrêter la dictée/ }));
     const field = within(dialog).getByLabelText("Quelle idée ?");
     await waitFor(() => {
       expect(field).toHaveValue("Une appli pour réviser");
     });
+    expect(within(dialog).getByRole("button", { name: "Noter" })).toBeEnabled();
     expect(api.captures).toEqual([]); // rien n'est noté avant Entrée
     await user.type(field, "{Enter}");
 
