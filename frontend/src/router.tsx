@@ -216,7 +216,9 @@ export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
     // Sans la prise en charge des types par le navigateur, la page change sans mouvement (styles.css).
     defaultViewTransition: {
       types: ({ fromLocation, toLocation }) => {
-        const move = fromLocation ? moveBetween(fromLocation.pathname, toLocation.pathname) : null;
+        if (!fromLocation) return false;
+        const undo = toLocation.state.__TSR_index < fromLocation.state.__TSR_index;
+        const move = moveBetween(fromLocation.pathname, toLocation.pathname, undo);
         return move === null ? false : [move];
       },
     },
