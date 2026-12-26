@@ -98,6 +98,7 @@ describe("la page Rappels", () => {
     await user.click(form.getByRole("button", { name: /^Jour vendredi 20 novembre/ }));
     await user.click(await screen.findByRole("button", { name: /^dimanche 22 novembre/ }));
     await user.clear(form.getByLabelText("Heure"));
+    expect(form.getByRole("button", { name: "Changer" })).toBeDisabled(); // sans heure, rien ne part
     await user.type(form.getByLabelText("Heure"), "09:30");
     await user.click(await form.findByRole("button", { name: "Changer" }));
 

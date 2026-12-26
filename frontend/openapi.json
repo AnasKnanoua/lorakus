@@ -2288,6 +2288,7 @@
         "type": "object"
       },
       "RecurringReminderOut": {
+        "description": "En lecture : il se regle dans la page `url` de l'application.",
         "properties": {
           "key": {
             "title": "Key",
@@ -2473,6 +2474,27 @@
           "measured"
         ],
         "title": "ReminderFactOut",
+        "type": "object"
+      },
+      "ReminderMoveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "time": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "time"
+        ],
+        "title": "ReminderMoveIn",
         "type": "object"
       },
       "ReminderOut": {
@@ -2668,26 +2690,6 @@
           "notice"
         ],
         "title": "RemindersOut",
-        "type": "object"
-      },
-      "RescheduleIn": {
-        "additionalProperties": false,
-        "properties": {
-          "date": {
-            "format": "date",
-            "title": "Date",
-            "type": "string"
-          },
-          "time": {
-            "title": "Time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "date",
-          "time"
-        ],
-        "title": "RescheduleIn",
         "type": "object"
       },
       "RevisionSettingsIn": {
@@ -3959,6 +3961,7 @@
         "type": "object"
       },
       "UpcomingReminderOut": {
+        "description": "`at` : quand il partira ou reviendra (« Plus tard » compris) ; `date` et `time`, la meme\nheure dans le fuseau du compte. `when` dit aussi s'il revient sans notification.",
         "properties": {
           "at": {
             "format": "date-time",
@@ -6988,7 +6991,7 @@
     },
     "/api/v1/reminders": {
       "get": {
-        "operationId": "reminders_get",
+        "operationId": "list_reminders_api_v1_reminders_get",
         "responses": {
           "200": {
             "content": {
@@ -7001,7 +7004,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Reminders",
+        "summary": "List Reminders",
         "tags": [
           "reminders"
         ]
@@ -7009,7 +7012,7 @@
     },
     "/api/v1/reminders/{reminder_id}": {
       "delete": {
-        "operationId": "reminders_delete",
+        "operationId": "cancel_reminder_api_v1_reminders__reminder_id__delete",
         "parameters": [
           {
             "in": "path",
@@ -7026,6 +7029,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "404": {
+            "description": "Deja parti, annule ou inconnu (phrase a montrer dans `detail`)."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7037,13 +7043,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Cancel",
+        "summary": "Cancel Reminder",
         "tags": [
           "reminders"
         ]
       },
       "patch": {
-        "operationId": "reminders_patch",
+        "operationId": "move_reminder_api_v1_reminders__reminder_id__patch",
         "parameters": [
           {
             "in": "path",
@@ -7060,7 +7066,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RescheduleIn"
+                "$ref": "#/components/schemas/ReminderMoveIn"
               }
             }
           },
@@ -7077,18 +7083,14 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "Deja parti, annule ou inconnu (phrase a montrer dans `detail`)."
+          },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "Heure refusee (phrase a montrer dans `detail`)."
           }
         },
-        "summary": "Reschedule",
+        "summary": "Move Reminder",
         "tags": [
           "reminders"
         ]

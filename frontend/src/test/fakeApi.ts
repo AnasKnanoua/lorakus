@@ -775,7 +775,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         state.upcoming = { ...state.upcoming, upcoming: others };
         return new Response(null, { status: 204 });
       }
-      const { date, time } = body as Schemas["RescheduleIn"];
+      const { date, time } = body as Schemas["ReminderMoveIn"];
       if (`${date}T${time}` <= state.remindersNow) return json(422, { detail: "Cette heure est déjà passée." });
       const moved = { ...found, id: nextId(), at: `${date}T${time}:00Z`, date, time, when: `le ${date} à ${time}` };
       const upcoming = [...others, moved].sort((a, b) => a.at.localeCompare(b.at));
