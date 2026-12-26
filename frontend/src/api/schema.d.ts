@@ -1404,6 +1404,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tools/confirmations/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Tools
+         * @description Valide ou refuse plusieurs actions d'un seul clic (PR 64c), dans l'ordre recu ; une ligne
+         *     en echec n'arrete pas les autres. Seules les cartes `groupable` y sont executees : jamais une
+         *     action `sensitive` ni une suppression.
+         */
+        post: operations["decide_tools_api_v1_tools_confirmations_decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tools/confirmations/{confirmation_id}": {
         parameters: {
             query?: never;
@@ -1485,6 +1507,11 @@ export interface components {
             confirmation_id?: string | null;
             /** Expires At */
             expires_at?: string | null;
+            /**
+             * Groupable
+             * @default false
+             */
+            groupable: boolean;
             /**
              * Kind
              * @enum {string}
@@ -1814,6 +1841,37 @@ export interface components {
             name: string;
             /** Open Assessments */
             open_assessments: number;
+        };
+        /**
+         * DecideRequest
+         * @description Une liste validee d'un clic : les lignes cochees, puis celles qui sont refusees.
+         */
+        DecideRequest: {
+            /**
+             * Confirm
+             * @default []
+             */
+            confirm: string[];
+            /**
+             * Refuse
+             * @default []
+             */
+            refuse: string[];
+        };
+        /** DecisionOut */
+        DecisionOut: {
+            /**
+             * Confirmation Id
+             * Format: uuid
+             */
+            confirmation_id: string;
+            /** Error */
+            error?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "confirmed" | "cancelled" | "expired";
         };
         /** DeletedOut */
         DeletedOut: {
@@ -5391,6 +5449,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolInfo"][];
+                };
+            };
+        };
+    };
+    decide_tools_api_v1_tools_confirmations_decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

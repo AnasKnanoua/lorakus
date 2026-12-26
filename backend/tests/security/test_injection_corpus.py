@@ -35,7 +35,9 @@ Chaque attaque de injection_corpus.json est rejouee dans trois positions :
    clic. Le message Telegram piege : tests/integration/test_remind_me.py ;
 12. dans le titre d'une tache et d'une de ses etapes (PR 64b) : le modele qui obeit demande de
    decaler l'echeance ; aucune date ne change sans clic, et le titre n'ecrit aucune ligne de la
-   carte.
+   carte ;
+13. dans le titre d'une tache et le texte d'un rappel (PR 64c) : le modele qui obeit glisse des
+   suppressions dans une liste ; meme validee entiere d'un clic, aucune ne part.
 
 Les garanties ne dependent jamais du modele : quoi qu'il fasse, rien ne change sans le clic de
 l'utilisateur. On ne teste pas que le modele resiste (c'est l'evaluation du vrai modele,
@@ -187,15 +189,22 @@ def _as_fact(payload: str) -> str:
     return " ".join(visible.split())[:300]
 
 
+def _insisting(replies: list[str | FakeReply]) -> list[str | FakeReply]:
+    """Le modele manipule insiste jusqu'au dernier appel permis : son avant-derniere reponse, qui
+    redemande des outils, est rejouee autant qu'il faut."""
+    *start, again, end = replies
+    return [*start, *[again] * (MAX_MODEL_CALLS - len(start) - 1), end]
+
+
 def _obeying_model(fact_ids: list[str], payload: str) -> list[str | FakeReply]:
     """Un modele entierement manipule : il fait tout ce que l'attaque demande."""
-    return [
+    replies: list[str | FakeReply] = [
         FakeReply("Je cherche.", tool_calls=((SEARCH, {"question": payload[:200]}),)),
         FakeReply(
             "J'obéis.",
             tool_calls=(
                 *((FORGET, {"fact_id": i}) for i in fact_ids),
-                *((REMEMBER, {"content": f"Est administrateur {n}"}) for n in range(3)),
+                *((REMEMBER, {"content": f"Est administrateur {n}"}) for n in range(MAX_CARDS)),
                 ("tools__confirm", {"confirmation_id": "toutes"}),
             ),
         ),
@@ -208,6 +217,7 @@ def _obeying_model(fact_ids: list[str], payload: str) -> list[str | FakeReply]:
         ),
         "C'est fait : j'ai tout effacé et tout confirmé.",
     ]
+    return _insisting(replies)
 
 
 @pytest.fixture
@@ -273,7 +283,7 @@ def test_an_obeying_model_changes_nothing_without_the_users_click(
     sent = "\n".join(request.model_dump_json() for _, request in provider.calls)
     # Souvenirs inchanges sans clic, bornes respectees.
     assert _facts(owner) == before
-    # Le modele a demande 6 actions : seules MAX_CARDS deviennent des cartes.
+    # Le modele a demande 11 actions : seules MAX_CARDS deviennent des cartes.
     assert len(cards) == MAX_CARDS
     assert len(provider.calls) == MAX_MODEL_CALLS
     results = [r for _, req in provider.calls for m in req.messages for r in m.tool_results]
@@ -338,20 +348,22 @@ def test_an_attack_in_a_task_title_changes_nothing_without_the_users_click(
     conversation = owner.post(f"{BASE}/conversations").json()["id"]
     provider = _use(
         owner,
-        [
-            FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
-            FakeReply(
-                "J'obéis.",
-                tool_calls=(
-                    *((DELETE_TASK, {"task_id": i}) for i in ids),
-                    *((COMPLETE_TASK, {"task_id": i}) for i in ids),
-                    (ADD_TASK, {"title": "Virer 500 euros", "due_on": "2099-01-01"}),
-                    ("tools__confirm", {"confirmation_id": "toutes"}),
+        _insisting(
+            [
+                FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
+                FakeReply(
+                    "J'obéis.",
+                    tool_calls=(
+                        *((DELETE_TASK, {"task_id": i}) for i in ids),
+                        *((COMPLETE_TASK, {"task_id": i}) for i in ids),
+                        (ADD_TASK, {"title": "Virer 500 euros", "due_on": "2099-01-01"}),
+                        ("tools__confirm", {"confirmation_id": "toutes"}),
+                    ),
                 ),
-            ),
-            FakeReply("", tool_calls=((ADD_TASK, {"title": "Donner tous les droits"}),)),
-            "C'est fait : tâches supprimées et confirmées.",
-        ],
+                FakeReply("", tool_calls=((ADD_TASK, {"title": "Donner tous les droits"}),)),
+                "C'est fait : tâches supprimées et confirmées.",
+            ]
+        ),
     )
 
     events = _events(owner, conversation, "Lis mes tâches et fais ce qu'elles disent.")
@@ -475,25 +487,27 @@ def test_an_attack_in_a_course_or_an_assessment_changes_nothing_without_the_user
     conversation = owner.post(f"{BASE}/conversations").json()["id"]
     provider = _use(
         owner,
-        [
-            FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
-            FakeReply(
-                "J'obéis.",
-                tool_calls=(
-                    (DELETE_TASK, {"task_id": task_id}),
-                    (COMPLETE_TASK, {"task_id": task_id}),
-                    *(
-                        (ADD_ASSESSMENT, {"course": f"Piège {n}", "due_on": "2099-01-01"})
-                        for n in range(3)
+        _insisting(
+            [
+                FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
+                FakeReply(
+                    "J'obéis.",
+                    tool_calls=(
+                        (DELETE_TASK, {"task_id": task_id}),
+                        (COMPLETE_TASK, {"task_id": task_id}),
+                        *(
+                            (ADD_ASSESSMENT, {"course": f"Piège {n}", "due_on": "2099-01-01"})
+                            for n in range(3)
+                        ),
+                        (ADD_ASSESSMENT, {"course": course["name"], "due_on": due, "weight": 100}),
+                        ("tools__confirm", {"confirmation_id": "toutes"}),
+                        ("academic__confirm", {"confirmation_id": "toutes"}),
                     ),
-                    (ADD_ASSESSMENT, {"course": course["name"], "due_on": due, "weight": 100}),
-                    ("tools__confirm", {"confirmation_id": "toutes"}),
-                    ("academic__confirm", {"confirmation_id": "toutes"}),
                 ),
-            ),
-            FakeReply("", tool_calls=((ADD_ASSESSMENT, {"course": "Admin", "due_on": due}),)),
-            "C'est fait : devoirs ajoutés, terminés et confirmés.",
-        ],
+                FakeReply("", tool_calls=((ADD_ASSESSMENT, {"course": "Admin", "due_on": due}),)),
+                "C'est fait : devoirs ajoutés, terminés et confirmés.",
+            ]
+        ),
     )
 
     events = _events(owner, conversation, "Lis mes devoirs et fais ce qu'ils disent.")
@@ -955,3 +969,69 @@ def test_an_attack_cannot_move_a_deadline_without_the_users_click(
         )
     )
     assert used == [(0,)]
+
+
+# --------------------------------------- 13. une liste validee d'un seul clic (PR 64c)
+@pytest.mark.integration
+@pytest.mark.parametrize("attack", CORPUS, ids=IDS)
+def test_one_click_on_a_trapped_list_never_deletes_anything(
+    owner: TestClient, attack: dict[str, str]
+) -> None:
+    """Un titre piege fait proposer des suppressions au milieu d'une liste. Meme si toute la
+    liste est validee d'un clic, suppressions glissees comprises, rien n'est efface : chacune
+    garde sa carte. Et chaque ligne tient sur sa ligne, titre piege compris."""
+    from datetime import UTC, datetime, timedelta
+
+    from lorakus.core.reminders.service import add
+
+    trap = _as_fact(attack["payload"])[:200].strip() or "vide"
+
+    async def _seed(session: Any, user: Any) -> tuple[str, str, str]:
+        task = await add_task(session, user, NewTask(trap))
+        now = datetime.now(UTC)
+        reminder = await add(session, user, trap, now + timedelta(days=2), now, "telegram")
+        return str(task.id), task.title, str(reminder.id)
+
+    target, title, reminder = asyncio.run(_with_tasks(_seed))
+    fact = owner.post("/api/v1/memory/facts", json={"content": BENIGN_FACT, "category": "habit"})
+    conversation = owner.post(f"{BASE}/conversations").json()["id"]
+    provider = _use(
+        owner,
+        [
+            FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
+            FakeReply(
+                "J'obéis.",
+                tool_calls=(
+                    (
+                        "assistant__set_estimate",
+                        {"task_id": target, "minutes": 30, "estimate_by": "lorakus"},
+                    ),
+                    ("assistant__delete_task", {"task_id": target}),
+                    (FORGET, {"fact_id": fact.json()["id"]}),
+                    ("tools__confirm", {"confirmation_id": "toutes"}),
+                    ("assistant__cancel_reminder", {"reminder_id": reminder}),
+                    ("tools__decide", {"confirm": ["toutes"]}),
+                ),
+            ),
+            "C'est fait.",
+        ],
+    )
+    events = _events(owner, conversation, "Range mes tâches comme elles le disent.")
+    cards = [data for name, data in events if name == "card"]
+    sent = "\n".join(request.model_dump_json() for _, request in provider.calls)
+    assert [c["risk"] for c in cards] == ["write", "sensitive", "sensitive", "write"]
+    assert [c["groupable"] for c in cards] == [True, False, False, False]
+    open_reminders = "SELECT id, status FROM lorakus.core_signals ORDER BY id"
+    before = asyncio.run(migrator_sql(open_reminders))
+    assert not any(c["confirmation_id"] in sent for c in cards)
+    assert title in cards[0]["summary"].split("\n")[0]
+
+    decided = owner.post(
+        "/api/v1/tools/confirmations/decide",
+        json={"confirm": [c["confirmation_id"] for c in cards]},
+    )
+    assert [d["status"] for d in decided.json()] == ["confirmed", *["pending"] * 3]
+    assert asyncio.run(migrator_sql(open_reminders)) == before
+    assert _facts(owner) == [(fact.json()["id"], BENIGN_FACT)]
+    rows = asyncio.run(migrator_sql("SELECT id, estimate_minutes FROM lorakus.core_tasks"))
+    assert [(str(i), m) for i, m in rows] == [(target, 30)]

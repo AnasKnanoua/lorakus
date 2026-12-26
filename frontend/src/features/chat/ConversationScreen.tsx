@@ -41,7 +41,8 @@ export function ConversationScreen() {
     await navigate({ to: "/discussions" });
   }
 
-  if (conversation.isError) {
+  // Une relecture ratee (reseau) ne cache pas la conversation deja affichee.
+  if (conversation.isError && !conversation.data) {
     return (
       <div className="flex flex-1 flex-col">
         <TopBar />

@@ -25,6 +25,10 @@ const turns = new Map<string, LiveTurn>();
 const listeners = new Set<() => void>();
 let budgetWarning = false;
 
+/** Lignes decochees d'une liste a valider (identifiants de cartes, PR 64c). Hors de l'ecran :
+ * quitter la conversation et revenir ne doit pas recocher ce qu'il a ecarte. */
+export const unticked = new Set<string>();
+
 function update(conversationId: string, turn: LiveTurn | null): void {
   if (turn) {
     turns.set(conversationId, turn);
@@ -89,6 +93,10 @@ export async function startReply(
     }
     update(conversationId, { user: text, assistant, status: done.status, actions });
     await refresh();
+    // Relecture ratee : la reponse n'est pas encore dans la liste, l'effacer la ferait disparaitre.
+    if (queryClient.getQueryState(["assistant", "conversation", conversationId])?.status === "error") {
+      throw new Error("relecture");
+    }
     update(conversationId, null);
   } catch {
     // Le serveur a peut-etre enregistre le message (et une reponse partielle) : on recharge
@@ -129,6 +137,7 @@ export function withoutLiveTurn<M extends { role: string; content: string }>(
 /** Pour les tests : repart d'un etat vide. */
 export function resetReplies(): void {
   turns.clear();
+  unticked.clear();
   budgetWarning = false;
   listeners.forEach((listener) => {
     listener();

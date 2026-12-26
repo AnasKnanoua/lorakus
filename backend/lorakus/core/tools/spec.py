@@ -33,7 +33,7 @@ Risk = Literal["read", "button", "write", "sensitive"]
 DIRECT: Final = frozenset({"read", "button"})
 TOOL_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{1,30}\.[a-z][a-z0-9_]{1,60}$")
 MAX_RESULT_CHARS: Final = 4000
-MAX_SUMMARY_CHARS: Final = 700
+MAX_SUMMARY_CHARS: Final = 2000
 
 
 def _utc_now() -> datetime:
@@ -81,6 +81,8 @@ class ToolSpec:
     freeze : remplace, avant la carte, des arguments relatifs (« demain », « dans 20 minutes »)
     par leur valeur exacte, du meme schema (PR 64a). Ce sont eux qui sont gardes et executes :
     confirmer dix minutes plus tard, ou apres minuit, donne ce que la carte affichait.
+    alone : action `write` qui retire quelque chose (annuler un rappel) : elle garde sa carte,
+    hors d'une liste validee d'un clic (PR 64c). Voir `groupable`.
     """
 
     name: str
@@ -92,6 +94,13 @@ class ToolSpec:
     activity: str | None = None
     proof_exempt: bool = False
     freeze: ToolFreeze | None = None
+    alone: bool = False
+
+    @property
+    def groupable(self) -> bool:
+        """Peut etre une ligne d'une liste validee d'un clic. Jamais une action `sensitive`,
+        meme `proof_exempt` : une suppression se lit et se confirme seule (ADR 0040)."""
+        return self.risk == "write" and not self.alone
 
     def __post_init__(self) -> None:
         if not TOOL_NAME.fullmatch(self.name):
@@ -106,11 +115,14 @@ class ToolSpec:
             raise ValueError(f"outil {self.name} : seule une action sensitive peut etre exemptee")
         if self.freeze is not None and self.risk in DIRECT:
             raise ValueError(f"outil {self.name} : freeze ne sert qu'a une action avec carte")
+        if self.alone and self.risk != "write":
+            raise ValueError(f"outil {self.name} : alone ne sert qu'a une action write")
 
 
 class ToolError(Exception):
     """Appel refuse : outil inconnu ou indisponible, arguments invalides, confirmation perimee.
 
     Le message est montre a l'utilisateur (et au modele dans le chat) : en francais, sans
-    detail technique.
+    detail technique. La premiere phrase se suffit : le chat la montre seule quand le modele n'a
+    rien dit du refus ; ce qui suit peut s'adresser au modele.
     """
