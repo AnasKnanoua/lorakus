@@ -160,15 +160,12 @@ describe("notifications", () => {
     expect(deviceLabel("curl/8")).toBe("Navigateur");
   });
 
-  it("s'ouvre depuis le pied de la barre latérale", async () => {
+  it("s'ouvre depuis Réglages", async () => {
     installFakeApi({ loggedIn: true, pushKey: SERVER_PUBLIC });
-    renderApp("/today");
+    renderApp("/reglages");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("link", { name: "Notifications" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Notifications" })).toBeVisible();
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Notifications" })).toHaveAttribute("aria-current", "page");
-    });
   });
 
   it("Telegram : dit quand le bot n'est pas configuré", async () => {

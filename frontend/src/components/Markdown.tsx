@@ -41,8 +41,8 @@ function CodeBlock({ node, children }: { node: HastNode | undefined; children: R
     : undefined;
   const text = textOf(code).replace(/\n$/, "");
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-raised">
-      <div className="flex h-9 items-center justify-between pr-1.5 pl-4 text-xs text-ink-faint">
+    <div className="overflow-hidden rounded-card bg-raised">
+      <div className="flex h-12 items-center justify-between pl-4 text-sm text-ink-muted">
         <span>{language ?? "code"}</span>
         <CopyButton text={text} label="Copier" showLabel />
       </div>

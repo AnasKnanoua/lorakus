@@ -7,10 +7,9 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { duration } from "@/lib/format";
 
-// Écran pour le pouce : l'action principale fait 56 px de haut, les autres 48 ou 44.
-export const MAIN = "h-14 w-full rounded-2xl text-md";
-export const SIDE = "h-12 flex-1 rounded-2xl";
-export const SMALL = "h-11 px-3";
+// Écran pour le pouce : l'action principale prend toute la largeur, les autres se la partagent.
+export const MAIN = "w-full";
+export const SIDE = "h-12 flex-1 px-3";
 
 /** Temps passé proposé quand on termine ; au-delà, « Sans préciser ». */
 const SPENT = [30, 60, 90, 120, 180] as const;
@@ -47,7 +46,7 @@ export function Finishing({
   });
   return (
     <Panel title={`Terminer « ${task.title} » ?`} moved>
-      <p className="text-md text-ink-muted">
+      <p className="text-base text-ink-muted">
         Ça t'a pris combien de temps ? Ta réponse termine la tâche pour de bon
         {task.open_steps > 0 && `, avec ${steps(task.open_steps)}`}.
       </p>
@@ -56,7 +55,8 @@ export function Finishing({
           <Button
             key={minutes ?? "none"}
             variant="secondary"
-            className="h-12 rounded-2xl px-2"
+            size="sm"
+            className="px-2"
             disabled={finish.isPending}
             onClick={() => {
               finish.mutate(minutes);
@@ -66,7 +66,7 @@ export function Finishing({
           </Button>
         ))}
       </div>
-      <Button variant="quiet" className={SMALL} disabled={finish.isPending} onClick={onBack}>
+      <Button variant="quiet" size="sm" disabled={finish.isPending} onClick={onBack}>
         Pas encore fini
       </Button>
       {finish.isError && <Failure />}
@@ -88,7 +88,7 @@ export function Failure() {
 
 export function DayLink() {
   return (
-    <Link to="/today" className={cn(buttonVariants({ variant: "quiet", size: "sm" }), SMALL)}>
+    <Link to="/today" className={buttonVariants({ variant: "quiet", size: "sm" })}>
       Voir ma journée
     </Link>
   );
@@ -118,7 +118,7 @@ export function Panel({
       <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold text-balance outline-none [overflow-wrap:anywhere]">
         {lead && (
           <>
-            <span className="mb-1 block text-md font-medium tracking-normal text-accent">{lead}</span>{" "}
+            <span className="mb-1 block text-base font-medium tracking-normal text-accent">{lead}</span>{" "}
           </>
         )}
         {title}
@@ -132,7 +132,7 @@ export function Panel({
 export function Message({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <Panel title={title} moved>
-      {children && <p className="text-md text-ink-muted [overflow-wrap:anywhere]">{children}</p>}
+      {children && <p className="text-base text-ink-muted [overflow-wrap:anywhere]">{children}</p>}
       <Link to="/today" className={cn(buttonVariants({ variant: "secondary" }), MAIN)}>
         Voir ma journée
       </Link>

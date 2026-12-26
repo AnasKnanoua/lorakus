@@ -45,7 +45,7 @@ const CLASSES: Record<string, string> = {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-5">
-      <h3 className="text-sm font-medium text-ink-faint">{title}</h3>
+      <h3 className="text-sm font-medium text-ink-muted">{title}</h3>
       <div className="mt-2 text-base">{children}</div>
     </section>
   );
@@ -73,7 +73,7 @@ function TraceBody({ trace }: { trace: ReplyTrace }) {
           </ul>
         )}
         {trace.memory_facts_removed > 0 && (
-          <p className="mt-1 text-sm text-ink-faint">
+          <p className="mt-1 text-sm text-ink-muted">
             {plural(trace.memory_facts_removed, "souvenir supprimé depuis", "souvenirs supprimés depuis")}.
           </p>
         )}
@@ -87,7 +87,7 @@ function TraceBody({ trace }: { trace: ReplyTrace }) {
             {trace.tools.map((tool, index) => (
               <li key={`${tool.tool}-${String(index)}`} className="whitespace-pre-line [overflow-wrap:anywhere]">
                 {tool.text}
-                {tool.status && <span className="text-ink-faint"> : {CARD_STATUS[tool.status] ?? tool.status}</span>}
+                {tool.status && <span className="text-ink-muted"> : {CARD_STATUS[tool.status] ?? tool.status}</span>}
               </li>
             ))}
           </ul>
@@ -101,7 +101,7 @@ function TraceBody({ trace }: { trace: ReplyTrace }) {
             {trace.specialists.map((s) => (
               <li key={s.specialist}>
                 {s.display_name}
-                <span className="text-ink-faint">
+                <span className="text-ink-muted">
                   {" : "}
                   {s.skipped === "breaker" ? "écarté (pannes récentes)" : (SPECIALIST_STATUS[s.status] ?? s.status)}
                   {s.cached ? ", réponse gardée en mémoire" : `, ${String(s.duration_ms)} ms`}
@@ -115,19 +115,19 @@ function TraceBody({ trace }: { trace: ReplyTrace }) {
 
       <Section title="Détails">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-          <dt className="text-ink-faint">Modèle</dt>
+          <dt className="text-ink-muted">Modèle</dt>
           <dd>{trace.model ?? "aucun (message de secours)"}</dd>
-          <dt className="text-ink-faint">Appels</dt>
+          <dt className="text-ink-muted">Appels</dt>
           <dd>{trace.model_calls}</dd>
-          <dt className="text-ink-faint">Coût</dt>
+          <dt className="text-ink-muted">Coût</dt>
           <dd>{cost}</dd>
-          <dt className="text-ink-faint">Données transmises</dt>
+          <dt className="text-ink-muted">Données transmises</dt>
           <dd>{sent || "aucune"}</dd>
-          <dt className="text-ink-faint">Version du prompt</dt>
+          <dt className="text-ink-muted">Version du prompt</dt>
           <dd className="[overflow-wrap:anywhere]">{trace.prompt_version ?? "inconnue"}</dd>
           {trace.otel_trace_id && (
             <>
-              <dt className="text-ink-faint">Trace</dt>
+              <dt className="text-ink-muted">Trace</dt>
               <dd className="flex items-center gap-1">
                 <code className="font-mono text-xs [overflow-wrap:anywhere]">{trace.otel_trace_id}</code>
                 <CopyButton text={trace.otel_trace_id} label="Copier l'identifiant de trace" />
@@ -136,7 +136,7 @@ function TraceBody({ trace }: { trace: ReplyTrace }) {
           )}
         </dl>
         {trace.otel_trace_id && (
-          <p className="mt-2 text-xs text-ink-faint">À coller dans Grafana (Tempo) pour voir chaque étape et sa durée.</p>
+          <p className="mt-2 text-xs text-ink-muted">À coller dans Grafana (Tempo) pour voir chaque étape et sa durée.</p>
         )}
       </Section>
     </>
