@@ -93,6 +93,6 @@ dc logs --since 1h worker </dev/null | grep '"event": "telegram_poll_round"' | g
 
 ## LorakusAssistantEmptyReplies
 
-- **Symptôme** : plus de deux réponses dans l'heure se sont terminées sans texte ni carte. L'utilisateur a vu « Je n'ai rien su répondre à ce message » (`empty`) ou « Mon modèle de langage a refusé de répondre » (`model_refused`, raison de fin `refusal`). Ce n'est pas une exception : rien dans `assistant_reply_failed`.
+- **Symptôme** : plus de deux réponses dans l'heure se sont terminées sans texte ni carte. L'utilisateur a vu « Je n'ai rien su répondre à ce message » (`empty`), « Ma réponse a été coupée avant le premier mot » (`cut`, raison de fin `max_tokens`) ou « Mon modèle de langage a refusé de répondre » (`model_refused`, raison de fin `refusal`). Ce n'est pas une exception : rien dans `assistant_reply_failed`.
 - **Vérifier** : dans Grafana, `{service_name="lorakus-api"} |= "assistant_reply_empty"` donne la raison de fin (`stop_reason`), le nombre d'appels au modèle et les jetons produits ; le panneau « Pourquoi ? » du message donne la trace (outils proposés, souvenirs fournis, version du prompt).
 - **Action** : `end_turn` répété, le prompt ou une description d'outil pousse le modèle à se taire (souvent après un résultat d'outil) : reproduire avec le banc (`model-eval.yml`), corriger le prompt et changer sa version. `refusal`, regarder ce qui a été envoyé (souvenirs, contenu d'outil) : un contenu piégé peut provoquer un refus. `max_tokens`, la limite de sortie est trop basse pour la tâche.

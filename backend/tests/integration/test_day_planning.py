@@ -40,7 +40,12 @@ from lorakus.core.planning.service import (
 from lorakus.db.database import Database
 from lorakus_modules.assistant.announced import NO_CARD_SHOWN, NO_CARD_YET, NO_NEW_CARD
 from lorakus_modules.assistant.prompts import SAFE_GT, SAFE_LT
-from lorakus_modules.assistant.service import PENDING_FOR_MODEL
+from lorakus_modules.assistant.service import (
+    CUT_SHORT,
+    MAX_TOOL_CALLS,
+    PENDING_FOR_MODEL,
+    TOO_MANY_CHANGES,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -389,8 +394,8 @@ def test_after_midnight_today_still_means_the_night_in_progress(
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
-        ({"start": "10:00"}, "Il manque : end"),
-        ({}, "Il manque : start, end"),
+        ({"start": "10:00"}, "Il manque l'heure de fin (end)"),
+        ({}, "Il manque l'heure de début et l'heure de fin (start, end)"),
         ({"no_work": True, "start": "10:00"}, "ni horaire ni pause"),
         (
             {"no_work": True, "breaks": [{"kind": "repas", "start": "12:00", "end": "13:00"}]},
@@ -612,6 +617,10 @@ def test_a_proposal_is_discussed_then_kept_exactly_by_its_card(
     assert hours(after) == slots(evening)
 
 
+def task_ids() -> list[Any]:
+    return [r[0] for r in asyncio.run(migrator_sql("SELECT id FROM lorakus.core_tasks"))]
+
+
 ANNOUNCED = "Je te propose le TP de 18 h à 19 h. La carte du plan est ci-dessous. Ça te va ?"
 
 
@@ -723,6 +732,81 @@ def test_the_card_of_another_action_is_enough(owner: TestClient, conversation: s
     use_model(owner, plan, tea, "Ça te va ?")
     events = send(owner, conversation, "Organise ma journée, j'aime le thé")
     assert [c["tool"] for c in of(events, "card")] == ["assistant.remember"]
+
+
+def test_a_group_and_an_announced_card_keep_both_promises(
+    owner: TestClient, conversation: str
+) -> None:
+    """PR 64c et carte annoncee ensemble : le groupe est la, rien n'est dementi ni ajoute ; sans
+    aucune carte, l'annonce est tenue par le code, et cette carte se valide comme une ligne."""
+    plan = evening_plan(owner)
+    group = FakeReply(
+        "",
+        tool_calls=(
+            ("assistant__add_task", {"title": "Acheter du pain"}),
+            ("assistant__remember", {"content": "Aime le thé"}),
+            ("assistant__delete_task", {"task_id": str(task_ids()[0])}),
+        ),
+    )
+    use_model(owner, plan, group, ANNOUNCED)
+    events = send(owner, conversation, "Organise ma journée, ajoute du pain, supprime le TP")
+    assert [c["groupable"] for c in of(events, "card")] == [True, True, False]
+    assert test_chat_tools.text_of(events) == ANNOUNCED
+
+    use_model(owner, plan, ANNOUNCED)
+    [card] = of(send(owner, conversation, "Plutôt ce soir"), "card")
+    assert card["tool"] == "assistant.set_day" and card["groupable"] is True
+    decided = owner.post(
+        "/api/v1/tools/confirmations/decide", json={"confirm": [card["confirmation_id"]]}
+    )
+    assert [d["status"] for d in decided.json()] == ["confirmed"]
+    assert hours(today(owner)) == [("18:00", "19:00")]
+
+
+def test_a_card_lost_on_the_way_is_not_replaced_nor_mistaken(
+    owner: TestClient, conversation: str
+) -> None:
+    """La demande de carte est coupee par la limite de sortie : le code n'en devine pas une autre,
+    et le dit, sans laisser prendre une ancienne carte pour la nouvelle."""
+    plan = evening_plan(owner)
+    asked = {"day": "aujourd_hui", "start": "20:00", "end": "21:00", "breaks": []}
+    cut = FakeReply("", tool_calls=((SET_DAY, asked),), stop_reason="max_tokens")
+    use_model(owner, plan, cut, ANNOUNCED)
+    events = send(owner, conversation, "Plutôt ce soir")
+    assert of(events, "card") == []
+    assert test_chat_tools.text_of(events) == f"{ANNOUNCED}\n\n{NO_CARD_SHOWN}\n\n{CUT_SHORT}"
+
+    use_model(owner, FakeReply("", tool_calls=((SET_DAY, asked),)), "Confirme ci-dessous.")
+    assert len(of(send(owner, conversation, "Je bosse de 20 h à 21 h"), "card")) == 1
+    use_model(owner, cut, ANNOUNCED)
+    said = test_chat_tools.text_of(send(owner, conversation, "Plutôt demain"))
+    assert said == f"{ANNOUNCED}\n\n{NO_NEW_CARD}\n\n{CUT_SHORT}"
+    assert rows() == []
+
+
+def test_a_card_asked_beyond_the_limit_is_not_replaced_by_another(
+    owner: TestClient, conversation: str
+) -> None:
+    """Le modele relit le plan jusqu'a la borne, puis demande une carte de trop : celle du dernier
+    plan lu n'est pas celle qu'il voulait montrer."""
+    evening_plan(owner)
+    reads = [(PLAN, {"not_before": f"18:{minute:02}"}) for minute in range(MAX_TOOL_CALLS)]
+    asked = (SET_DAY, {"day": "aujourd_hui", "start": "20:00", "end": "21:00", "breaks": []})
+    use_model(owner, FakeReply("", tool_calls=(*reads, asked)), ANNOUNCED)
+    events = send(owner, conversation, "Plutôt ce soir")
+    assert of(events, "card") == []
+    said = test_chat_tools.text_of(events)
+    assert said == f"{ANNOUNCED}\n\n{NO_CARD_SHOWN}\n\n{TOO_MANY_CHANGES}"
+
+    # Une ancienne carte attend, et aucun plan n'a pu etre lu : elle n'est pas la nouvelle.
+    use_model(owner, FakeReply("", tool_calls=(asked,)), "Confirme ci-dessous.")
+    assert len(of(send(owner, conversation, "Je bosse de 20 h à 21 h"), "card")) == 1
+    wrong = [(PLAN, {"not_before": f"99:{minute:02}"}) for minute in range(MAX_TOOL_CALLS)]
+    later = (SET_DAY, {"day": "aujourd_hui", "start": "21:00", "end": "22:00", "breaks": []})
+    use_model(owner, FakeReply("", tool_calls=(*wrong, later)), ANNOUNCED)
+    said = test_chat_tools.text_of(send(owner, conversation, "Plutôt à 21 h"))
+    assert said == f"{ANNOUNCED}\n\n{NO_NEW_CARD}\n\n{TOO_MANY_CHANGES}"
+    assert rows() == []
 
 
 def test_an_older_request_never_counts_for_the_next_question(

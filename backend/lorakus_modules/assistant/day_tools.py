@@ -287,10 +287,12 @@ async def _frame(call: ToolCall, args: DayIn) -> tuple[DayFrame, DayFrame | None
             )
         frame = day_off(day)
     else:
-        missing = [name for name in ("start", "end") if getattr(args, name) is None]
+        hours = {"start": "l'heure de début", "end": "l'heure de fin"}
+        missing = [name for name in hours if getattr(args, name) is None]
         if missing:
             raise ToolError(
-                f"Il manque : {', '.join(missing)}. Prends les heures que l'utilisateur a "
+                f"Il manque {' et '.join(hours[name] for name in missing)} "
+                f"({', '.join(missing)}). Prends les heures que l'utilisateur a "
                 "dites, ou celles que propose l'outil du plan du jour ; n'en invente pas."
             )
         try:

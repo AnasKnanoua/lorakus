@@ -208,5 +208,6 @@ REMIND_ME_TOOLS: Final = [
         ReminderIn,
         _cancel,
         summary=_cancel_summary,
+        alone=True,  # une suppression : jamais une ligne parmi d'autres (PR 64c)
     ),
 ]
