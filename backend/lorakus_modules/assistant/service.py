@@ -59,6 +59,7 @@ from lorakus.observability.telemetry import current_trace_id
 from lorakus_modules.assistant.announced import (
     NO_CARD_SHOWN,
     announces_card,
+    asks_for_a_plan,
     asks_to_confirm_plan,
     plan_card,
 )
@@ -246,6 +247,8 @@ class Turn:
     # Identifiant de la reponse, fixe des le debut : les consultations des specialistes y
     # sont reliees (core_agent_runs.trace_id) avant meme qu'elle soit ecrite.
     reply_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    # Ce que l'utilisateur vient d'ecrire, seul : l'historique peut le coller a un ancien message.
+    asked: str = ""
     # Ce que la trace « Pourquoi ? » dira de la preparation (souvenirs, routage, specialistes).
     trace: dict[str, object] = field(default_factory=dict[str, object])
 
@@ -552,6 +555,7 @@ class AssistantService:
             user_id=user_id,
             conversation_id=conversation_id,
             request=request,
+            asked=text,
             tools=tools,
             ip=ip,
             reply_id=reply_id,
@@ -749,8 +753,8 @@ class AssistantService:
                     results: list[ToolResult] = []
                     for use in uses:
                         content, is_error, shown = await self._run_tool(turn, use, counters)
-                        if use.name == PLAN_TOOL and not is_error:
-                            plan = plan_card(content)
+                        if use.name == PLAN_TOOL:
+                            plan = None if is_error else plan_card(content)
                         if shown is not None:
                             actions.append(_action(shown))
                             yield shown
@@ -870,10 +874,10 @@ class AssistantService:
         self, turn: Turn, text: str, plan: dict[str, Any] | None, counters: dict[str, int]
     ) -> Card | Delta | None:
         """Une carte annoncee existe toujours (announced.py) : celle du plan lu est affichee par
-        le code, comme si le modele l'avait demandee ; sinon, la reponse dit qu'il n'y en a pas."""
+        le code s'il l'a demandee lui-meme ; sinon, la reponse dit qu'il n'y en a pas."""
         if counters["cards"]:
             return None
-        if plan is not None and asks_to_confirm_plan(text):
+        if plan is not None and asks_for_a_plan(turn.asked) and asks_to_confirm_plan(text):
             use = ToolUse(id="announced", name=SET_DAY_TOOL, input=plan)
             _, _, shown = await self._run_tool(turn, use, counters)
             if isinstance(shown, Card):

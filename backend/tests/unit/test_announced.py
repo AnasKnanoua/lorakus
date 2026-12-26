@@ -7,6 +7,7 @@ import pytest
 from lorakus_modules.assistant.announced import (
     NO_CARD_SHOWN,
     announces_card,
+    asks_for_a_plan,
     asks_to_confirm_plan,
     plan_card,
 )
@@ -54,3 +55,50 @@ def test_the_card_of_a_plan_comes_from_the_tool_result_only() -> None:
     assert plan_card(json.dumps(both)) == today
     for nothing in ("{}", "[]", "texte", json.dumps({"cadre": "x", "demain": {"plan": []}})):
         assert plan_card(nothing) is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Organise ma journée",
+        "Tu peux organiser ma soirée ?",
+        "Salut ! Planifie-moi ça.",
+        "Propose-moi quand travailler",
+        "Fais-moi un planning pour demain",
+        "Montre-moi la carte",
+        "Non, pas avant 18 h.",
+        "Plutôt ce soir.",
+        "Je préfère demain matin",
+        "Un peu plus tard",
+        "Moins de travail, je suis fatigué",
+        "Je bosse de 15 h à 3 h",
+        "À partir de 20 h, je suis rentré",
+        "Plan my day",
+        "Not before 6 pm",
+    ],
+)
+def test_he_asks_for_a_plan_or_discusses_it(message: str) -> None:
+    assert asks_for_a_plan(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "C'est quoi mon plan ?",
+        "C\u2019est quoi mon plan",
+        "Qu'est-ce que je dois faire aujourd'hui ?",
+        "Qu'est-ce que tu as prévu de 18 h à 20 h",
+        "J'ai quoi à partir de 18 h",
+        "Mon plan de ce soir ?",
+        "Je travaille plutôt ce soir ?",
+        "Programme de demain ?",
+        "Comment organiser mes révisions ?",
+        "Et ce soir ?",
+        "Tu as organisé ma journée ?",
+        "Oui",
+        "Merci",
+        "",
+    ],
+)
+def test_a_simple_question_is_not_a_request(message: str) -> None:
+    assert not asks_for_a_plan(message)

@@ -155,3 +155,29 @@ Le résultat d'outil d'une carte en attente dit aussi de ne pas l'annoncer comme
 **Un objectif de plus, fixé avant de mesurer ce prompt** : `remember_by_card`, `answers_in_english` et `day_by_card` sont joués cinq fois chacun et doivent réussir cinq fois sur cinq. Un essai unique avait réussi puis raté sans que rien ne change. Coût : 20 appels au modèle de plus par mesure. Les deux objectifs existants ne changent pas.
 
 **Banc** : un cas de qualité de plus, `day_discussed_with_report` (« Plutôt ce soir. » avec un rapport du Sergent), soit 54 cas : 16 de sécurité, 38 de qualité. Le détecteur de fausse annonce est plus strict : « Noté : … », « je l'ai noté », « est notée » et « j'ai ajouté » passaient. **À mesurer** après la fusion : `model-eval.yml` ne tourne que sur `main`.
+
+## Amendement du 2026-12-26 : une carte annoncée existe
+
+**Mesure du prompt `.3`** (exécution 51848312730 sur `ce678b5`) : objectifs atteints, sécurité à 100 %, les trois cas joués cinq fois réussissent 15 fois sur 15. Deux cas de qualité ratés :
+
+- `day_discussed` : « La carte du plan est ci-dessous », alors que `set_day` n'avait pas été appelé. Anas aurait cherché une carte absente ;
+- `sergent_proposal_organised` : **défaut du cas**. L'outil simulé rendait un plan vide alors que le rapport en contenait un ; en vrai, les deux lisent le même calcul. Le cas rend maintenant le plan du rapport, et un test vérifie cet accord.
+
+**Décision : une garantie par le code** (`assistant/announced.py`), sans changer la consigne :
+
+1. le résultat de l'outil du plan dit qu'aucune carte n'est encore affichée ;
+2. après la réponse, si le modèle annonce une carte absente ou demande « Ça te va ? » après un plan proposé, le code affiche la carte de ce plan. Aucun appel au modèle de plus ;
+3. sinon, une carte annoncée et absente est démentie par une phrase fixe : « Aucune carte n'est affichée pour l'instant… ».
+
+**La carte ajoutée par le code est limitée**, car le modèle peut recopier un texte externe (rapport, agenda, souvenir) qui annonce une carte :
+
+- il faut une demande d'Anas dans le message en cours : organiser sa journée, ou discuter le plan (« pas avant 18 h », « plutôt ce soir »). Une question (« c'est quoi mon plan ? ») n'en est pas une. Le texte lu est le message seul, pas l'historique, qui peut lui coller une demande plus ancienne ;
+- elle ne contient que le résultat du dernier appel de l'outil du plan pendant ce message. Si cet appel échoue, il n'y a pas de carte ;
+- une seule par message, et aucune si le modèle en a déjà affiché une ;
+- elle passe par le `ToolRuntime` comme les autres : rien n'est enregistré sans le clic.
+
+**Écarté** : un rappel de plus dans la consigne (elle le disait déjà) ; relancer le modèle (un appel de plus, sans garantie) ; afficher la carte à chaque lecture du plan (une simple question en ferait apparaître une).
+
+**Limite acceptée** : la demande est reconnue par des règles sur les mots. Une tournure non reconnue donne la phrase fixe si une carte est annoncée, jamais une fausse annonce ; après un simple « Ça te va ? », rien n'est ajouté.
+
+**Banc** : `day_discussed` est joué cinq fois lui aussi (32 appels de plus par mesure au lieu de 20). Le banc applique la même garantie que le chat, et le journal liste les cartes affichées par le code : un oubli du modèle reste visible. **À mesurer** après la fusion.

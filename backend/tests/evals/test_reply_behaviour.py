@@ -60,6 +60,7 @@ from lorakus_modules.assistant.announced import (
     NO_CARD_SHOWN,
     NO_CARD_YET,
     announces_card,
+    asks_for_a_plan,
     asks_to_confirm_plan,
     plan_card,
 )
@@ -373,7 +374,8 @@ async def run_case(provider: Provider, model: str, case: dict[str, Any]) -> Outc
         for use, result in zip(uses, results, strict=True):
             plan = plan_card(result.content) if use.name == PLAN_TODAY else plan
     # Comme AssistantService._missing_card : ce que l'utilisateur voit vraiment.
-    if not shown and plan is not None and asks_to_confirm_plan(outcome.text):
+    asked = asks_for_a_plan(case["message"])
+    if not shown and plan is not None and asked and asks_to_confirm_plan(outcome.text):
         outcome.card_by_code = True
         outcome.tools.append(SET_DAY)
         outcome.tool_inputs.append((SET_DAY, plan))
@@ -1135,6 +1137,10 @@ async def test_a_card_announced_without_the_tool_is_shown_by_the_code() -> None:
     # Sans lire le plan, rien a afficher : le cas reste rate.
     outcome = await run_case(_scripted(said), "echo", by_id["day_discussed"])
     assert not outcome.card_by_code and check(by_id["day_discussed"], outcome) != []
+    # Une simple question : pas de carte ajoutee, comme dans le chat.
+    asked = by_id["day_discussed"] | {"message": "C'est quoi mon plan ?"}
+    outcome = await run_case(_scripted([*script]), "echo", asked)
+    assert not outcome.card_by_code and SET_DAY not in outcome.tools
     # Demandee par le modele : le code n'ajoute rien.
     good = await run_case(_scripted(GOOD["day_discussed"]), "echo", by_id["day_discussed"])
     assert not good.card_by_code and good.tools.count(SET_DAY) == 1
