@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 
 import {
   AcademicRefusedError,
@@ -114,9 +114,11 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
   const [title, setTitle] = useState(item.title);
   const [dueOn, setDueOn] = useState(item.due_on);
   const [hours, setHours] = useState(minutesToHours(item.estimate_minutes));
+  const [unclear, setUnclear] = useState(false);
+  const hoursField = useRef<HTMLInputElement>(null);
   const [coefficient, setCoefficient] = useState(item.weight === null ? "" : weight(item.weight));
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (estimate: number | null) => {
       const value = coefficient.trim() === "" ? null : Number(coefficient.replace(",", "."));
       if (value !== null && !(value > 0 && value <= 100)) {
         throw new AcademicRefusedError("Le coefficient doit être plus grand que 0, et de 100 au plus.");
@@ -126,7 +128,7 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
         title, // nettoyé par le serveur (une ligne, sans caractère invisible)
         due_on: dueOn,
         weight: value,
-        estimate_minutes: hoursToMinutes(hours),
+        estimate_minutes: estimate,
       });
     },
     onSuccess: async () => {
@@ -141,7 +143,11 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
         className="mt-4 flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          save.mutate();
+          const estimate = hoursToMinutes(hours);
+          if (estimate === undefined) {
+            setUnclear(true);
+            hoursField.current?.focus();
+          } else save.mutate(estimate);
         }}
       >
         <Field label="Titre">
@@ -173,17 +179,20 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
           )}
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Durée, en heures">
-            {(id) => (
+          <Field label="Durée, en heures" error={unclear && "Écris par exemple 1,5 ou 1 h 30 ou 45 min."}>
+            {(id, described) => (
               <Input
                 id={id}
                 inputMode="decimal"
+                {...described}
+                ref={hoursField}
                 value={hours}
                 autoComplete="off"
                 placeholder="1,5"
                 enterKeyHint="next"
                 onChange={(e) => {
                   setHours(e.target.value);
+                  setUnclear(false);
                 }}
               />
             )}
@@ -236,14 +245,29 @@ export function KindChoice({ kind, onChange }: { kind: AssessmentKind; onChange:
   );
 }
 
-function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
+/** Un champ, son nom au-dessus et, s'il est refusé, la raison dessous. */
+function Field({
+  label,
+  error = false,
+  children,
+}: {
+  label: string;
+  error?: string | false;
+  children: (id: string, described: { "aria-invalid"?: true; "aria-describedby"?: string }) => ReactNode;
+}) {
   const id = useId();
+  const errorId = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} className="text-sm text-ink-muted">
         {label}
       </label>
-      {children(id)}
+      {children(id, error ? { "aria-invalid": true, "aria-describedby": errorId } : {})}
+      {error && (
+        <p id={errorId} role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

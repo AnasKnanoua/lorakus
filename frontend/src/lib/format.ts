@@ -63,11 +63,25 @@ export function weight(value: number): string {
   return String(value).replace(".", ",");
 }
 
-/** Heures saisies (« 1,5 », « 3 ») vers des minutes entieres ; null si vide ou invalide. */
-export function hoursToMinutes(text: string): number | null {
-  const value = Number(text.trim().replace(",", "."));
-  if (text.trim() === "" || !Number.isFinite(value) || value <= 0) return null;
-  return Math.max(1, Math.round(value * 60));
+/** Une semaine : la plus longue duree que le serveur accepte (MAX_ESTIMATE_MINUTES). */
+const LONGEST = 7 * 24 * 60;
+
+/**
+ * Une duree saisie vers des minutes entieres : « 1,5 » et « 3 » (des heures), « 1h30 », « 1 h 30 »,
+ * « 45 min ». Vide : null, pas de duree. Le reste : undefined, a refuser ; jamais null, qui
+ * effacerait la duree sans le dire.
+ */
+export function hoursToMinutes(text: string): number | null | undefined {
+  const typed = text.trim().toLowerCase();
+  if (typed === "") return null;
+  const parts =
+    /^(?<hours>\d+(?:[.,]\d+)?)(?:\s*h)?$/.exec(typed) ??
+    /^(?<hours>\d+)\s*h\s*(?<minutes>[0-5]?\d)(?:\s*min)?$/.exec(typed) ??
+    /^(?<minutes>\d+)\s*min$/.exec(typed);
+  if (!parts?.groups) return undefined;
+  const { hours = "0", minutes = "0" } = parts.groups;
+  const value = Number(hours.replace(",", ".")) * 60 + Number(minutes);
+  return value > 0 && value <= LONGEST ? Math.max(1, Math.round(value)) : undefined;
 }
 
 /** Minutes vers la valeur du champ « heures » (« 1,5 »). */
