@@ -12,8 +12,8 @@ executes par le ToolRuntime. Un outil read rend son resultat au modele ; un outi
 sensitive produit une CARTE pour l'utilisateur, et le modele apprend seulement qu'elle attend
 sa confirmation (jamais son identifiant : il ne peut pas la confirmer). Au plus
 MAX_MODEL_CALLS appels au modele par message, le dernier sans outil ; au plus
-MAX_TOOL_CALLS appels d'outils et MAX_CARDS cartes. Ce qui depasse est dit a l'ecran par le
-code (PR 64c) : un changement demande ne disparait jamais en silence.
+MAX_TOOL_CALLS appels d'outils et MAX_CARDS cartes. Ce qui depasse, ou se perd dans une
+reponse coupee, est dit a l'ecran par le code (PR 64c).
 """
 
 import json
@@ -122,6 +122,7 @@ CHAT_TOOLS: Final = (
 MAX_OUTPUT_TOKENS: Final = 2048
 MAX_MODEL_CALLS: Final = 4  # par message ; le dernier appel est sans outil
 MAX_TOOL_CALLS: Final = 12  # par message : des lectures, puis une liste entiere
+NOTE_CHARS: Final = 700
 MAX_CARDS: Final = MAX_GROUP  # cartes par message : une liste se valide toujours d'un clic
 # Ecrits par le code a la fin de la reponse, jamais laisses au modele.
 TOO_MANY_CHANGES: Final = (
@@ -319,6 +320,8 @@ def wire_definitions(tools: dict[str, ToolSpec]) -> tuple[ToolDefinition, ...]:
 def card_note(summary: str, status: str) -> str:
     """Rappel, pour le modele, d'une carte d'un message precedent et de son issue."""
     line = " ".join(summary.split())
+    if len(line) > NOTE_CHARS:  # l'historique envoye reste court ; l'ecran, lui, montre tout
+        line = line[: NOTE_CHARS - 1] + "…"
     return f"[Carte proposée : {line} ; {CARD_STATUS_FOR_MODEL.get(status, status)}]"
 
 

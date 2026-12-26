@@ -67,6 +67,8 @@ MAX_GROUP: Final = 8  # lignes d'une liste validee d'un seul clic
 _CHANGED: Final = "Cette action n'est plus possible : sa fonction a changé ou a été désactivée."
 _ALONE: Final = "Cette action se confirme seule, sur sa propre carte."
 _FAILED: Final = "L'action a échoué. Réessaie dans un instant."
+# Marques qui changent le sens de lecture : un texte externe s'en servirait pour se deguiser.
+_BIDI: Final = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 _TRACER = trace.get_tracer("lorakus.tools")
 log = structlog.get_logger("lorakus.tools")
 
@@ -99,11 +101,16 @@ class Decision:
 
 
 def _clean_summary(text: str) -> str:
-    """Texte de carte : sans caractere de controle (sauf saut de ligne), borne en longueur."""
-    kept = "".join(c for c in text if c == "\n" or unicodedata.category(c) != "Cc").strip()
+    """Texte de carte : sans caractere de controle (sauf saut de ligne) ni d'inversion du sens de
+    lecture. Jamais coupe : l'utilisateur confirmerait ce qu'il ne voit pas."""
+    kept = "".join(
+        c for c in text if c == "\n" or (unicodedata.category(c) != "Cc" and c not in _BIDI)
+    ).strip()
     if not kept:
         raise ToolError("action impossible a decrire")
-    return kept if len(kept) <= MAX_SUMMARY_CHARS else kept[: MAX_SUMMARY_CHARS - 1] + "…"
+    if len(kept) > MAX_SUMMARY_CHARS:
+        raise ToolError("Trop long pour une seule carte : propose-le en plusieurs fois.")
+    return kept
 
 
 class ToolRuntime:

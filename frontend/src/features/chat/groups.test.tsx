@@ -168,7 +168,7 @@ describe("plusieurs changements dans une réponse", () => {
   });
 
   it("rien ne part avant la fin de la réponse : une ligne peut encore s'ajouter", async () => {
-    let release = () => undefined as void;
+    let release: () => void = () => undefined;
     const holdReply = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -181,6 +181,42 @@ describe("plusieurs changements dans une réponse", () => {
     await user.click(press(await ready(), "Valider 3 changements"));
     await waitFor(() => {
       expect(api.cards.get("bread")?.status).toBe("confirmed");
+    });
+  });
+
+  it("une suppression non plus : la liste peut encore la déplacer sous le doigt", async () => {
+    await ask([DELETE, ...THREE.slice(0, 1)], { holdReply: new Promise(() => undefined) });
+    const alone = await screen.findByRole("region", { name: "Action définitive à confirmer" });
+    expect(press(alone, "Confirmer")).toBeDisabled();
+    expect(press(alone, "Refuser")).toBeDisabled();
+  });
+
+  it("quitter la conversation et revenir ne recoche rien", async () => {
+    const { user } = await ask(THREE);
+    await user.click(box(await ready(), /pain/));
+    const link = (name: string | RegExp) => screen.getAllByRole("link", { name })[0] as HTMLElement;
+    await user.click(link("Ma journée"));
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Changements à confirmer" })).toBeNull();
+    });
+    await user.click(link(/^Décale l'exposé/));
+    const group = await ready();
+    expect(box(group, /pain/)).not.toBeChecked();
+    expect(press(group, "Valider 2 changements")).toBeEnabled();
+  });
+
+  it("réponse perdue en route : la conversation relue dit ce qui a été fait", async () => {
+    const { user } = await ask(THREE);
+    const group = await ready();
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: Request) => {
+      const response = await real(input);
+      if (input.url.endsWith("/decide")) throw new TypeError("réseau");
+      return response;
+    });
+    await user.click(press(group, "Valider 3 changements"));
+    await waitFor(() => {
+      expect(within(group).getAllByText("Confirmé")).toHaveLength(3);
     });
   });
 

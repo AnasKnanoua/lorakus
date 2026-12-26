@@ -25,6 +25,10 @@ const turns = new Map<string, LiveTurn>();
 const listeners = new Set<() => void>();
 let budgetWarning = false;
 
+/** Lignes decochees d'une liste a valider (identifiants de cartes, PR 64c). Hors de l'ecran :
+ * quitter la conversation et revenir ne doit pas recocher ce qu'il a ecarte. */
+export const unticked = new Set<string>();
+
 function update(conversationId: string, turn: LiveTurn | null): void {
   if (turn) {
     turns.set(conversationId, turn);
@@ -129,6 +133,7 @@ export function withoutLiveTurn<M extends { role: string; content: string }>(
 /** Pour les tests : repart d'un etat vide. */
 export function resetReplies(): void {
   turns.clear();
+  unticked.clear();
   budgetWarning = false;
   listeners.forEach((listener) => {
     listener();

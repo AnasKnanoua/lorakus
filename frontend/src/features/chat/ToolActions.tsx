@@ -29,6 +29,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { List, RowCheck, RowResult } from "@/components/ui/list";
 
+import { unticked } from "./replies";
+
 /**
  * Ce que Lorakus a consulte, sur une seule ligne discrete au-dessus de la reponse (comme
  * « Recherche effectuee » chez les assistants de reference) : une etiquette par outil, sans
@@ -91,7 +93,8 @@ export function ToolActions({
 }: {
   actions: readonly ToolAction[];
   conversationId: string;
-  /** La reponse est finie et enregistree : la liste ne recevra plus de ligne. */
+  /** La reponse est finie et enregistree. Avant, aucun bouton ne repond : une carte de plus peut
+   * deplacer les autres, et un appui tomberait sur une action qu'il n'a pas lue. */
   saved: boolean;
 }) {
   const cards = actions.filter((action) => action.kind !== "activity");
@@ -105,7 +108,12 @@ export function ToolActions({
     <div className="mt-4 flex flex-col gap-3">
       {grouped && <CardGroup lines={lines} conversationId={conversationId} saved={saved} />}
       {alone.map((action, index) => (
-        <ActionCard key={action.confirmation_id ?? String(index)} action={action} conversationId={conversationId} />
+        <ActionCard
+          key={action.confirmation_id ?? String(index)}
+          action={action}
+          conversationId={conversationId}
+          saved={saved}
+        />
       ))}
     </div>
   );
@@ -177,9 +185,6 @@ function summary(statuses: readonly CardStatus[]): string {
  * Plusieurs changements, une seule liste (PR 64c). Tout est coche ; une ligne decochee est
  * refusee au moment de valider. Ensuite chaque ligne dit ce qu'elle est devenue ; une ligne en
  * echec reste a valider, avec sa raison.
- *
- * Rien ne s'y touche avant la fin de la reponse : une ligne de plus arriverait sous le doigt, et
- * partirait sans avoir ete lue.
  */
 function CardGroup({
   lines,
@@ -191,7 +196,7 @@ function CardGroup({
   saved: boolean;
 }) {
   const refresh = useRefresh(conversationId);
-  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set(unticked));
   const [results, setResults] = useState<ReadonlyMap<string, CardDecision>>(new Map());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -204,7 +209,7 @@ function CardGroup({
     const known = action.status ?? "pending";
     const latest = known === "pending" ? (result?.status ?? "pending") : known;
     const status: CardStatus = latest === "pending" && expired ? "expired" : latest;
-    return { id, text: action.summary ?? "", status, error: result?.error, ticked: !unticked.has(id) };
+    return { id, text: action.summary ?? "", status, error: result?.error, ticked: !left.has(id) };
   });
   const waiting = rows.filter((row) => row.status === "pending");
   const kept = waiting.filter((row) => row.ticked).map((row) => row.id);
@@ -224,6 +229,7 @@ function CardGroup({
       await refresh();
     } catch {
       setError(FAILED);
+      void refresh(); // peut-etre fait quand meme : seule la reponse s'est perdue
     } finally {
       setBusy(false);
     }
@@ -246,12 +252,9 @@ function CardGroup({
               disabled={locked}
               error={row.error}
               onChange={(next) => {
-                setUnticked((before) => {
-                  const after = new Set(before);
-                  if (next) after.delete(row.id);
-                  else after.add(row.id);
-                  return after;
-                });
+                if (next) unticked.delete(row.id);
+                else unticked.add(row.id);
+                setLeft(new Set(unticked));
               }}
             >
               {row.text}
@@ -287,7 +290,15 @@ function CardGroup({
   );
 }
 
-function ActionCard({ action, conversationId }: { action: ToolAction; conversationId: string }) {
+function ActionCard({
+  action,
+  conversationId,
+  saved,
+}: {
+  action: ToolAction;
+  conversationId: string;
+  saved: boolean;
+}) {
   const refresh = useRefresh(conversationId);
   const [local, setLocal] = useState<CardStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -300,6 +311,7 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
   const expired = useExpired([action]);
   const status: CardStatus = local ?? (expired ? "expired" : (action.status ?? "pending"));
   const confirmationId = action.confirmation_id ?? "";
+  const locked = busy || !saved;
 
   async function settle(outcome: CardOutcome, done: CardStatus) {
     if (outcome.kind === "done") {
@@ -320,6 +332,7 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
       await task();
     } catch {
       setError(FAILED);
+      void refresh();
     } finally {
       setBusy(false);
     }
@@ -395,10 +408,10 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
             </p>
           )}
           <div className="grid grid-cols-2 gap-2.5">
-            <Button variant="secondary" disabled={busy} onClick={refuse}>
+            <Button variant="secondary" disabled={locked} onClick={refuse}>
               Refuser
             </Button>
-            <Button type="submit" variant={sensitive ? "danger" : "primary"} disabled={busy}>
+            <Button type="submit" variant={sensitive ? "danger" : "primary"} disabled={locked}>
               Confirmer
             </Button>
           </div>

@@ -33,7 +33,7 @@ Risk = Literal["read", "button", "write", "sensitive"]
 DIRECT: Final = frozenset({"read", "button"})
 TOOL_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{1,30}\.[a-z][a-z0-9_]{1,60}$")
 MAX_RESULT_CHARS: Final = 4000
-MAX_SUMMARY_CHARS: Final = 700
+MAX_SUMMARY_CHARS: Final = 2000
 
 
 def _utc_now() -> datetime:

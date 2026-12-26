@@ -40,7 +40,12 @@ from lorakus.core.planning.service import (
 from lorakus.db.database import Database
 from lorakus_modules.assistant.announced import NO_CARD_SHOWN, NO_CARD_YET, NO_NEW_CARD
 from lorakus_modules.assistant.prompts import SAFE_GT, SAFE_LT
-from lorakus_modules.assistant.service import CUT_SHORT, PENDING_FOR_MODEL
+from lorakus_modules.assistant.service import (
+    CUT_SHORT,
+    MAX_TOOL_CALLS,
+    PENDING_FOR_MODEL,
+    TOO_MANY_CHANGES,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -776,6 +781,22 @@ def test_a_card_lost_on_the_way_is_not_replaced_nor_mistaken(
     use_model(owner, cut, ANNOUNCED)
     said = test_chat_tools.text_of(send(owner, conversation, "Plutôt demain"))
     assert said == f"{ANNOUNCED}\n\n{NO_NEW_CARD}\n\n{CUT_SHORT}"
+    assert rows() == []
+
+
+def test_a_card_asked_beyond_the_limit_is_not_replaced_by_another(
+    owner: TestClient, conversation: str
+) -> None:
+    """Le modele relit le plan jusqu'a la borne, puis demande une carte de trop : celle du dernier
+    plan lu n'est pas celle qu'il voulait montrer."""
+    evening_plan(owner)
+    reads = [(PLAN, {"not_before": f"18:{minute:02}"}) for minute in range(MAX_TOOL_CALLS)]
+    asked = (SET_DAY, {"day": "aujourd_hui", "start": "20:00", "end": "21:00", "breaks": []})
+    use_model(owner, FakeReply("", tool_calls=(*reads, asked)), ANNOUNCED)
+    events = send(owner, conversation, "Plutôt ce soir")
+    assert of(events, "card") == []
+    said = test_chat_tools.text_of(events)
+    assert said == f"{ANNOUNCED}\n\n{NO_CARD_SHOWN}\n\n{TOO_MANY_CHANGES}"
     assert rows() == []
 
 
