@@ -5,12 +5,13 @@
  */
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
-import { CircleHelp, X } from "lucide-react";
+import { CircleHelp } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { getReplyTrace, type ReplyTrace } from "@/api/assistant";
 import { CopyButton } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 
 const CARD_STATUS: Record<string, string> = {
   pending: "en attente",
@@ -170,28 +171,14 @@ export function WhyButton({ conversationId, messageId }: { conversationId: strin
       <Dialog.Trigger asChild>
         {/* Un mot plutot qu'un « ? » isole : l'icone seule ne disait pas ce qu'elle ouvrait.
             PR 62 : icone et texte du corps (retour d'usage : trop discret en gris pale). */}
-        <Button variant="quiet" size="sm" aria-label="Pourquoi cette réponse ?" className="h-7 gap-1.5 px-2 text-sm">
+        <Button variant="quiet" size="sm" aria-label="Pourquoi cette réponse ?" className="gap-1.5 px-2">
           <CircleHelp aria-hidden="true" />
           Pourquoi ?
         </Button>
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="scrim fixed inset-0 z-40 bg-[var(--scrim)] backdrop-blur-[2px]" />
-        <Dialog.Content className="fixed inset-x-4 bottom-4 z-50 mx-auto max-h-[80dvh] max-w-md animate-fade-up overflow-y-auto rounded-3xl border border-line bg-raised p-6 shadow-float sm:top-[15%] sm:bottom-auto">
-          <div className="flex items-start justify-between gap-4">
-            <Dialog.Title className="text-lg font-semibold tracking-[-0.01em]">Pourquoi cette réponse ?</Dialog.Title>
-            <Dialog.Close asChild>
-              <Button variant="quiet" size="icon-sm" aria-label="Fermer">
-                <X aria-hidden="true" />
-              </Button>
-            </Dialog.Close>
-          </div>
-          <Dialog.Description className="mt-1 text-sm text-ink-muted">
-            Ce que Lorakus avait sous les yeux pour l'écrire.
-          </Dialog.Description>
-          {open && <TraceContent conversationId={conversationId} messageId={messageId} />}
-        </Dialog.Content>
-      </Dialog.Portal>
+      <Sheet title="Pourquoi cette réponse ?" description="Ce que Lorakus avait sous les yeux pour l'écrire.">
+        {open && <TraceContent conversationId={conversationId} messageId={messageId} />}
+      </Sheet>
     </Dialog.Root>
   );
 }

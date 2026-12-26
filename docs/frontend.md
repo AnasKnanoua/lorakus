@@ -39,32 +39,37 @@ Un module désactivé (404 sur ses routes) donne `ModuleDisabledError` (`src/api
 
 La zone principale n'affiche rien tant qu'on ne sait pas si l'assistant est activé (sinon l'accueil apparaissait un instant avant l'écran d'activation). L'application et les tests partagent le même client de requêtes (`src/lib/queryClient.ts`) : jamais de nouvelle tentative sur une réponse définitive de l'API (4xx, module désactivé), retour à la connexion si la session expire.
 
-## Design system : « Lagon »
+## Design system : « Listes »
 
-Jetons centralisés dans `src/styles.css` (variables CSS exposées à Tailwind) ; les composants n'utilisent que leurs noms (`bg-raised`, `text-ink-muted`…), jamais une couleur en dur. Thème sombre de référence, thème clair dérivé, selon le réglage du système.
+Décision D-AC ; maquette et critères : `docs/maquettes/refonte/`. L'application y passe page par page, dans l'ordre de ce dossier : une page pas encore passée a déjà les couleurs, les tailles et les boutons, mais garde son ancienne mise en place.
 
-- **Couleurs « Lagon »** (D-Z) : fond bleu-vert de nuit (`#0a3a4a`), barre latérale un peu plus sombre (`surface`), ce qui flotte un peu plus clair (`raised` : champ de saisie, bulles, code), un seul accent, le **jaune** (`#ffcb47`), réservé à l'action. Le thème clair est une version claire de Lagon : son accent est le bleu du lagon (`#0b5a6d`), parce que le jaune ne se lit pas sur un fond clair. « Ciel », proposé comme thème clair, n'est pas choisi. Une couleur par type de chose n'existe pas encore : aucun écran ne s'en sert. **Contraste de 4,5:1 au moins pour chaque texte sur chaque fond où il est posé**, dans les deux thèmes : `theme.test.ts` lit `styles.css` et échoue sinon. Au focus, la bordure du champ s'éclaircit simplement (`ink` à 22 %), sans halo coloré.
-- **Typographie** : Inter (variable) avec son **axe de taille optique** (`@fontsource-variable/inter/opsz.css`, `font-optical-sizing: auto`) : dessin plus serré et plus net aux tailles de titre, plus ouvert aux petites tailles, comme les polices des interfaces de référence. Formes par défaut d'Inter (sans variantes stylistiques). Lecture à 16 px, interligne 1,65 (1,75 aérait trop les lignes sur téléphone), colonne de 768 px au plus. Une seule police ; le code utilise la police à chasse fixe du système.
-- **L'orbe** (`components/Orb.tsx`, `.orb`) : emblème de Lorakus, une sphère jaune, corail et bleue (`--orb-*`). Elle marque les réponses, l'accueil, la connexion et l'icône de l'application ; quand Lorakus réfléchit, son halo tourne et elle respire. Agrandie, elle sera le cœur du mode vocal (ROADMAP, Idées).
-- **L'aurore** (`.aurora`) : deux halos de lumière diffuse, lents, derrière l'accueil et la connexion ; elle disparaît dans la conversation pour ne pas gêner la lecture.
-- **Formes et profondeur** : champ de saisie flottant à 26 px d'arrondi, bulles à 22 px, code à 16 px ; une ombre douce pour ce qui flotte ; **aucune ligne de séparation** entre les zones (le champ ancré en bas repose sur un fondu).
-- **Mouvement** : apparition des messages (fondu montant, 360 ms), glissement du champ (460 ms), panneau mobile (240 ms), orbe et reflet « Lorakus réfléchit ». Tout est coupé si le système demande moins d'animations.
+Jetons centralisés dans `src/styles.css` (variables CSS exposées à Tailwind) ; les composants n'utilisent que leurs noms (`bg-raised`, `text-ink-muted`…), jamais une couleur en dur. Clair ou sombre selon le réglage du système.
+
+- **Couleurs** : cartes blanches sur gris clair (`#f2f2f7`), ou gris très sombre sur noir. Le **bleu** (`accent`) est l'action. Le **rouge** (`danger`) est un retard ou une suppression, et rien d'autre. `soft` : champs et boutons secondaires ; `hover` : ligne survolée ou choisie. **Contraste de 4,5:1 au moins pour chaque texte sur chaque fond où il est posé**, dans les deux thèmes : `theme.test.ts` lit `styles.css` et échoue sinon. Le bleu et le rouge ne s'écrivent pas sur `soft` : ils n'y passent pas ce seuil en clair.
+- **Typographie** : Inter (variable) avec son axe de taille optique (`@fontsource-variable/inter/opsz.css`). Une seule police ; le code utilise la police à chasse fixe du système.
+- **L'orbe** (`components/Orb.tsx`, `.orb`) : emblème de Lorakus, une sphère jaune, corail et bleue (`--orb-*`). Elle marque les réponses, l'accueil, la connexion et l'icône ; quand Lorakus réfléchit, son halo tourne et elle respire.
+- **Mouvement** : apparition des messages (360 ms), glissement du champ (460 ms), feuille qui monte (260 ms). Tout est coupé si le système demande moins d'animations.
 - **Voix** : tutoiement dans toute l'interface et dans les messages de secours du backend.
 
-### Système de design (règles pour toute nouvelle page)
+### Composants (à utiliser pour toute nouvelle page)
 
-Diagnostic du 2026-11-13, comparé à Gemini et Claude : textes de liste trop petits (14 px) et trop gris (`ink-muted` à 7,5:1 sur la barre latérale, lu comme un texte désactivé), lignes de 36 px trop serrées, titres de section minuscules, marque et icône d'accent en compétition avec l'action principale, page sans vrai titre, compteurs répétés trois fois, boutons et filtres plus voyants que le contenu. Les règles ci-dessous en découlent.
+| Composant | Rôle |
+| --- | --- |
+| `Page` (`ui/page.tsx`) | La page qui défile, son grand titre, et assez de place en bas pour que le bouton « Noter » ne cache pas la dernière ligne |
+| `Group`, `List`, `Row`, `RowButton`, `Card` (`ui/list.tsx`) | Un titre, une carte, des lignes séparées par un trait fin, une aide sous la carte. `RowButton` : la ligne est l'action, bleue, ou rouge si elle supprime |
+| `Sheet` (`ui/sheet.tsx`) | La feuille qui monte du bas (fenêtre au centre sur ordinateur). `alert` : une question sans croix. Pas de poignée : on ne la tire pas |
+| `Button`, `Input` (`ui/button.tsx`, `ui/input.tsx`) | Pilules de 56 px (`md`) ou 48 px (`sm`, icônes) ; champ de 54 px |
 
-- **Échelle typographique** (`styles.css`, classes Tailwind) : `xs` 12 (badges), `sm` 13 (métadonnées, titres de section), `base` 15 (interface : listes, boutons), `md` 16 (champs de saisie, contenu principal), `lg` 18 (marque, titres de panneau), `xl` 22 (titres de fenêtre), `2xl` 28 (titre de page). Interlignes fixes ; approche négative à partir de `lg`. Pas de taille arbitraire (`text-[…]`) dans un nouveau composant.
-- **Graisses** : 400 pour le texte, 500 pour les libellés actifs et titres de section, 600 pour les titres de page et la marque. Jamais 700.
-- **Trois niveaux de texte** : `ink` (contenu), `ink-muted` (listes et descriptions, `#d3e6e9`), `ink-faint` (titres de section, métadonnées, `#b5d3d8`). La hiérarchie vient du niveau et de la taille, pas de couleurs supplémentaires.
-- **Espacements** : grille de 4 px (classes Tailwind). Marges de page 20 px sur téléphone, 24 px au-delà ; 24 px entre le titre de page et le contenu ; 20 px entre deux groupes d'une liste ; 2 px entre deux lignes d'une même liste (c'est la hauteur de ligne qui aère, pas l'écart).
-- **Hauteurs** : ligne de navigation ou de liste 40 px (48 px pour une ligne de contenu à toucher), champ 44 px (40 px dans une barre d'outils), bouton 40 px (`md`) ou 32 px (`sm`), filtre 32 px.
-- **Arrondis** : 8 px (petits contrôles), 12 px (champs, boutons, lignes), 16 px (cartes, panneaux), pilule (navigation, filtres, badges).
-- **Boutons** (`components/ui/button.tsx`) : `primary` (accent, une seule action principale par zone), `secondary` (fond `raised`), `quiet` (sans fond), `outline`, `danger`, `danger-quiet`.
-- **Hiérarchie sans décor** : pas de bordure autour des éléments d'une liste, pas de ligne de séparation ; un fond seulement pour l'action principale, l'élément actif ou ce qui attend une décision (proposition). Les icônes d'action ne se répètent pas sur chaque ligne : la ligne se touche, un crayon apparaît au survol sur ordinateur.
-- **Une information, un endroit** : un compteur apparaît une fois (en-tête de groupe), jamais dans le titre, les filtres et le groupe à la fois.
-- **Titre de page** dans le contenu (`2xl`, une phrase d'aide en `sm` dessous), pas dans la barre du haut.
+### Règles
+
+- **Tailles** (`styles.css`) : `xs` 13 (badges), `sm` 15 (détail : date, raison, aide), `base` 17 (texte courant, boutons, champs), `lg` 21 (titre de groupe), `xl` 24 (titre de feuille), `2xl` 34 (titre de page). Pas de taille arbitraire dans un nouveau composant.
+- **Graisses** : 400 pour le texte, 500 pour ce qu'est une ligne, 600 pour les boutons, 700 pour les titres.
+- **Deux niveaux de texte** : `ink` et `ink-muted`. `ink-faint`, `text-md` et le bouton `outline` ne restent que pour les pages pas encore passées.
+- **Cibles** : 48 px au moins, partout où l'on touche.
+- **Espacements** : 16 px au bord de la page, 28 px entre deux groupes, lignes de 60 px.
+- **Arrondis** : `card` 24 px, `sheet` 32 px, `field` 14 px, pilule pour les boutons.
+- **Une seule action principale par page** ; une information ne se dit qu'une fois.
+- **Titre de page** dans le contenu, pas dans la barre du haut.
 
 ## Champ de saisie
 
@@ -72,7 +77,7 @@ Diagnostic du 2026-11-13, comparé à Gemini et Claude : textes de liste trop pe
 
 ## Noter une idée (PR 62)
 
-`features/capture/CaptureButton.tsx`, monté par `ChatLayout` sur toutes les pages, écran d'activation de l'assistant compris : un bouton rond de 56 px en bas à droite (`raised`, ampoule `accent`, `aria-label` « Noter une idée »). Il ouvre une petite fenêtre (mêmes formes que les confirmations) au champ déjà focalisé ; Entrée note, même au clavier du téléphone (une idée tient sur une ligne). Le texte part à `POST /api/v1/capture` (Core) : l'interface ne connaît pas le module qui range. Réussite : la fenêtre se ferme, « Idée notée » s'affiche au-dessus du bouton (`role=status`, 2,5 s) et la boîte à idées se relit. Refus (doublon, trop long, boîte désactivée) : message du serveur en `role=alert`, texte gardé. Dans une conversation, le champ `docked` publie sa hauteur (`--composer-clearance`, `ResizeObserver`) et le bouton se pose au-dessus ; les pages qui défilent ont `pb-24` pour que leur dernière ligne passe au-dessus du bouton. Testé, accessibilité comprise (`features/capture/capture.test.tsx`).
+`features/capture/CaptureButton.tsx`, monté par `ChatLayout` sur toutes les pages, écran d'activation de l'assistant compris : un bouton rond de 56 px en bas à droite (`raised`, ampoule `accent`, `aria-label` « Noter une idée »). Il ouvre une feuille (`Sheet`) au champ déjà focalisé ; Entrée note, même au clavier du téléphone (une idée tient sur une ligne). Le texte part à `POST /api/v1/capture` (Core) : l'interface ne connaît pas le module qui range. Réussite : la fenêtre se ferme, « Idée notée » s'affiche au-dessus du bouton (`role=status`, 2,5 s) et la boîte à idées se relit. Refus (doublon, trop long, boîte désactivée) : message du serveur en `role=alert`, texte gardé. Dans une conversation, le champ `docked` publie sa hauteur (`--composer-clearance`, `ResizeObserver`) et le bouton se pose au-dessus ; les pages qui défilent ont `pb-24` pour que leur dernière ligne passe au-dessus du bouton. Testé, accessibilité comprise (`features/capture/capture.test.tsx`).
 
 ## Navigation
 
@@ -127,4 +132,4 @@ Vitest et Testing Library sur l'application complète, avec le même client de r
 
 ## Icônes
 
-`scripts/make-icons.py` dessine l'orbe sur fond Lagon (dont la version « maskable », qui reste entière dans la découpe ronde d'Android) ; à relancer si les couleurs de l'orbe ou le fond changent.
+`scripts/make-icons.py` dessine l'orbe sur fond noir (dont la version « maskable », qui reste entière dans la découpe ronde d'Android) ; à relancer si les couleurs de l'orbe ou le fond changent.

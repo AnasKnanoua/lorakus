@@ -93,13 +93,13 @@ describe("noter une idée", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
   });
 
-  it("annuler garde la page telle quelle", async () => {
+  it("fermer garde la page telle quelle", async () => {
     const api = installFakeApi({ loggedIn: true });
     renderApp("/today");
     const { user, dialog, field } = await openCapture();
 
     await user.type(field, "Pas maintenant");
-    await user.click(within(dialog).getByRole("button", { name: "Annuler" }));
+    await user.click(within(dialog).getByRole("button", { name: "Fermer" }));
 
     expect(api.captures).toEqual([]);
     expect(screen.getByRole("button", { name: "Noter une idée" })).toHaveFocus();

@@ -10,15 +10,14 @@ import { useStartConversation } from "./startConversation";
 
 /**
  * Accueil : la question et le champ de saisie au centre de la zone principale (barre
- * laterale exclue), sur une lumiere d'aurore. Au premier envoi, le navigateur fait glisser le
- * champ vers le bas de la conversation (transition « composer », voir Composer).
+ * laterale exclue). Au premier envoi, le navigateur fait glisser le champ vers le bas de la
+ * conversation (transition « composer », voir Composer).
  */
 export function NewConversationScreen() {
   const { start, busy, error } = useStartConversation();
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="aurora" aria-hidden="true" />
       <TopBar />
       <div className="relative flex flex-1 flex-col items-center justify-center px-4 pb-[14vh]">
         <div className="flex w-full max-w-[680px] animate-fade-up flex-col items-center">

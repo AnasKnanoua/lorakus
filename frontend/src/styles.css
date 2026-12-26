@@ -1,9 +1,10 @@
 /*
- * Design system de Lorakus — « Lagon » (docs/frontend.md).
+ * Design system de Lorakus — « Listes » (D-AC, docs/frontend.md).
  *
  * Tous les jetons sont ici : couleurs, ombres, arrondis, mouvement. Les composants n'utilisent
  * que ces noms (via Tailwind : bg-raised, text-ink-muted…), jamais une couleur en dur.
- * Le theme sombre est la reference ; le clair en est derive et suit le reglage du systeme.
+ * Clair et sombre suivent le reglage du systeme. Le bleu est l'action ; le rouge, un retard ou
+ * une suppression, et rien d'autre.
  * Contrastes (WCAG 2.x) : texte >= 4,5:1 partout, garde par theme.test.ts.
  */
 @import "tailwindcss";
@@ -15,54 +16,50 @@
 
 :root {
   color-scheme: light;
-  --background: #eef6f7;
-  --surface: #e0eef0; /* barre laterale */
-  --raised: #ffffff; /* champ de saisie, bulles, code */
-  --hover: #d5e7ea;
-  --line: #bfd7db;
-  --ink: #0a2a35;
-  --ink-muted: #2f505c;
-  --ink-faint: #456570;
-  --accent: #0b5a6d; /* bleu lagon : le jaune ne se lit pas sur un fond clair */
+  --background: #f2f2f7;
+  --surface: #fbfbfd; /* barres : laterale, bas de l'ecran */
+  --raised: #ffffff; /* cartes, listes, feuilles, bulles */
+  --soft: #e6e6ec; /* champs et boutons secondaires */
+  --hover: #ececf1; /* ligne survolee ou choisie : le bleu et le rouge s'y lisent encore */
+  --line: #e2e2e7;
+  --ink: #000000;
+  --ink-muted: #5f5f66;
+  --ink-faint: #5f5f66; /* meme gris : deux niveaux de texte suffisent (a retirer a la fin de la refonte) */
+  --accent: #0067d9;
   --accent-ink: #ffffff;
-  --accent-soft: #cfe8ec;
-  --danger: #a8231b;
-  --danger-soft: #fbe3e0;
-  --notice: #634700;
-  --notice-soft: #fdf0c9;
-  --orb-warm: #ffcb47; /* l'orbe et l'aurore seulement : du jaune au corail, puis au bleu */
+  --accent-soft: #e4effd;
+  --danger: #d1001c;
+  --danger-soft: #fdebed;
+  --notice: #7a4b00;
+  --notice-soft: #fff0d0;
+  --orb-warm: #ffcb47; /* l'orbe seulement : du jaune au corail, puis au bleu */
   --orb-coral: #ff9480;
   --orb-blue: #6fb9ff;
-  --aurora-a: rgb(31 138 153 / 0.22);
-  --aurora-b: rgb(255 203 71 / 0.2);
-  --elevation-float: 0 10px 40px -16px rgb(10 42 53 / 0.25), 0 2px 6px -2px rgb(10 42 53 / 0.08);
-  --scrim: rgb(10 42 53 / 0.4);
+  --elevation-float: 0 6px 20px rgb(0 0 0 / 0.18);
+  --scrim: rgb(0 0 0 / 0.42);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --background: #0a3a4a; /* bleu-vert de nuit */
-    --surface: #083240;
-    --raised: #125166;
-    --hover: #1a5a6f;
-    --line: #2f6a7d;
-    /* Trois niveaux de texte : principal, secondaire (listes, descriptions), discret (titres de
-       section, metadonnees). */
-    --ink: #f4fbfa;
-    --ink-muted: #d3e6e9;
-    --ink-faint: #b5d3d8;
-    --accent: #ffcb47; /* jaune : l'action, et rien d'autre */
-    --accent-ink: #2b1d00;
-    --accent-soft: #2f5658;
-    --danger: #ffb8ac;
-    --danger-soft: #4a2f38;
-    --notice: #ffdf8e;
-    --notice-soft: #3a4a3c;
-    --aurora-a: rgb(31 138 153 / 0.55);
-    --aurora-b: rgb(255 148 128 / 0.14);
-    --elevation-float: 0 16px 48px -18px rgb(0 0 0 / 0.75), 0 2px 8px -2px rgb(0 0 0 / 0.4);
-    --scrim: rgb(2 20 27 / 0.65);
+    --background: #000000;
+    --surface: #101012;
+    --raised: #1c1c1e;
+    --soft: #2c2c2e;
+    --hover: #2c2c2e;
+    --line: #38383b;
+    --ink: #ffffff;
+    --ink-muted: #a9a9b1;
+    --ink-faint: #a9a9b1;
+    --accent: #4da3ff;
+    --accent-ink: #00172e;
+    --accent-soft: #10294a;
+    --danger: #ff6961;
+    --danger-soft: #3a1715;
+    --notice: #ffd60a;
+    --notice-soft: #332b00;
+    --elevation-float: 0 6px 20px rgb(0 0 0 / 0.5);
+    --scrim: rgb(0 0 0 / 0.6);
   }
 }
 
@@ -70,6 +67,7 @@
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-raised: var(--raised);
+  --color-soft: var(--soft);
   --color-hover: var(--hover);
   --color-line: var(--line);
   --color-ink: var(--ink);
@@ -85,34 +83,37 @@
   --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
   --shadow-float: var(--elevation-float);
+  /* Coins : carte et liste, feuille du bas, champ. Les boutons sont des pilules. */
+  --radius-card: 1.5rem;
+  --radius-sheet: 2rem;
+  --radius-field: 0.875rem;
   /*
    * Echelle typographique (docs/frontend.md, « Système de design »). Tailles en rem, interlignes
-   * fixes pour un rythme vertical regulier ; l'approche se resserre avec la taille.
-   *   xs 12  meta minuscule (badges)         lg  18  titre de panneau, marque
-   *   sm 13  meta, titres de section          xl  22  titre de fenetre
-   *   base 15 interface (listes, boutons)     2xl 28  titre de page
-   *   md 16  saisie, contenu principal
+   * fixes ; l'approche se resserre avec la taille.
+   *   xs 13  mots de la barre du bas, badges   lg  21  titre d'un groupe
+   *   sm 15  detail (date, raison, aide)       xl  24  titre d'une feuille
+   *   base 17 texte courant, boutons, champs   2xl 34  titre de page
    */
-  --text-xs: 0.75rem;
-  --text-xs--line-height: 1rem;
-  --text-sm: 0.8125rem;
-  --text-sm--line-height: 1.125rem;
-  --text-base: 0.9375rem;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1.0625rem;
   --text-base--line-height: 1.375rem;
-  --text-md: 1rem;
-  --text-md--line-height: 1.5rem;
-  --text-lg: 1.125rem;
-  --text-lg--line-height: 1.5rem;
-  --text-lg--letter-spacing: -0.01em;
-  --text-xl: 1.375rem;
-  --text-xl--line-height: 1.75rem;
-  --text-xl--letter-spacing: -0.015em;
-  --text-2xl: 1.75rem;
-  --text-2xl--line-height: 2.125rem;
-  --text-2xl--letter-spacing: -0.022em;
-  /* Lecture : 16 px, interligne 1,65 (1,75 espacait trop les lignes sur telephone). */
-  --text-reading: 1rem;
-  --text-reading--line-height: 1.65;
+  --text-md: 1.0625rem; /* comme base (a retirer a la fin de la refonte) */
+  --text-md--line-height: 1.375rem;
+  --text-lg: 1.3125rem;
+  --text-lg--line-height: 1.5625rem;
+  --text-lg--letter-spacing: -0.018em;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.8125rem;
+  --text-xl--letter-spacing: -0.02em;
+  --text-2xl: 2.125rem;
+  --text-2xl--line-height: 2.375rem;
+  --text-2xl--letter-spacing: -0.028em;
+  /* Lecture d'une reponse. */
+  --text-reading: 1.0625rem;
+  --text-reading--line-height: 1.5;
   --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-fade-up: fade-up 360ms var(--ease-out-soft) both;
   --animate-fade-in: fade-in 240ms ease-out both;
@@ -128,6 +129,8 @@
     background: var(--background);
     color: var(--ink);
     font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
     /* Taille optique automatique (axe opsz) ; formes par defaut d'Inter, les plus neutres. */
     font-optical-sizing: auto;
     -webkit-font-smoothing: antialiased;
@@ -140,7 +143,7 @@
     background: color-mix(in srgb, var(--accent) 30%, transparent);
   }
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 3px solid var(--accent);
     outline-offset: 2px;
     border-radius: 6px;
   }
@@ -183,14 +186,15 @@
     filter: saturate(1.25) brightness(1.08);
   }
 }
-@keyframes aurora-drift {
-  50% {
-    transform: translate3d(2%, -3%, 0) scale(1.06);
-  }
-}
 @keyframes shimmer {
   to {
     background-position: -200% 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(60px);
   }
 }
 @keyframes drawer-in {
@@ -238,39 +242,6 @@
 .orb[data-state="thinking"]::before {
   opacity: 0.55;
   animation: orb-spin 2.4s linear infinite;
-}
-
-/* Lumiere diffuse de l'accueil : deux halos lents derriere la question. */
-.aurora {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-.aurora::before,
-.aurora::after {
-  content: "";
-  position: absolute;
-  border-radius: 9999px;
-  filter: blur(60px);
-  animation: aurora-drift 18s ease-in-out infinite;
-}
-.aurora::before {
-  width: min(70vw, 760px);
-  aspect-ratio: 1.6;
-  left: 50%;
-  top: 46%;
-  translate: -58% -55%;
-  background: radial-gradient(closest-side, var(--aurora-a), transparent);
-}
-.aurora::after {
-  width: min(55vw, 600px);
-  aspect-ratio: 1.4;
-  left: 50%;
-  top: 50%;
-  translate: -30% -38%;
-  background: radial-gradient(closest-side, var(--aurora-b), transparent);
-  animation-delay: -9s;
 }
 
 /* Texte « Lorakus réfléchit » : reflet qui passe, sans clignoter. */
@@ -400,9 +371,9 @@
   display: none;
 }
 
-/* Fenetres de confirmation : montent depuis le bas sur telephone, apparaissent sur ordinateur. */
+/* Feuille (components/ui/sheet.tsx) : monte du bas sur telephone, apparait sur ordinateur. */
 .sheet[data-state="open"] {
-  animation: fade-up 260ms var(--ease-out-soft);
+  animation: sheet-in 260ms var(--ease-out-soft);
 }
 .sheet[data-state="closed"] {
   animation: fade-in 140ms ease-in reverse;
@@ -455,13 +426,13 @@
   margin-top: 1.5em;
 }
 .prose-lorakus h1 {
-  font-size: 1.375rem;
+  font-size: 1.5rem;
 }
 .prose-lorakus h2 {
-  font-size: 1.1875rem;
+  font-size: 1.3125rem;
 }
 .prose-lorakus h3 {
-  font-size: 1.0625rem;
+  font-size: 1.125rem;
 }
 .prose-lorakus strong {
   font-weight: 600;
@@ -494,8 +465,7 @@
 .prose-lorakus :not(pre) > code {
   font-family: var(--font-mono);
   font-size: 0.875em;
-  background: var(--raised);
-  border: 1px solid var(--line);
+  background: var(--soft);
   border-radius: 6px;
   padding: 0.1em 0.35em;
 }

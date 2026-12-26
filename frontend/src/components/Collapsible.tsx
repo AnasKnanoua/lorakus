@@ -35,16 +35,16 @@ export function Collapsible({
           setOpen((value) => !value);
         }}
         className={cn(
-          "group flex h-9 w-full items-center gap-2 rounded-lg text-left text-sm font-medium text-ink-faint transition-colors hover:text-ink",
+          "group flex min-h-13 w-full items-center gap-2 rounded-lg text-left text-base text-ink-muted transition-colors hover:text-ink",
           headerClassName,
         )}
       >
         <span>{title}</span>
-        {count !== undefined && <span className="font-normal tabular-nums opacity-70">{count}</span>}
+        {count !== undefined && <span className="tabular-nums">{count}</span>}
         <span className="flex-1" />
         <ChevronDown
           aria-hidden="true"
-          className={cn("size-4 shrink-0 transition-transform duration-200", !open && "-rotate-90")}
+          className={cn("size-5 shrink-0 transition-transform duration-200", !open && "-rotate-90")}
         />
       </button>
       <div id={id} className="collapsible" data-open={open} inert={!open}>
