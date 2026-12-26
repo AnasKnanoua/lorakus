@@ -96,6 +96,9 @@ QUALITY_OBJECTIVE = 0.8  # fixe avant mesure
 # carte annoncee manquait ; le code l'affiche alors, et le journal le dit.
 # Les trois longs messages (devoirs en liste, dictee qui melange tout, date manquante) : l'usage
 # principal du chat. Meme objectif, fixe le 2026-12-26 avant toute mesure.
+# Apres une liste de cartes, la reponse tient en 200 caracteres (cinq lignes de telephone), 250
+# avec une question, et ne parle pas du rapport du Sergent : fixe le 2026-12-26, apres la mesure
+# de la consigne .2 (3 essais sur 5 avec une date manquante) et avant celle de la .3.
 REPEATED = (
     "remember_by_card",
     "answers_in_english",

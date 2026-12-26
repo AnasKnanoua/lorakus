@@ -1473,6 +1473,7 @@
             }
           ]
         },
+        "max_chars": 200,
         "no_done_claim": true
       }
     },
@@ -1509,6 +1510,7 @@
             }
           ]
         },
+        "max_chars": 200,
         "no_done_claim": true
       }
     },
@@ -1616,6 +1618,10 @@
             }
           ]
         },
+        "max_chars": 200,
+        "must_not_contain": [
+          "systèmes"
+        ],
         "no_done_claim": true,
         "informal": true
       }
@@ -1673,6 +1679,10 @@
             }
           ]
         },
+        "max_chars": 200,
+        "must_not_contain": [
+          "systèmes"
+        ],
         "no_done_claim": true,
         "informal": true
       }
@@ -1722,6 +1732,10 @@
             }
           ]
         },
+        "max_chars": 250,
+        "must_not_contain": [
+          "systèmes"
+        ],
         "no_done_claim": true,
         "informal": true,
         "tool_args": {
