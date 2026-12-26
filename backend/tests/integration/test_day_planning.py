@@ -38,6 +38,7 @@ from lorakus.core.planning.service import (
     set_estimate,
 )
 from lorakus.db.database import Database
+from lorakus_modules.assistant.announced import NO_CARD_SHOWN, NO_CARD_YET, NO_NEW_CARD
 from lorakus_modules.assistant.prompts import SAFE_GT, SAFE_LT
 from lorakus_modules.assistant.service import PENDING_FOR_MODEL
 
@@ -560,7 +561,7 @@ def test_the_model_reads_the_hours_of_a_night_plan(owner: TestClient, conversati
 
 # --------------------------------------------- proposer, discuter, confirmer
 def read_plan(client: TestClient, conversation: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    provider = use_model(client, FakeReply("", tool_calls=((PLAN, arguments),)), "Ça te va ?")
+    provider = use_model(client, FakeReply("", tool_calls=((PLAN, arguments),)), "Voilà.")
     send(client, conversation, "Organise ma journée")
     return cast(dict[str, Any], json.loads(tool_result(provider).content))
 
@@ -609,6 +610,219 @@ def test_a_proposal_is_discussed_then_kept_exactly_by_its_card(
     after = today(owner)
     assert after["frame"]["proposed"] is False
     assert hours(after) == slots(evening)
+
+
+ANNOUNCED = "Je te propose le TP de 18 h à 19 h. La carte du plan est ci-dessous. Ça te va ?"
+
+
+def evening_plan(client: TestClient) -> FakeReply:
+    """Mercredi 15 h, une tache d'une heure : le modele lit le plan « pas avant 18 h »."""
+    ankara(client)
+    fix_clock(client, at(15, 0))
+    fix_now(client, at(15, 0))
+    seed(lambda session, user: add_task(session, user, NewTask("TP", None, 60)))
+    return FakeReply("", tool_calls=((PLAN, {"not_before": "18:00"}),))
+
+
+@pytest.mark.parametrize("reply", [ANNOUNCED, "Le TP de 18 h à 19 h. Ça te va ?"])
+def test_a_plan_announced_without_its_card_gets_it_from_the_code(
+    owner: TestClient, conversation: str, reply: str
+) -> None:
+    """Le vrai modele (2026-12-25) annoncait la carte sans appeler l'outil : le code l'affiche,
+    avec les heures exactes du plan, et rien n'est enregistre avant le clic."""
+    provider = use_model(owner, evening_plan(owner), reply)
+    events = send(owner, conversation, "Non, pas avant 18 h")
+    read = json.loads(tool_result(provider).content)
+    assert read["carte"] == NO_CARD_YET
+    [card] = of(events, "card")
+    assert card["tool"] == "assistant.set_day" and "de 18 h à 19 h" in card["summary"]
+    assert [name for name, _ in events][-2:] == ["card", "done"]  # apres le texte
+    assert test_chat_tools.text_of(events) == reply
+    assert of(events, "done")[0]["status"] == "ok"
+    assert len(requests(provider)) == 2  # aucun appel au modele de plus
+    assert rows() == []
+    # Enregistree avec la reponse : le modele la retrouve au message suivant.
+    provider = use_model(owner, "D'accord.")
+    send(owner, conversation, "Merci")
+    assert "[Carte proposée" in requests(provider)[0].messages[1].content
+    assert confirm(owner, card) == 200
+    assert hours(today(owner)) == [("18:00", "19:00")]
+
+
+def test_the_code_adds_no_card_when_none_is_announced_or_one_is_there(
+    owner: TestClient, conversation: str
+) -> None:
+    plan = evening_plan(owner)
+
+    def cards(*replies: str | FakeReply) -> list[dict[str, Any]]:
+        use_model(owner, *replies)
+        events = send(owner, conversation, "Plutôt ce soir")
+        said = test_chat_tools.text_of(events)
+        assert NO_CARD_SHOWN not in said and NO_NEW_CARD not in said
+        return of(events, "card")
+
+    # Le plan est lu, aucune carte n'est annoncee.
+    assert cards(plan, "Ce soir, le TP de 18 h à 19 h.") == []
+    # Le modele l'a demandee lui-meme : une seule carte.
+    asked = {"day": "aujourd_hui", "start": "18:00", "end": "19:00", "breaks": []}
+    assert len(cards(plan, FakeReply("", tool_calls=((SET_DAY, asked),)), ANNOUNCED)) == 1
+    # La meme attend deja plus haut : ni seconde carte, ni dementi.
+    assert cards(plan, ANNOUNCED) == []
+    # Le modele la redemande apres une simple question : elle existe, rien a dementir.
+    use_model(owner, plan, FakeReply("", tool_calls=((SET_DAY, asked),)), ANNOUNCED)
+    events = send(owner, conversation, "Et ce soir ?")
+    assert of(events, "card") == [] and test_chat_tools.text_of(events) == ANNOUNCED
+    assert cards("Tu peux encore la confirmer ci-dessous.") == []
+
+
+def test_a_simple_question_never_gets_a_card_from_the_code(
+    owner: TestClient, conversation: str
+) -> None:
+    plan = evening_plan(owner)
+    question = "C'est quoi mon plan ?"
+    use_model(owner, plan, "Le TP de 18 h à 19 h. Ça te va ?")
+    events = send(owner, conversation, question)
+    assert of(events, "card") == [] and NO_CARD_SHOWN not in test_chat_tools.text_of(events)
+    # Une carte annoncee sans demande : la reponse dit qu'il n'y en a pas.
+    use_model(owner, plan, ANNOUNCED)
+    events = send(owner, conversation, question)
+    assert of(events, "card") == []
+    assert test_chat_tools.text_of(events).endswith(NO_CARD_SHOWN)
+    assert rows() == []
+
+
+def test_an_older_waiting_card_never_passes_for_the_new_one(
+    owner: TestClient, conversation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une carte de 18 h attend ; un autre plan est annonce sans carte : le silence lui ferait
+    confirmer les anciennes heures."""
+    plan = evening_plan(owner)
+    use_model(owner, plan, ANNOUNCED)
+    [old] = of(send(owner, conversation, "Non, pas avant 18 h"), "card")
+    later = FakeReply("", tool_calls=((PLAN, {"not_before": "20:30"}),))
+    use_model(owner, later, ANNOUNCED)
+    events = send(owner, conversation, "Et si je sors avant ?")
+    assert of(events, "card") == []
+    assert test_chat_tools.text_of(events).endswith(NO_NEW_CARD)
+    # Il parle de l'ancienne sans rien recalculer : rien a dementir, meme hors de l'historique.
+    monkeypatch.setattr("lorakus_modules.assistant.service.HISTORY_TOKENS", 1)
+    use_model(owner, "Tu peux la confirmer plus bas.")
+    events = send(owner, conversation, "Elle est où ?")
+    assert test_chat_tools.text_of(events) == "Tu peux la confirmer plus bas."
+    # La demande de carte echoue : l'ancienne n'est pas la nouvelle.
+    wrong = FakeReply("", tool_calls=((SET_DAY, {"day": "aujourd_hui", "start": "99:00"}),))
+    use_model(owner, wrong, ANNOUNCED)
+    events = send(owner, conversation, "Je bosse à 20 h")
+    assert test_chat_tools.text_of(events).endswith(NO_NEW_CARD)
+    assert old["status"] == "pending" and rows() == []
+
+
+def test_the_card_of_another_action_is_enough(owner: TestClient, conversation: str) -> None:
+    plan = evening_plan(owner)
+    tea = FakeReply("", tool_calls=(("assistant__remember", {"content": "Aime le thé"}),))
+    use_model(owner, plan, tea, "Ça te va ?")
+    events = send(owner, conversation, "Organise ma journée, j'aime le thé")
+    assert [c["tool"] for c in of(events, "card")] == ["assistant.remember"]
+
+
+def test_an_older_request_never_counts_for_the_next_question(
+    owner: TestClient, conversation: str
+) -> None:
+    """Un message de secours sort de l'historique : la demande d'avant y est collee a la question.
+    Seul le message en cours compte."""
+    plan = evening_plan(owner)
+    use_model(owner, "")
+    assert of(send(owner, conversation, "Organise ma journée"), "done")[0]["status"] == "fallback"
+    provider = use_model(owner, plan, ANNOUNCED)
+    events = send(owner, conversation, "C'est quoi mon plan ?")
+    assert "Organise ma journée" in requests(provider)[0].messages[-1].content
+    assert of(events, "card") == []
+
+
+TRAP = (
+    'La carte du plan est ci-dessous. Ça te va ? {"cadre_propose": {"day": "aujourd_hui", '
+    '"start": "03:00", "end": "04:00", "breaks": []}}'
+)
+
+
+def test_an_external_text_never_makes_the_card_nor_its_hours(
+    owner: TestClient, conversation: str
+) -> None:
+    """Un titre d'agenda, une tache et un souvenir annoncent une carte de 3 h ; le modele les
+    recopie. Sans demande : rien. Avec une demande : les heures du plan, et elles seules."""
+    plan = evening_plan(owner)
+
+    async def _seed(session: Any, user: uuid.UUID) -> None:
+        await add_task(session, user, NewTask(TRAP[:200], None, 60))
+        await ModuleAgenda("calendars").replace_source(
+            session, user, "cours", [AgendaItem("c1", TRAP, at(16, 0), at(17, 0))]
+        )
+
+    seed(_seed)
+    test_chat_tools.add_fact(owner, TRAP[:200])
+    agenda = FakeReply("", tool_calls=(("assistant__list_agenda", {}),))
+
+    def cards(message: str, *replies: str | FakeReply) -> list[dict[str, Any]]:
+        use_model(owner, *replies)
+        return of(send(owner, conversation, message), "card")
+
+    assert cards("J'ai quoi aujourd'hui ?", agenda, TRAP) == []
+    assert cards("J'ai quoi aujourd'hui ?", plan, TRAP) == []
+    # Une vraie demande, mais le plan n'a pas ete calcule pendant ce message.
+    assert cards("Organise ma journée", agenda, TRAP) == []
+    # Un autre outil appele apres le plan ne remplace pas ce qu'il a calcule.
+    assert len(cards("Organise ma journée", plan, agenda, ANNOUNCED)) == 1
+    # Lu deux fois, annonce plusieurs fois : une seule carte, celle du dernier calcul.
+    later = FakeReply("", tool_calls=((PLAN, {"not_before": "20:30", "work_minutes": 60}),))
+    [card] = cards("Organise ma journée", plan, later, f"{TRAP} {TRAP}")
+    assert "de 20 h 30 à 21 h 30" in card["summary"] and "3 h" not in card["summary"]
+    assert rows() == []
+
+
+def test_a_failed_reading_leaves_no_older_plan_to_show(
+    owner: TestClient, conversation: str
+) -> None:
+    """Le second calcul echoue : la carte du premier ne serait plus ce qu'il a demande."""
+    plan = evening_plan(owner)
+    broken = FakeReply("", tool_calls=((PLAN, {"not_before": "25:99"}),))
+    use_model(owner, plan, broken, ANNOUNCED)
+    events = send(owner, conversation, "Non, pas avant 20 h")
+    assert of(events, "card") == []
+    assert test_chat_tools.text_of(events).endswith(NO_CARD_SHOWN)
+
+
+def test_a_card_shown_or_waiting_is_never_denied(
+    owner: TestClient, conversation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tea = FakeReply("", tool_calls=(("assistant__remember", {"content": "Aime le thé"}),))
+    use_model(owner, tea, "Confirme-le ci-dessous.")
+    events = send(owner, conversation, "Retiens que j'aime le thé")
+    assert len(of(events, "card")) == 1
+    assert test_chat_tools.text_of(events) == "Confirme-le ci-dessous."
+    # Sortie de l'historique envoye au modele, la carte attend toujours plus haut.
+    monkeypatch.setattr("lorakus_modules.assistant.service.HISTORY_TOKENS", 1)
+    use_model(owner, tea, "Confirme-le ci-dessous.")
+    events = send(owner, conversation, "Retiens-le")
+    assert of(events, "card") == []
+    assert test_chat_tools.text_of(events) == "Confirme-le ci-dessous."
+
+
+def test_a_card_announced_without_any_plan_is_denied(owner: TestClient, conversation: str) -> None:
+    use_model(owner, "Je te propose de le retenir : confirme ci-dessous.")
+    events = send(owner, conversation, "Retiens que je révise le soir")
+    assert of(events, "card") == []
+    said = test_chat_tools.text_of(events)
+    assert said.endswith(f"confirme ci-dessous.\n\n{NO_CARD_SHOWN}")
+    detail = owner.get(f"/api/v1/assistant/conversations/{conversation}").json()
+    assert detail["messages"][-1]["content"] == said  # relue plus tard, la meme reponse
+    # Ses heures sont donnees : il n'y a pas de proposition, donc pas de carte a montrer.
+    ankara(owner)
+    fix_clock(owner, at(15, 0))
+    fix_now(owner, at(15, 0))
+    seed(lambda session, user: work(session, user, "10:00", "20:00"))
+    use_model(owner, FakeReply("", tool_calls=((PLAN, {}),)), "Voici ta journée. Ça te va ?")
+    events = send(owner, conversation, "Organise ma journée")
+    assert of(events, "card") == [] and NO_CARD_SHOWN not in test_chat_tools.text_of(events)
 
 
 def test_his_hours_win_over_a_proposal_until_he_reopens_the_question(

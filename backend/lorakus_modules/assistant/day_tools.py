@@ -49,6 +49,7 @@ from lorakus.core.planning.service import (
 )
 from lorakus.core.planning.today import read_day
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
+from lorakus_modules.assistant.announced import NO_CARD_YET
 from lorakus_modules.assistant.prompts import inert
 
 HOUR: Final = r"^([01]\d|2[0-3]):[0-5]\d$"
@@ -239,6 +240,8 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
         if tomorrow.proposed and args.day == "aujourd_hui":
             tomorrow_plan["cadre_propose"] = _card_arguments(tomorrow, tz, "demain")
         result["demain"] = tomorrow_plan
+    if "cadre_propose" in result or "cadre_propose" in result.get("demain", {}):
+        result["carte"] = NO_CARD_YET
     result["travail_propose"] = duration(plan.planned_minutes)
 
     def due(when: date | None) -> str:
