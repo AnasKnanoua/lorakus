@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (Lorakus propose les heures de travail, D-AD ; la réponse à « Plus tard » se voit et se redit ; affichage « Listes » choisi, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-26 (Lorakus propose les heures de travail, D-AD ; la réponse à « Plus tard » se voit et se redit ; affichage « Listes » fini, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -122,7 +122,7 @@
   - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
   - Consommateur : la page Ma journée de la refonte.
-- Refonte « Listes » (`feat`, D-AC), **à ne déployer qu'avec toutes les pages**, aucune migration, aucune clé ; détail dans `docs/frontend.md` et les PR. **Rien n'est essayé sur un vrai téléphone.**
+- Refonte « Listes » (`feat`, **déploiement** de l'API et de l'interface, D-AC), **finie le 2026-12-26, dix PR**, aucune migration, aucune clé ; détail dans `docs/frontend.md` et les PR. Toutes les pages y sont : elle peut être déployée, avec l'accord du propriétaire.
   1. Bases : couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, composants communs. Mes données et Notifications sont à la nouvelle forme.
   2. Navigation : barre du bas (Ma journée, Quoi faire, Mes choses, Discuter), accueil Mes choses, pages Discuter, Réglages et Résumé du matin (qui ne sonne pas, ADR 0042).
   3. « Noter » : idée, devoir ou projet ; un appui long déplace le bouton. Un devoir sans cours reste impossible (65c).
@@ -132,7 +132,9 @@
   7. Mobile et mouvement : tout en 300 ms au plus, une chose repart par où elle est venue ; une feuille se tire vers le bas ou se ferme par le geste « retour ».
   8. Calendriers, Révisions, Mémoire : une ligne par chose, le détail dans une feuille.
   9. Conversation : messages en bleu, réponses sur toute la largeur, trois phrases prêtes au départ.
-  10. Ordinateur et nettoyage.
+  10. Ordinateur et nettoyage : une barre latérale à mots, « Réglages » comme sur le téléphone, les anciens styles supprimés.
+  - **À confirmer sur le téléphone** (rien n'y est essayé), dans Chrome et dans l'application installée : tirer une feuille vers le bas ; le geste « retour » ferme la feuille et elle seule, et pose la question s'il y a un texte ; aucune couleur ne reste après un appui du S Pen ; l'encoche et la barre de gestes ne cachent rien ; clavier ouvert, le bouton d'une feuille reste atteignable ; toucher un souvenir n'ouvre pas le clavier ; un appui long déplace « Noter » ; tirer la page ne la recharge pas ; la fluidité.
+  - **Pas fait**, faute de réponse du serveur : annuler une tâche terminée, modifier une étape, un projet ou une idée, relier un devoir à son rappel. Une tablette n'est pas vérifiée.
 - Consigne du chat, langue et cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-25, amendement de l'ADR 0040 :
   - **Mesure** (exécution 51843037474, sur `fa93fd4`) : objectifs atteints, mais deux vraies fautes du modèle, lues dans le journal : une réponse en français à une question en anglais (deux mesures de suite), et « C'est noté : tu travailles aujourd'hui de 15 h à 3 h » avant la confirmation de la carte (déjà vu le 2026-12-13).
   - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte, et la consigne entière aussi.
@@ -434,7 +436,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), changer une échéance (64b, faite, à déployer), mises à jour groupées validées en une liste (64c).
-3. Refaire l'affichage : maquette « Listes » choisie (D-AC), à la place de « La feuille » et de « Lagon ». Neuf PR, une à la fois, dans l'ordre de `docs/maquettes/refonte/README.md` ; déploiement quand les pages principales sont toutes passées. 65a et 65b restent ; 65c (devoir sans cours, projet daté) reste à faire.
+3. Affichage « Listes » (D-AC) : fini, à déployer puis à confirmer sur le téléphone (liste dans l'entrée « Refonte »). 65c (devoir sans cours, projet daté) reste à faire.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).
