@@ -29,8 +29,9 @@ import json
 import unicodedata
 import uuid
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, Final, Literal
 
 import structlog
@@ -40,6 +41,7 @@ from sqlalchemy import func, insert, select, update
 
 from lorakus.core.identity.service import audit
 from lorakus.core.modules.service import ModuleService
+from lorakus.core.reminders.recurring import recurring
 from lorakus.core.tools.models import ToolConfirmation
 from lorakus.core.tools.spec import (
     DIRECT,
@@ -150,7 +152,7 @@ class ToolRuntime:
     ) -> None:
         self._db = database
         self._modules = modules
-        self._ports = ports or ToolPorts()
+        self._ports = replace(ports or ToolPorts(), recurring=partial(recurring, modules.registry))
         self._tools: dict[str, tuple[str, ToolSpec]] = {
             tool.name: (manifest.id, tool)
             for manifest in modules.registry

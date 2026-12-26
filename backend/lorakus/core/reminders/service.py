@@ -47,15 +47,20 @@ RULE: Final = (
     "notifications par jour, tous rappels confondus."
 )
 
-Source = Literal["chat", "telegram"]
+Source = Literal["chat", "telegram", "page"]
 SOURCES: Final[dict[Source, str]] = {
     "chat": "Demandé dans le chat",
     "telegram": "Demandé à Telegram",
+    "page": "Changé dans la page Rappels",
 }
 
 
 class ReminderError(ValueError):
     """Demande refusee ; le message est montre tel quel a l'utilisateur."""
+
+
+class ReminderGoneError(ReminderError):
+    """Le rappel n'est plus a venir : parti, annule, ou inconnu de cet utilisateur."""
 
 
 @dataclass(frozen=True)
@@ -168,11 +173,13 @@ async def move(
     reminder_id: uuid.UUID,
     at: datetime,
     now: datetime,
+    source: Source,
 ) -> Reminder:
-    """Change l'heure : l'ancien rappel est retire, un autre prend sa place (chat)."""
+    """Change l'heure : l'ancien rappel est retire, un autre prend sa place, avec un autre
+    identifiant. Une heure refusee laisse tout en l'etat : la transaction est annulee."""
     row = await _row(session, reminder_id, now, lock=True)
     await withdraw(session, MODULE, row.dedup_key, "moved")
-    return await add(session, user_id, row.title, at, now, "chat")
+    return await add(session, user_id, row.title, at, now, source)
 
 
 async def can_ring(session: AsyncSession) -> bool:
@@ -202,7 +209,7 @@ async def _row(
     query = select(SignalRow).where(SignalRow.id == reminder_id, *_pending(now))
     row = await session.scalar(query.with_for_update() if lock else query)
     if row is None:
-        raise ReminderError("Ce rappel n'est plus à venir : il est déjà parti ou a été annulé.")
+        raise ReminderGoneError("Ce rappel n'est plus à venir : il est déjà parti ou a été annulé.")
     return row
 
 

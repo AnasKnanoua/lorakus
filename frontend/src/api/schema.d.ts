@@ -1276,6 +1276,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reminders */
+        get: operations["list_reminders_api_v1_reminders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reminders/{reminder_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel Reminder */
+        delete: operations["cancel_reminder_api_v1_reminders__reminder_id__delete"];
+        options?: never;
+        head?: never;
+        /** Move Reminder */
+        patch: operations["move_reminder_api_v1_reminders__reminder_id__patch"];
+        trace?: never;
+    };
     "/api/v1/revision/done": {
         parameters: {
             query?: never;
@@ -2374,6 +2409,22 @@ export interface components {
             /** Second Factor */
             second_factor?: string | null;
         };
+        /**
+         * RecurringReminderOut
+         * @description En lecture : il se regle dans la page `url` de l'application.
+         */
+        RecurringReminderOut: {
+            /** Key */
+            key: string;
+            /** Next When */
+            next_when: string | null;
+            /** Text */
+            text: string;
+            /** Url */
+            url: string;
+            /** When */
+            when: string;
+        };
         /** ReminderDecisionOut */
         ReminderDecisionOut: {
             /**
@@ -2442,6 +2493,16 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** ReminderMoveIn */
+        ReminderMoveIn: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Time */
+            time: string;
+        };
         /** ReminderOut */
         ReminderOut: {
             /** Body */
@@ -2503,6 +2564,15 @@ export interface components {
             rule: string;
             /** Status */
             status: string;
+        };
+        /** RemindersOut */
+        RemindersOut: {
+            /** Notice */
+            notice: string | null;
+            /** Recurring */
+            recurring: components["schemas"]["RecurringReminderOut"][];
+            /** Upcoming */
+            upcoming: components["schemas"]["UpcomingReminderOut"][];
         };
         /** RevisionSettingsIn */
         RevisionSettingsIn: {
@@ -2925,6 +2995,34 @@ export interface components {
         TranscriptOut: {
             /** Text */
             text: string;
+        };
+        /**
+         * UpcomingReminderOut
+         * @description `at` : quand la notification partira (« Plus tard » compris) ; `date` et `time`, la meme
+         *     heure dans le fuseau du compte.
+         */
+        UpcomingReminderOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Time */
+            time: string;
+            /** When */
+            when: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -5187,6 +5285,102 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    list_reminders_api_v1_reminders_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemindersOut"];
+                };
+            };
+        };
+    };
+    cancel_reminder_api_v1_reminders__reminder_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Deja parti, annule ou inconnu (phrase a montrer dans `detail`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_reminder_api_v1_reminders__reminder_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderMoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpcomingReminderOut"];
+                };
+            };
+            /** @description Deja parti, annule ou inconnu (phrase a montrer dans `detail`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Heure refusee (phrase a montrer dans `detail`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

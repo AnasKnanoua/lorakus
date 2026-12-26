@@ -266,3 +266,19 @@ Depuis que Lorakus propose les heures de travail (ADR 0018), « Ma journée » e
 La PR 65b écartait le plan parce qu'il était vide sans horaires donnés ; ce n'est plus le cas. « Quoi faire ? » lit donc le même plan que la page (`read_today`) : d'abord ses tâches, dans l'ordre de leurs heures (celles de demain si rien n'est prévu aujourd'hui), puis les autres par urgence, comme avant. L'API rend l'heure du premier bloc (`starts_at`) et une phrase quand ce n'est pas pour tout de suite (`planned` : « Prévu à 15 h 45, après « Machine Learning ». »). À moins d'une demi-heure, c'est maintenant : aucune heure. L'urgence affichée reste celle des rappels.
 
 **Limite** : une notification peut nommer une tâche qui n'est pas la première du plan. Elle parle d'une seule tâche, au moment où sa propre échéance l'exige ; le plan, lui, en ordonne plusieurs.
+
+## Amendement du 2026-12-26 (D-AF) : la page « Rappels »
+
+Un rappel demandé ne se voyait que dans le chat. `/api/v1/reminders` le montre et le règle, avec le service de D-AA : aucune table, aucun job, aucune règle de notification de plus.
+
+| Route | Effet |
+| --- | --- |
+| `GET` | `upcoming` : rappels demandés encore à venir, « Plus tard » compris, le plus proche d'abord ; `recurring` : rappels réguliers des modules actifs, en lecture ; `notice` : une phrase si aucune notification n'est activée |
+| `PATCH /{id}` | Une date et une heure dans le fuseau du compte. L'ancien signal est retiré, un autre est émis : **l'identifiant change** |
+| `DELETE /{id}` | Annule : ni carte, ni notification |
+
+- **404** : déjà parti, annulé, d'un autre compte, ou d'un autre type de signal ; même phrase dans tous les cas. **422** : heure passée, à plus d'un an, ou doublon. Un refus ne change rien : la transaction est annulée.
+- **Heure** : calculée par `when.on_day`. Les règles de changement d'heure de D-AA s'appliquent ; une heure qui existe deux fois est la première.
+- **Journal** : `reminder.add` et `reminder.cancel`, source `page` ; jamais le texte ni l'heure. Un rappel de Telegram changé ici n'est plus visé par « annule » sur Telegram, comme après un changement dans le chat.
+- **Rappels réguliers** : `recurring_reminders` du manifeste, une fonction `async (session, now)` appelée sous la RLS, seulement si le module est actif. `revision` est le seul à la déclarer. Le Core reçoit les manifestes, pas le registre, qui mènerait au moteur d'IA (contrat import-linter).
+- **Chat** : `assistant.list_reminders` les rend sous « réguliers », sans identifiant. Avant, le rappel de révision n'y apparaissait qu'une fois sa carte sortie.

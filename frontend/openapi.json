@@ -2287,6 +2287,47 @@
         "title": "ReauthRequest",
         "type": "object"
       },
+      "RecurringReminderOut": {
+        "description": "En lecture : il se regle dans la page `url` de l'application.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "next_when": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next When"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "when": {
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "text",
+          "when",
+          "next_when",
+          "url"
+        ],
+        "title": "RecurringReminderOut",
+        "type": "object"
+      },
       "ReminderDecisionOut": {
         "properties": {
           "at": {
@@ -2433,6 +2474,27 @@
           "measured"
         ],
         "title": "ReminderFactOut",
+        "type": "object"
+      },
+      "ReminderMoveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "time": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "time"
+        ],
+        "title": "ReminderMoveIn",
         "type": "object"
       },
       "ReminderOut": {
@@ -2592,6 +2654,42 @@
           "interventions"
         ],
         "title": "ReminderWhyOut",
+        "type": "object"
+      },
+      "RemindersOut": {
+        "properties": {
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
+          "recurring": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringReminderOut"
+            },
+            "title": "Recurring",
+            "type": "array"
+          },
+          "upcoming": {
+            "items": {
+              "$ref": "#/components/schemas/UpcomingReminderOut"
+            },
+            "title": "Upcoming",
+            "type": "array"
+          }
+        },
+        "required": [
+          "upcoming",
+          "recurring",
+          "notice"
+        ],
+        "title": "RemindersOut",
         "type": "object"
       },
       "RevisionSettingsIn": {
@@ -3860,6 +3958,48 @@
           "text"
         ],
         "title": "TranscriptOut",
+        "type": "object"
+      },
+      "UpcomingReminderOut": {
+        "description": "`at` : quand la notification partira (« Plus tard » compris) ; `date` et `time`, la meme\nheure dans le fuseau du compte.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "when": {
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "at",
+          "date",
+          "time",
+          "when"
+        ],
+        "title": "UpcomingReminderOut",
         "type": "object"
       },
       "ValidationError": {
@@ -6846,6 +6986,113 @@
         "summary": "Finish Task",
         "tags": [
           "Projets"
+        ]
+      }
+    },
+    "/api/v1/reminders": {
+      "get": {
+        "operationId": "list_reminders_api_v1_reminders_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemindersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Reminders",
+        "tags": [
+          "reminders"
+        ]
+      }
+    },
+    "/api/v1/reminders/{reminder_id}": {
+      "delete": {
+        "operationId": "cancel_reminder_api_v1_reminders__reminder_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reminder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Reminder Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Deja parti, annule ou inconnu (phrase a montrer dans `detail`)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Reminder",
+        "tags": [
+          "reminders"
+        ]
+      },
+      "patch": {
+        "operationId": "move_reminder_api_v1_reminders__reminder_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reminder_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Reminder Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReminderMoveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpcomingReminderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Deja parti, annule ou inconnu (phrase a montrer dans `detail`)."
+          },
+          "422": {
+            "description": "Heure refusee (phrase a montrer dans `detail`)."
+          }
+        },
+        "summary": "Move Reminder",
+        "tags": [
+          "reminders"
         ]
       }
     },

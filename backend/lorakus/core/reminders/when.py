@@ -153,6 +153,17 @@ def resolve(said: Said, now: datetime, tz: ZoneInfo) -> datetime:
     return moment
 
 
+def on_day(day: date, hour: str, now: datetime, tz: ZoneInfo) -> datetime:
+    """L'heure locale `hour` du jour choisi dans un calendrier ; WhenError si elle est passee ou
+    au-dela d'un an."""
+    today = now.astimezone(tz).date()
+    if day > today + timedelta(days=MAX_DAYS_AHEAD):
+        raise WhenError("too_far")
+    if day < today or (moment := _on(day, hour, tz)) <= now:
+        raise WhenError("past")
+    return moment
+
+
 def exact(moment: datetime, tz: ZoneInfo) -> Said:
     """Le meme instant, dit sans mot relatif : date et heure locales. C'est ce qu'une carte
     garde, pour que « demain » confirme apres minuit reste le jour affiche."""

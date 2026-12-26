@@ -4,7 +4,7 @@ from lorakus.core.modules.manifest import DataDeclaration, FrontendEntry, Module
 from lorakus_modules.revision.export import export_revision
 
 # Importer le job l'enregistre (@periodic) dans l'API et dans le worker.
-from lorakus_modules.revision.reminder import revision_remind
+from lorakus_modules.revision.reminder import read_recurring, revision_remind
 from lorakus_modules.revision.router import router
 from lorakus_modules.revision.service import SIGNAL
 
@@ -39,5 +39,6 @@ manifest = ModuleManifest(
     # Atteinte par le rappel et par le menu du profil, jamais par la barre laterale.
     frontend=FrontendEntry(route="/revisions", label="Révisions", icon="book-open-check"),
     data_exporter=export_revision,
+    recurring_reminders=read_recurring,
     health=check_health,
 )
