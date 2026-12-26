@@ -118,36 +118,22 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
-- Refonte « Listes », 6 sur 9 : Projets et Idées (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
-  - Trois pages au lieu d'une : la liste des projets, la page d'un projet, les idées. Les icônes et les formulaires de chaque ligne disparaissent : on touche, une feuille propose.
-  - Côté serveur, il manque : modifier une étape, un projet ou une idée ; dire dans Ma journée de quel projet vient une étape.
-  - **Pas testé** : sur un vrai téléphone.
-- Refonte « Listes », 5 sur 9 : Cours (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
-  - Trois listes par urgence, une ligne par devoir, le détail au toucher. Une couleur par cours, la même dans Ma journée. Le grand formulaire disparaît : « Devoir » note un devoir ou un examen, « Modifier » donne la durée et le coefficient.
-  - « Je commence » (dans la maquette) n'est pas dans la feuille d'un devoir : le serveur ne relie pas un devoir à son rappel.
-  - **Pas testé** : sur un vrai téléphone.
-- Refonte « Listes », 4 sur 9 : Ma journée (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
-  - Ce qui se passe maintenant, les retards en une ligne, puis la suite dans l'ordre des heures ; le reste est replié. Une tâche se termine depuis son rond, après une question. Le résumé du matin n'est plus ici.
-  - Un seul rappel affiché à la fois ; un rappel replié n'est pas marqué vu, donc sa notification part. Critère tenu : à 412 × 870, avec trois rappels, un cours en cours et des retards, trois lignes de « Ensuite » se voient à l'ouverture.
-  - Le nom du cours ou du projet se lit sous le titre (`group`), et « Terminer ? » dit combien d'étapes se terminent avec la tâche (`open_steps`).
-  - **Pas testé** : un vrai téléphone, un lecteur d'écran réel.
-- Refonte « Listes », 3 sur 9 : « Noter » (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
-  - Le bouton note une idée, un devoir (date et cours en un appui) ou un projet. Un appui long le déplace, il garde sa place ; Réglages le change de côté sans geste. Absent des conversations.
-  - Un devoir sans cours reste impossible (65c).
-  - **Pas testé** : l'appui long sur un vrai téléphone (essayé au doigt simulé dans Chrome).
-- Refonte « Listes », 2 sur 9 : la navigation (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
-  - **Barre du bas sur téléphone** : Ma journée, Quoi faire, Mes choses, Discuter ; elle s'efface dans une conversation et quand le clavier est ouvert. Le menu latéral du téléphone est supprimé, avec ses gestes. Celui de l'ordinateur reste jusqu'à la PR 9.
-  - **L'accueil devient Mes choses** (`/`) : la première chose à faire, Cours, Projets, Idées, Révisions avec leur état, puis Résumé du matin, Calendriers, Réglages. Les conversations sont dans `/discussions`, une nouvelle s'écrit dans `/nouvelle`. Écran `/reglages` : Mémoire, Notifications, Mes données, se déconnecter.
-  - **Résumé du matin** (`/resume`) : le briefing du Sergent a sa ligne et sa page. Il reste aussi en tête de Ma journée jusqu'à la PR 4. Il ne sonne toujours pas (ADR 0042).
-  - **Pas testé** : sur un vrai téléphone, surtout la barre qui se cache avec le clavier.
 - Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
   - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
   - Consommateur : la page Ma journée de la refonte, 4 sur 9.
-- Refonte « Listes », 1 sur 9 : les bases (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
-  - Couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, et les composants des pages suivantes : `Page`, `List`, `Row`, `Sheet` (`docs/frontend.md`). Barre du téléphone et icône sur fond noir. L'aurore disparaît.
-  - Déjà à la nouvelle forme : Mes données, Notifications, les fenêtres de confirmation, « Noter une idée » et « Pourquoi ? » d'une réponse. Les autres pages ont seulement les couleurs et les tailles.
-  - **Non vérifié** : sur le vrai téléphone.
+- Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
+  - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
+  - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
+  - Consommateur : la page Ma journée de la refonte.
+- Refonte « Listes » (`feat`, D-AC), **à ne déployer qu'avec toutes les pages**, aucune migration, aucune clé ; détail dans `docs/frontend.md` et les PR. **Rien n'est essayé sur un vrai téléphone.**
+  1. Bases : couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, composants communs. Mes données et Notifications sont à la nouvelle forme.
+  2. Navigation : barre du bas (Ma journée, Quoi faire, Mes choses, Discuter), accueil Mes choses, pages Discuter, Réglages et Résumé du matin (qui ne sonne pas, ADR 0042).
+  3. « Noter » : idée, devoir ou projet ; un appui long déplace le bouton. Un devoir sans cours reste impossible (65c).
+  4. Ma journée : maintenant, les retards en une ligne, puis la suite. Un seul rappel affiché ; un rappel replié n'est pas marqué vu, donc sa notification part. Le nom du cours ou du projet et le nombre d'étapes viennent du serveur (`group`, `open_steps`).
+  5. Cours : trois listes par urgence, le détail au toucher, une couleur par cours. Le serveur ne relie pas un devoir à son rappel.
+  6. Projets et Idées : la liste, la page d'un projet, les idées. Le serveur ne sait pas modifier une étape, un projet ou une idée.
+  7. Mobile et mouvement : tout en 300 ms au plus, une chose repart par où elle est venue ; une feuille se tire vers le bas ou se ferme par le geste « retour ».
 - Consigne du chat, langue et cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-25, amendement de l'ADR 0040 :
   - **Mesure** (exécution 51843037474, sur `fa93fd4`) : objectifs atteints, mais deux vraies fautes du modèle, lues dans le journal : une réponse en français à une question en anglais (deux mesures de suite), et « C'est noté : tu travailles aujourd'hui de 15 h à 3 h » avant la confirmation de la carte (déjà vu le 2026-12-13).
   - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte, et la consigne entière aussi.
