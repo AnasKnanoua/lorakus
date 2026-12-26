@@ -5,6 +5,9 @@
  * l'exige, elle demande en plus la preuve d'identite. Une suppression de souvenir ou de tache
  * n'en demande plus (PR 62) : la carte est le « Es-tu sur ? ».
  *
+ * Plusieurs changements dans une reponse (PR 64c) : une seule liste, un seul clic. Le serveur
+ * dit lesquels (`groupable`) ; une suppression ou une action sensible garde sa carte.
+ *
  * Le texte de la carte vient du serveur, ecrit par l'outil (jamais par le modele) ; il est
  * affiche en texte brut, sans Markdown ni lien.
  */
@@ -13,9 +16,18 @@ import { Check, CircleAlert, Clock, Search, TriangleAlert, X } from "lucide-reac
 import { useEffect, useId, useState } from "react";
 
 import { reauthenticate } from "@/api/auth";
-import { cancelCard, confirmCard, type CardOutcome, type CardStatus, type ToolAction } from "@/api/tools";
+import {
+  cancelCard,
+  confirmCard,
+  decideCards,
+  type CardDecision,
+  type CardOutcome,
+  type CardStatus,
+  type ToolAction,
+} from "@/api/tools";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { List, RowCheck, RowResult } from "@/components/ui/list";
 
 /**
  * Ce que Lorakus a consulte, sur une seule ligne discrete au-dessus de la reponse (comme
@@ -72,14 +84,27 @@ export function joinLabels(labels: readonly string[]): string {
 }
 
 /** Cartes de confirmation de la reponse, sous le texte. */
-export function ToolActions({ actions, conversationId }: { actions: readonly ToolAction[]; conversationId: string }) {
+export function ToolActions({
+  actions,
+  conversationId,
+  saved,
+}: {
+  actions: readonly ToolAction[];
+  conversationId: string;
+  /** La reponse est finie et enregistree : la liste ne recevra plus de ligne. */
+  saved: boolean;
+}) {
   const cards = actions.filter((action) => action.kind !== "activity");
   if (cards.length === 0) {
     return null;
   }
+  const lines = cards.filter((action) => action.groupable);
+  const grouped = lines.length > 1;
+  const alone = grouped ? cards.filter((action) => !action.groupable) : cards;
   return (
     <div className="mt-4 flex flex-col gap-3">
-      {cards.map((action, index) => (
+      {grouped && <CardGroup lines={lines} conversationId={conversationId} saved={saved} />}
+      {alone.map((action, index) => (
         <ActionCard key={action.confirmation_id ?? String(index)} action={action} conversationId={conversationId} />
       ))}
     </div>
@@ -89,13 +114,16 @@ export function ToolActions({ actions, conversationId }: { actions: readonly Too
 /** Plus grand delai accepte par setTimeout (environ 24 jours). */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
-/** Vrai une fois l'echeance d'une carte en attente passee (minuteur, rendu pur). */
-function useExpired(action: ToolAction): boolean {
+/** Vrai une fois l'echeance d'une carte en attente passee (minuteur, rendu pur). Une liste expire
+ * avec sa premiere ligne : elles sont nees dans la meme reponse. */
+function useExpired(actions: readonly ToolAction[]): boolean {
   const [expired, setExpired] = useState(false);
-  const pending = (action.status ?? "pending") === "pending";
-  const deadline = action.expires_at;
+  const deadlines = actions.flatMap((action) =>
+    (action.status ?? "pending") === "pending" && action.expires_at ? [action.expires_at] : [],
+  );
+  const deadline = deadlines.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   useEffect(() => {
-    if (!pending || !deadline) {
+    if (!deadline) {
       return undefined;
     }
     const delay = Math.min(Math.max(Date.parse(deadline) - Date.now(), 0), MAX_TIMEOUT_MS);
@@ -105,7 +133,7 @@ function useExpired(action: ToolAction): boolean {
     return () => {
       clearTimeout(timer);
     };
-  }, [pending, deadline]);
+  }, [deadline]);
   return expired;
 }
 
@@ -115,8 +143,152 @@ const DONE_TEXT: Record<Exclude<CardStatus, "pending">, string> = {
   expired: "Expiré : redemande-le si besoin",
 };
 
-function ActionCard({ action, conversationId }: { action: ToolAction; conversationId: string }) {
+function StatusIcon({ status }: { status: Exclude<CardStatus, "pending"> }) {
+  if (status === "confirmed") return <Check aria-hidden="true" className="size-4 text-accent" />;
+  if (status === "expired") return <Clock aria-hidden="true" className="size-4 text-ink-muted" />;
+  return <X aria-hidden="true" className="size-4 text-ink-muted" />;
+}
+
+const FAILED = "L'action a échoué. Vérifie ta connexion et réessaie.";
+
+/** La conversation rechargee porte l'etat enregistre ; la memoire a peut-etre change. */
+function useRefresh(conversationId: string): () => Promise<unknown> {
   const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["assistant", "conversation", conversationId] }),
+      queryClient.invalidateQueries({ queryKey: ["memory"] }),
+    ]);
+}
+
+/** « 2 confirmés, 1 refusé, 1 échec » : dit d'un coup par un lecteur d'ecran. */
+function summary(statuses: readonly CardStatus[]): string {
+  const count = (status: CardStatus) => statuses.filter((found) => found === status).length;
+  const parts: [number, string, string][] = [
+    [count("confirmed"), "confirmé", "confirmés"],
+    [count("cancelled"), "refusé", "refusés"],
+    [count("expired"), "expiré", "expirés"],
+    [count("pending"), "échec", "échecs"],
+  ];
+  return parts.flatMap(([n, one, many]) => (n > 0 ? [`${String(n)} ${n > 1 ? many : one}`] : [])).join(", ");
+}
+
+/**
+ * Plusieurs changements, une seule liste (PR 64c). Tout est coche ; une ligne decochee est
+ * refusee au moment de valider. Ensuite chaque ligne dit ce qu'elle est devenue ; une ligne en
+ * echec reste a valider, avec sa raison.
+ *
+ * Rien ne s'y touche avant la fin de la reponse : une ligne de plus arriverait sous le doigt, et
+ * partirait sans avoir ete lue.
+ */
+function CardGroup({
+  lines,
+  conversationId,
+  saved,
+}: {
+  lines: readonly ToolAction[];
+  conversationId: string;
+  saved: boolean;
+}) {
+  const refresh = useRefresh(conversationId);
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const [results, setResults] = useState<ReadonlyMap<string, CardDecision>>(new Map());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const expired = useExpired(lines);
+  const titleId = useId();
+
+  const rows = lines.map((action) => {
+    const id = action.confirmation_id ?? "";
+    const result = results.get(id);
+    const known = action.status ?? "pending";
+    const latest = known === "pending" ? (result?.status ?? "pending") : known;
+    const status: CardStatus = latest === "pending" && expired ? "expired" : latest;
+    return { id, text: action.summary ?? "", status, error: result?.error, ticked: !unticked.has(id) };
+  });
+  const waiting = rows.filter((row) => row.status === "pending");
+  const kept = waiting.filter((row) => row.ticked).map((row) => row.id);
+  const locked = busy || !saved;
+
+  async function decide(confirm: string[]) {
+    setBusy(true);
+    setError(null);
+    try {
+      const refuse = waiting.map((row) => row.id).filter((id) => !confirm.includes(id));
+      const outcome = await decideCards(confirm, refuse);
+      if (outcome.kind === "error") {
+        setError(outcome.message);
+        return;
+      }
+      setResults((before) => new Map([...before, ...outcome.lines.map((line) => [line.confirmation_id, line] as const)]));
+      await refresh();
+    } catch {
+      setError(FAILED);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby={titleId} className="rounded-card bg-raised">
+      <h2 id={titleId} className="sr-only">
+        Changements à confirmer
+      </h2>
+      {waiting.length > 1 && (
+        <p className="px-4 pt-4 pb-1 text-sm text-ink-muted">Décoche ce que tu ne veux pas : ce sera refusé.</p>
+      )}
+      <List label="Changements">
+        {rows.map((row) =>
+          row.status === "pending" ? (
+            <RowCheck
+              key={row.id}
+              checked={row.ticked}
+              disabled={locked}
+              error={row.error}
+              onChange={(next) => {
+                setUnticked((before) => {
+                  const after = new Set(before);
+                  if (next) after.delete(row.id);
+                  else after.add(row.id);
+                  return after;
+                });
+              }}
+            >
+              {row.text}
+            </RowCheck>
+          ) : (
+            <RowResult key={row.id} icon={<StatusIcon status={row.status} />} detail={DONE_TEXT[row.status]}>
+              {row.text}
+            </RowResult>
+          ),
+        )}
+      </List>
+      <p role="status" className="sr-only">
+        {results.size > 0 ? summary(rows.map((row) => row.status)) : ""}
+      </p>
+      {waiting.length > 0 && (
+        <div className="flex flex-col gap-2.5 px-4 pt-2 pb-4">
+          {error && (
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
+          )}
+          <Button disabled={locked || kept.length === 0} onClick={() => void decide(kept)}>
+            {kept.length === 0
+              ? "Rien à valider"
+              : `Valider ${String(kept.length)} ${kept.length > 1 ? "changements" : "changement"}`}
+          </Button>
+          <Button variant="secondary" disabled={locked} onClick={() => void decide([])}>
+            {waiting.length > 1 ? "Tout refuser" : "Refuser"}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ActionCard({ action, conversationId }: { action: ToolAction; conversationId: string }) {
+  const refresh = useRefresh(conversationId);
   const [local, setLocal] = useState<CardStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,7 +297,7 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
   const [code, setCode] = useState("");
   const id = useId();
   const sensitive = action.risk === "sensitive";
-  const expired = useExpired(action);
+  const expired = useExpired([action]);
   const status: CardStatus = local ?? (expired ? "expired" : (action.status ?? "pending"));
   const confirmationId = action.confirmation_id ?? "";
 
@@ -133,11 +305,7 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
     if (outcome.kind === "done") {
       setLocal(done);
       setNeedsProof(false);
-      // La conversation rechargee porte l'etat enregistre ; la memoire a peut-etre change.
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["assistant", "conversation", conversationId] }),
-        queryClient.invalidateQueries({ queryKey: ["memory"] }),
-      ]);
+      await refresh();
     } else if (outcome.kind === "reauth") {
       setNeedsProof(true);
     } else {
@@ -151,7 +319,7 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
     try {
       await task();
     } catch {
-      setError("L'action a échoué. Vérifie ta connexion et réessaie.");
+      setError(FAILED);
     } finally {
       setBusy(false);
     }
@@ -237,13 +405,7 @@ function ActionCard({ action, conversationId }: { action: ToolAction; conversati
         </form>
       ) : (
         <p role="status" className="mt-3 flex items-center gap-2 text-sm text-ink-muted">
-          {status === "confirmed" ? (
-            <Check aria-hidden="true" className="size-4 text-accent" />
-          ) : status === "expired" ? (
-            <Clock aria-hidden="true" className="size-4" />
-          ) : (
-            <X aria-hidden="true" className="size-4" />
-          )}
+          <StatusIcon status={status} />
           {DONE_TEXT[status]}
         </p>
       )}

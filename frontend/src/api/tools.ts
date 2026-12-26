@@ -1,6 +1,6 @@
 /**
  * Cartes de confirmation (PR 38) : une action proposee dans le chat n'a lieu qu'apres le clic
- * de l'utilisateur. Ces deux appels sont les seuls moyens de la confirmer ou de la refuser ;
+ * de l'utilisateur. Ces trois appels sont les seuls moyens de la confirmer ou de la refuser ;
  * le modele n'y a pas acces.
  */
 import { api, errorCode, type Schemas } from "./client";
@@ -11,6 +11,10 @@ export type CardStatus = NonNullable<ToolAction["status"]>;
 
 /** Issue d'un clic : fait, preuve d'identite a redonner, ou refus avec son explication. */
 export type CardOutcome = { kind: "done" } | { kind: "reauth" } | { kind: "error"; message: string };
+
+/** Une ligne de la liste, relue en base : son etat reel, et pourquoi ce n'est pas celui demande. */
+export type CardDecision = Schemas["DecisionOut"];
+export type DecideOutcome = { kind: "done"; lines: CardDecision[] } | { kind: "error"; message: string };
 
 function errorMessage(body: unknown): string {
   if (typeof body === "object" && body !== null && "detail" in body && typeof body.detail === "string") {
@@ -37,4 +41,13 @@ export async function cancelCard(confirmationId: string): Promise<CardOutcome> {
     params: { path: { confirmation_id: confirmationId } },
   });
   return response.ok ? { kind: "done" } : { kind: "error", message: errorMessage(error) };
+}
+
+/**
+ * Plusieurs changements d'un seul clic (PR 64c). Renvoyer la meme liste ne fait rien deux fois.
+ * Une action sensible n'y passe jamais : le serveur la refuse, elle garde sa carte.
+ */
+export async function decideCards(confirm: string[], refuse: string[]): Promise<DecideOutcome> {
+  const { data, error } = await api.POST("/api/v1/tools/confirmations/decide", { body: { confirm, refuse } });
+  return data ? { kind: "done", lines: data } : { kind: "error", message: errorMessage(error) };
 }

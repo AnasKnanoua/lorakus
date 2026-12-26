@@ -65,6 +65,7 @@ Jetons centralisés dans `src/styles.css` (variables CSS exposées à Tailwind) 
 | `Group`, `List`, `Row`, `RowButton`, `Card` (`ui/list.tsx`) | Un titre, une carte, des lignes séparées par un trait fin, une aide sous la carte. `RowButton` : la ligne est l'action, bleue, ou rouge si elle supprime |
 | `Sheet` (`ui/sheet.tsx`) | La feuille qui monte du bas (fenêtre au centre sur ordinateur). `alert` : une question sans croix. On la tire vers le bas pour la fermer |
 | `RowOpen`, `RowValue`, `RowSwitch` (`ui/list.tsx`) | Une ligne qui ouvre une feuille ; un réglage et sa valeur ; un réglage oui ou non, changé tout de suite |
+| `RowCheck`, `RowResult` (`ui/list.tsx`) | Une ligne à garder ou à écarter avant de valider une liste (tout son texte, et pourquoi elle a échoué) ; la même une fois décidée |
 | `EnableModule` (`components/EnableModule.tsx`) | La carte « Activer », à la place d'une page dont le module ne l'est pas |
 | `Button`, `Input` (`ui/button.tsx`, `ui/input.tsx`) | Pilules de 56 px (`md`) ou 48 px (`sm`, icônes) ; champ de 54 px |
 
@@ -140,6 +141,8 @@ Les écrans sont capturés dans un vrai navigateur (Chromium sans interface) con
 ## Outils et cartes de confirmation (PR 38)
 
 `features/chat/ToolActions.tsx`. **Au-dessus** de la réponse, une seule ligne discrète (`sm`, `ink-faint`, petite loupe) résume ce que Lorakus a consulté, sans doublon et en une phrase (« A consulté ton agenda et a consulté ta mémoire ») ; un échec a sa propre ligne. Sous la réponse, une **carte** (`raised`, arrondi 16 px, titre `h2` en `sm`) pour chaque action proposée. Le texte de la carte vient du serveur, écrit par l'outil, et s'affiche **brut** (jamais en Markdown : testé). Deux boutons `sm` : « Confirmer » (`primary`, seule action principale de la carte) et « Refuser » (`quiet`). Une action `sensitive` s'intitule « Action définitive à confirmer » (triangle rouge) et son « Confirmer » est `danger` ; elle demande le mot de passe et le code dans la carte même seulement si le serveur l'exige (jamais pour oublier un souvenir ou supprimer une tâche depuis la PR 62). Après décision, une ligne d'état (`role="status"`) remplace les boutons : « Confirmé », « Refusé », « Expiré : redemande-le si besoin » (minuteur, sans lire l'heure pendant le rendu). L'état vient du serveur au rechargement.
+
+**Plusieurs changements** (PR 64c, D-AE) : dès deux cartes `groupable` dans une réponse, une seule liste (`CardGroup`) les remplace. Tout est coché ; décocher une ligne la refuse au moment de valider. Le bouton dit combien partent (« Valider 3 changements »), « Tout refuser » est dessous. Ensuite, chaque ligne dit « Confirmé » ou « Refusé » ; une ligne en échec garde sa case, dit pourquoi, et se retente seule. Une suppression ou une action sensible garde sa carte, sous la liste. **Rien ne s'y touche avant que la réponse soit enregistrée** : une ligne de plus arriverait sous le doigt et partirait sans avoir été lue. Si le réseau coupe, les choix restent, et renvoyer la liste n'exécute rien deux fois. Testé : `features/chat/groups.test.tsx`.
 
 ## « Pourquoi cette réponse ? » (PR 39)
 

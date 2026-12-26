@@ -118,10 +118,11 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
-- PR 64c, plusieurs changements validés d'un clic, **partie serveur seulement** (branche `feat/grouped-confirmations`, pas de PR avant l'écran), 2026-12-26, D-AE, amendement de l'ADR 0040 :
-  - `POST /api/v1/tools/confirmations/decide`, 8 cartes et 12 appels d'outils par message, limite de sortie du chat à 2 048 tokens, avis écrit par le code quand un changement manque.
-  - Chaque carte porte `groupable` : l'écran met dans la liste celles-là seulement (2 au moins), les autres gardent leur carte. Suppressions et annulation de rappel : jamais dans la liste.
-  - **Reste** : écran « Listes » ; mesure de tout le banc avec le vrai modèle (55 cas), limite de 2 048 tokens comprise (`eight_changes`).
+- PR 64c, plusieurs changements validés d'un clic (`feat`, **déploiement** de l'API et de l'interface, aucune migration, aucune clé), 2026-12-26, D-AE, amendement de l'ADR 0040. Branche `feat/grouped-confirmations`, PR pas encore ouverte :
+  - Le chat propose jusqu'à 8 changements dans une réponse. À partir de deux, une seule liste : tout est coché, « Valider 3 changements » ou « Tout refuser », puis chaque ligne dit son résultat. Une ligne en échec dit pourquoi et se retente.
+  - Suppressions, actions sensibles et annulation de rappel : jamais dans la liste, elles gardent leur carte.
+  - `POST /api/v1/tools/confirmations/decide`, 12 appels d'outils par message, limite de sortie du chat à 2 048 tokens, avis écrit par le code quand un changement manque.
+  - **Reste** : mesure de tout le banc avec le vrai modèle (58 cas), limite de 2 048 tokens comprise (`eight_changes`) ; essai sur un vrai téléphone.
 - Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
   - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.

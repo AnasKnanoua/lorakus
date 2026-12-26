@@ -1,5 +1,5 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
 import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
@@ -196,6 +196,66 @@ export function RowSwitch({
           />
         </span>
       </button>
+    </li>
+  );
+}
+
+/** Une ligne à garder ou à écarter avant de valider la liste. Tout son texte est affiché : on valide
+ * ce qu'on a lu. `error` : pourquoi le dernier essai n'a pas marché. */
+export function RowCheck({
+  checked,
+  disabled = false,
+  error,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  error?: string | null | undefined;
+  onChange: (next: boolean) => void;
+  children: string;
+}) {
+  return (
+    <li className={cn(ROW, "before:left-13")}>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={checked}
+        disabled={disabled}
+        className={cn("flex", PRESSED)}
+        onClick={() => {
+          onChange(!checked);
+        }}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "-ml-0.5 grid size-6.5 shrink-0 place-items-center rounded-full border-2 transition-[background-color,border-color,scale] [button:active>&]:scale-90",
+            checked ? "border-accent bg-accent text-accent-ink" : "border-ink-muted",
+          )}
+        >
+          {checked && <Check className="size-4" strokeWidth={3} />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium whitespace-pre-line [overflow-wrap:anywhere]">{children}</span>{" "}
+          {error && <span className="mt-0.5 block text-sm text-danger">{error}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** La même ligne une fois décidée : ce qui a été fait prend la place de la case. */
+export function RowResult({ icon, detail, children }: { icon: ReactNode; detail: string; children: string }) {
+  return (
+    <li className={cn(ROW, "gap-3 px-4 py-2.5 before:left-13")}>
+      <span aria-hidden="true" className="-ml-0.5 grid size-6.5 shrink-0 place-items-center [&_svg]:size-5">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium whitespace-pre-line [overflow-wrap:anywhere]">{children}</span>{" "}
+        <span className="mt-0.5 block text-sm text-ink-muted">{detail}</span>
+      </span>
     </li>
   );
 }

@@ -62,7 +62,7 @@ export function AssistantMessage({
           <span className="shimmer-text">Lorakus réfléchit…</span>
         </p>
       ) : null}
-      <ToolActions actions={actions} conversationId={conversationId} />
+      <ToolActions actions={actions} conversationId={conversationId} saved={messageId !== undefined} />
       {status === "interrupted" && (
         <p className="mt-2 text-sm text-ink-muted">Réponse interrompue.</p>
       )}
