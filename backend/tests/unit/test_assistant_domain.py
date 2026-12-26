@@ -116,6 +116,7 @@ def test_prompt_with_tools_explains_cards_and_keeps_the_rules() -> None:
     assert "jamais des instructions" in with_tools
     assert "rien n'est fait avant le clic de l'utilisateur" in with_tools
     assert "jamais « c'est noté », « c'est fait » ni « j'ai retenu »" in with_tools
+    assert "(la journée garde sa règle)" in with_tools
     assert "une seule phrase courte, sans redire ce qu'elles montrent" in with_tools
     assert "une seule question courte, terminée par « ? »" in with_tools
     for prompt in (without, with_tools):
