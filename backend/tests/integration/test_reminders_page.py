@@ -4,6 +4,7 @@ Sur PostgreSQL, en lorakus_app (RLS), horloge fixe : lundi 23 novembre 2026, Ank
 """
 
 import asyncio
+import json
 import uuid
 from datetime import date, datetime, timedelta
 from typing import Any, cast
@@ -25,6 +26,7 @@ from test_signals import (
     at,
     cards,
     dispatch,
+    fix_now,
     owner,
     run,
     sergent,
@@ -36,6 +38,9 @@ from test_telegram import FakeBot, PollState, available, link, projects
 from lorakus.api.routes import reminders as page
 from lorakus.core.reminders.service import add
 from lorakus.core.signals.webpush import VapidKeys
+from lorakus.core.tools.spec import MAX_RESULT_CHARS
+from lorakus_modules.assistant.reminder_tools import REMARK_CHARS
+from lorakus_modules.revision.reminder import remind_all
 
 pytestmark = pytest.mark.integration
 __all__ = ["available", "owner", "projects", "sergent", "vapid"]
@@ -244,15 +249,26 @@ def test_another_account_sees_moves_and_cancels_nothing(owner: TestClient) -> No
     assert [r["id"] for r in shown(owner)["upcoming"]] == [target]
 
 
-def test_another_signal_is_never_touched(owner: TestClient) -> None:
-    """Seuls les rappels demandes : l'identifiant d'une carte du Core ou d'un module est inconnu."""
+def test_another_signal_is_never_touched(owner: TestClient, vapid: VapidKeys) -> None:
+    """Seuls les rappels demandes : un signal d'un module, ou un autre du Core, est inconnu, meme
+    avant que le worker ne l'ait pris."""
     owner.put("/api/v1/modules/revision", json={"enabled": True})
     configure(owner, at(9))
-    tick(at(18))
-    [card] = cards(owner, at(18))
-    assert delete(owner, card["id"], at(18, 1)).status_code == 404
-    assert patch(owner, card["id"], "2026-11-24", "09:00", at(18, 1)).status_code == 404
-    assert len(cards(owner, at(18, 1))) == 1
+    assert run(lambda db: remind_all(db, at(18)))["emitted"] == 1
+    fix_now(owner, at(18))
+    add_device(owner)
+    assert owner.post("/api/v1/notifications/push/test").status_code in (202, 204)
+    waiting = asyncio.run(
+        migrator_sql("SELECT id, name FROM lorakus.core_signals WHERE status = 'active'")
+    )
+    assert sorted(cast(str, name) for _, name in waiting) == [
+        "core.push_test",
+        "revision.daily_session",
+    ]
+    assert texts(owner, at(18)) == []
+    for signal, _ in waiting:
+        assert delete(owner, str(signal), at(18)).status_code == 404
+        assert patch(owner, str(signal), "2026-11-24", "09:00", at(18)).status_code == 404
 
 
 def test_nothing_without_a_session(owner: TestClient) -> None:
@@ -325,6 +341,16 @@ def test_its_next_time_follows_what_really_happens(revision: TestClient) -> None
     assert regular(revision, at(18, 1)) == [wednesday]
 
 
+def test_already_sent_today_it_comes_back_tomorrow_even_at_a_later_hour(
+    revision: TestClient,
+) -> None:
+    configure(revision, at(9))
+    assert tick(at(18)) == 1
+    configure(revision, at(18, 30), remind_at="20:00")
+    [(_, coming)] = regular(revision, at(18, 31))
+    assert coming == "demain, mardi 24 novembre 2026, à 20:00"
+
+
 def test_turned_off_or_without_its_module_it_disappears(revision: TestClient) -> None:
     configure(revision, at(9))
     assert len(regular(revision)) == 1 and "réguliers" in in_chat(revision)
@@ -360,6 +386,17 @@ def test_the_chat_lists_both_kinds(revision: TestClient) -> None:
     both = in_chat(revision)
     assert both["réguliers"] == alone["réguliers"]
     assert [r["texte"] for r in both["à venir"]] == ["Appeler le dentiste"]
+
+
+def test_open_cards_leave_room_for_the_regular_reminders(revision: TestClient) -> None:
+    configure(revision, at(9), days=(1, 2, 3, 4, 5, 6))
+    for n in range(20):
+        ask(f"Rappel {n}", at(15))
+    dispatch(at(15), None)
+    found = in_chat(revision, at(15, 1))
+    assert len(found["réguliers"]) == 1 and 1 < len(found["rappels"]) < 20
+    assert "premiers sont là" in found.pop("remarque")
+    assert len(json.dumps(found, default=str)) <= MAX_RESULT_CHARS - REMARK_CHARS
 
 
 def test_the_chat_list_still_fits_with_long_texts(revision: TestClient) -> None:
