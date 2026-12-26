@@ -220,13 +220,14 @@ describe("mes choses", () => {
     cleanup();
     api.next = null;
     renderApp("/");
-    const failed = await screen.findByRole("alert");
+    // l'application réessaie deux fois avant de le dire
+    const failed = await screen.findByRole("alert", {}, { timeout: 8000 });
     expect(failed).toHaveTextContent("Ta première chose à faire n'a pas pu être lue.");
     expect(failed.closest("section")).toHaveClass(place, { exact: true });
     api.next = [REPORT];
     await userEvent.setup().click(screen.getByRole("button", { name: "Réessayer" }));
     expect(await screen.findByRole("region", { name: REPORT.title })).toBeVisible();
-  });
+  }, 15_000);
 });
 
 describe("résumé du matin", () => {
