@@ -237,6 +237,10 @@ Prompt `assistant-system-2026-12-26.1` : **une seule phrase** de plus (proposer 
 
 **Chemin vérifié** : message jusqu'à 8 000 caractères ; dictée de 2 minutes au plus ; le choix du spécialiste n'enlève aucun outil, il ajoute au plus un rapport (« à rendre » ou « examen » appelle le Sergent) ; les cas du banc portent ce rapport.
 
-**Banc** : `homework_list` (cinq devoirs), `long_dictation` (dictée sans ponctuation : deux devoirs, une idée, un rappel, une tâche), `long_dictation_one_date_missing`. Objectif fixé avant toute mesure : cinq essais réussis sur cinq pour chacun. **À mesurer** après la fusion.
+**Banc** : `homework_list` (cinq devoirs), `long_dictation` (dictée sans ponctuation : deux devoirs, une idée, un rappel, une tâche), `long_dictation_one_date_missing`. Objectif fixé avant toute mesure : cinq essais réussis sur cinq pour chacun.
+
+**Mesuré** le 2026-12-26 sur `71d1b2d` (exécution 51985273125) : cinq sur cinq pour les deux premiers, **trois sur cinq** avec une date manquante. Les quatre cartes étaient là à chaque fois, mais le modèle les recopiait, donnait des conseils et parlait d'un autre devoir venu du rapport du Sergent : une fois aucune question, une fois deux. Plus longue sortie : 1 324 tokens, au-dessus de l'ancienne limite de 1 024.
+
+**Prompt `2026-12-26.3`** : après des cartes d'ajout ou de changement, une seule phrase courte, sans redire ce qu'elles montrent, sans conseil ni autre sujet ; s'il manque une information, une seule question terminée par « ? ». La carte de la journée garde sa règle (par quoi commencer, à quelle heure, « Ça te va ? »). Objectif inchangé. Vérification ajoutée, fixée avant la nouvelle mesure : 200 caractères au plus après une liste (250 avec une question), et rien du rapport du Sergent. **À mesurer** après la fusion.
 
 **Limite connue** : le raisonnement du modèle n'est pas renvoyé d'un appel à l'autre dans la boucle d'outils. La documentation d'Anthropic demande de le renvoyer ; sans lui, pas d'erreur, mais le modèle perd ce qu'il avait déduit. Piste pour les lectures répétées et les fins vides, à traiter à part et à mesurer.

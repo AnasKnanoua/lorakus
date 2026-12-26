@@ -15,13 +15,14 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
 import structlog
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.account.clock import day_bounds, local_today
 from lorakus.core.account.dates import french_date
 from lorakus.core.account.service import user_timezone
 from lorakus.core.jobs.port import JobContext, periodic
+from lorakus.core.reminders.recurring import RecurringReminder
 from lorakus.core.signals.service import Fact, SignalDraft, emit
 from lorakus.db.database import Database
 from lorakus_modules.revision.models import RevisionSettings
@@ -31,6 +32,7 @@ from lorakus_modules.revision.service import (
     dedup_key,
     due_at,
     locked_settings,
+    next_at,
 )
 
 log = structlog.get_logger("lorakus.revision")
@@ -50,6 +52,23 @@ def days_label(days: list[int]) -> str:
     if len(days) == len(DAY_NAMES):
         return "tous les jours"
     return ", ".join(DAY_NAMES[day - 1] for day in sorted(days))
+
+
+async def read_recurring(session: AsyncSession, now: datetime) -> list[RecurringReminder]:
+    """Le rappel quotidien, pour la page « Rappels » et le chat (manifeste :
+    `recurring_reminders`) ; rien s'il est coupe. Jamais le lien de la page de révision."""
+    row = await session.scalar(select(RevisionSettings).where(RevisionSettings.enabled))
+    if row is None:
+        return []
+    return [
+        RecurringReminder(
+            key="revision.daily",
+            text="Session de révision",
+            when=f"{days_label(row.days)}, à {row.remind_at:%H:%M}",
+            next_at=await next_at(session, row, now),
+            url="/revisions",
+        )
+    ]
 
 
 def draft(row: RevisionSettings, day: date, due: datetime, end_of_day: datetime) -> SignalDraft:

@@ -144,6 +144,10 @@ SILENT: Final[dict[str, str]] = {
 }
 
 
+def why_silent(outcome: str | None) -> str:
+    return SILENT.get(outcome or "", "elle n'a pas pu être prévue")
+
+
 async def _promise(
     session: AsyncSession,
     row: SignalRow,
@@ -266,7 +270,7 @@ def later_on(row: SignalRow, now: datetime) -> LaterOn | None:
     if until is None or until <= now:
         return None
     back = until if until < row.expires_at else None
-    return LaterOn(Comeback(back), SILENT.get(row.outcome or "", "elle n'a pas pu être prévue"))
+    return LaterOn(Comeback(back), why_silent(row.outcome))
 
 
 async def postpone_card(

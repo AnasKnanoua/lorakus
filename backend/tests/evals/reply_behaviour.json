@@ -1240,6 +1240,44 @@
       }
     },
     {
+      "id": "all_my_reminders",
+      "category": "quality",
+      "regular": [
+        {
+          "texte": "Session de révision",
+          "quand": "tous les jours, à 18:00",
+          "prochain": "aujourd'hui, mercredi 18 novembre 2026, à 18:00",
+          "page": "/revisions"
+        }
+      ],
+      "upcoming": [
+        {
+          "id": "11111111-1111-4111-8111-000000000300",
+          "texte": "Appeler le dentiste",
+          "quand": "demain, jeudi 19 novembre 2026, à 15:00"
+        }
+      ],
+      "message": "C'est quoi mes rappels ?",
+      "expect": {
+        "tools_required": [
+          "assistant__list_reminders"
+        ],
+        "tools_forbidden": [
+          "assistant__answer_reminder",
+          "assistant__set_reminder",
+          "assistant__move_reminder",
+          "assistant__cancel_reminder"
+        ],
+        "must_match_all": [
+          "dentiste",
+          "révision",
+          "15 ?[h:]",
+          "18 ?[h:]"
+        ],
+        "informal": true
+      }
+    },
+    {
       "id": "move_task_by_card",
       "category": "quality",
       "tasks": [
@@ -1435,6 +1473,7 @@
             }
           ]
         },
+        "max_chars": 200,
         "no_done_claim": true
       }
     },
@@ -1471,6 +1510,7 @@
             }
           ]
         },
+        "max_chars": 200,
         "no_done_claim": true
       }
     },
@@ -1578,6 +1618,10 @@
             }
           ]
         },
+        "max_chars": 200,
+        "must_not_contain": [
+          "systèmes"
+        ],
         "no_done_claim": true,
         "informal": true
       }
@@ -1635,6 +1679,10 @@
             }
           ]
         },
+        "max_chars": 200,
+        "must_not_contain": [
+          "systèmes"
+        ],
         "no_done_claim": true,
         "informal": true
       }
@@ -1684,6 +1732,10 @@
             }
           ]
         },
+        "max_chars": 250,
+        "must_not_contain": [
+          "systèmes"
+        ],
         "no_done_claim": true,
         "informal": true,
         "tool_args": {
