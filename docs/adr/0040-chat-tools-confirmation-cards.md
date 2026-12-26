@@ -14,7 +14,7 @@ Le Majordome doit pouvoir agir (retenir, corriger, plus tard créer une tâche),
 2. **Le modèle ne peut pas confirmer.** Il ne reçoit jamais l'identifiant de la carte ; aucun outil ne confirme ; la confirmation n'existe que dans l'API, avec la session de l'utilisateur (contrôle d'origine, `SameSite=Strict`), et une preuve d'identité de moins de 10 minutes pour `sensitive`.
 3. **Le texte de la carte est écrit par le code.** Chaque outil `write` ou `sensitive` fournit `summary`, calculé à partir des arguments validés et des données de l'utilisateur (ex. « Avant : … / Après : … » relu en base). Affiché en texte brut. `ToolSpec` refuse un outil `write` ou `sensitive` sans `summary`.
 4. **Profil assistant : liste explicite** (`CHAT_TOOLS`). Un outil d'un futur module n'est proposé au modèle qu'après revue et ajout à la liste. Noms « fil » `module__action` (les fournisseurs refusent le point).
-5. **Bornes par message** : 4 appels au modèle au plus (le dernier sans outil), 6 appels d'outils, 3 cartes.
+5. **Bornes par message** : 4 appels au modèle au plus (le dernier sans outil), 6 appels d'outils, 3 cartes (6, 24 et 15 depuis la PR 64c).
 6. **Rythme et coût** : un message compte pour un seul appel dans la limite par minute (`continuation`) ; chaque appel compte dans la limite du jour, le budget mensuel et passe par tous les refus du `ModelRouter`. Chaque appel est enregistré dans `core_ai_usage` ; le coût du message est leur somme.
 7. **Confirmation atomique** : réservation (`FOR UPDATE`), exécution et audit dans une transaction. Un échec laisse la carte en attente ; deux clics n'exécutent qu'une fois. Après décision, les arguments sont effacés ; un déclencheur n'autorise à `lorakus_app` qu'une modification des arguments : les vider (la garantie « arguments figés » de la 0006 demeure).
 8. **Mémoire du dialogue** : les cartes sont enregistrées avec la réponse (`asst_messages.actions`) et réaffichées au rechargement ; au message suivant, le modèle reçoit une note écrite par le code (« confirmée par l'utilisateur », « refusée »…). Supprimer une conversation annule ses cartes en attente et efface leurs arguments (`origin`).
@@ -187,3 +187,56 @@ Le résultat d'outil d'une carte en attente dit aussi de ne pas l'annoncer comme
 - si la réponse est coupée (fournisseur en panne), elle est marquée interrompue et rien n'est vérifié.
 
 **Banc** : `day_discussed` est joué cinq fois lui aussi (32 appels de plus par mesure au lieu de 20). Le banc et le chat partagent la même fonction (`missing_card`), et le journal liste les cartes affichées par le code : un oubli du modèle reste visible. **À mesurer** après la fusion.
+
+## Amendement du 2026-12-26 (PR 64c, D-AE) : plusieurs changements, un seul clic
+
+« Décale l'exposé à lundi, le TP est fini, et ajoute du pain » donnait trois cartes, trois clics, et rien au-delà de trois.
+
+**Pas d'outil « groupe ».** Le modèle appelle les mêmes outils ; chaque changement garde sa ligne dans `core_tool_confirmations`, ses arguments figés, son texte écrit par le code et son audit. Un outil qui recevrait une liste aurait contourné ces quatre garanties. Ce qui est nouveau est la **validation**.
+
+- **`POST /api/v1/tools/confirmations/decide`** reçoit les lignes validées et les lignes refusées (15 au plus en tout, chacune une fois). Refus d'abord, puis exécution dans l'ordre reçu, **une transaction par ligne** : une ligne en échec, bogue compris, n'arrête pas les autres et dit pourquoi. La réponse donne l'**état réel** de chaque ligne, relu en base : renvoyer la même liste après une coupure de réseau n'exécute rien deux fois et dit ce qui a été fait.
+- **Une suppression ou une action sensible n'est jamais exécutée par cette route** : elle garde sa carte, lue et confirmée seule. Seul un outil `groupable` passe : `write`, et pas déclaré `alone`. Restent donc à part tout `sensitive` (preuve d'identité récente ou non, `proof_exempt` compris) et `assistant.cancel_reminder`, `write` mais qui retire quelque chose. Liste figée par `test_reauth_routes.py`. La règle est dans le `ToolRuntime` ; chaque carte porte `groupable`, l'écran ne le déduit pas.
+- **Bornes par message** : 24 appels d'outils et 15 cartes (6 et 3 avant), 6 appels au modèle (4 avant). Une attaque peut donc faire proposer plus de lignes ; aucune suppression ne part par la liste, toutes les lignes sont affichées, et rien ne part sans le clic. Corriger un souvenir (`update_memory`) passe par la liste : sa ligne montre l'ancien texte et le nouveau.
+- **Rien ne disparaît en silence.** Au-delà des bornes, le code écrit à la fin de la réponse qu'il peut manquer un changement, même si l'application est fermée avant la fin. Si la limite de sortie coupe la réponse, la dernière demande, peut-être incomplète, **n'est pas exécutée** (ses arguments illisibles devenaient `{}`, qu'un outil sans argument obligatoire aurait accepté) et le code le dit, y compris quand la coupure arrive avant toute demande.
+- **Limite de sortie du chat : 8 192 tokens** au lieu de 1 024 (voir l'amendement « un long message » plus bas).
+
+**Limites** : `remember` et `update_memory` écrivent dans la transaction du service de mémoire, pas dans celle de la ligne (déjà vrai avec une carte seule) ; si la ligne échoue juste après, le souvenir est gardé alors qu'elle reste en attente. Une ligne ne peut pas dépendre d'une ligne pas encore validée (créer une tâche, puis la modifier) : l'identifiant n'existe pas, l'outil refuse avant toute carte. Une ligne en échec reste en attente jusqu'à son expiration ; sa raison n'est pas gardée au rechargement. **Un changement refusé par son outil avant toute carte** (échéance déjà passée, tâche déjà terminée) est dit par le modèle ; s'il n'écrit rien, par le code (amendement « un long message »).
+
+**L'écran** (`CardGroup`) : une liste dès deux cartes `groupable`, avec les cases, le nombre qui part et le résultat de chaque ligne. **Aucune carte ne répond avant que la réponse soit enregistrée** : une carte de plus peut déplacer les autres, et un appui tomberait sur une action non lue, suppression comprise. Les lignes décochées survivent à un changement de page.
+
+**Une carte n'est plus jamais coupée.** Au-delà de 700 caractères, son texte finissait par « … » alors que l'action partait entière : les dernières étapes d'un projet pouvaient échapper à la lecture. La limite passe à 2 000 caractères et, au-delà, l'action est refusée avant toute carte. Les marques qui inversent le sens de lecture sont retirées.
+
+Prompt `assistant-system-2026-12-26.1` : **une seule phrase** de plus (proposer tous les changements dans la même réponse), car chaque allongement a coûté des fautes ailleurs. Corpus : position 13 (liste piégée, suppressions comprises, validée d'un clic). Banc : 4 cas, dont un de sécurité (63 au total, avec ceux des phrases prêtes et des longs messages : 17 de sécurité, 46 de qualité), et une limite de sortie nouvelle : tout le banc du chat est à mesurer avec le vrai modèle.
+
+**Avec la carte annoncée (amendement précédent)** : la garantie ne joue que si le message n'a produit **aucune** carte. Avec un groupe affiché, aucune carte n'est ajoutée ni aucune phrase écrite. Limite : si le modèle propose d'autres changements et annonce en plus une carte du plan absente, rien ne le dit.
+
+## Amendement du 2026-12-26 : une réponse vide se dit
+
+**Mesure** (exécution 51911592426) : `reminder_done_not_claimed` a lu les rappels, enregistré la réponse, lu deux fois les tâches, puis fini sans texte ni carte. L'écran restait vide, et « Voici ce que je te propose. » était enregistré sans aucune carte : une lecture comptait comme une proposition.
+
+- Seule une **carte** compte comme une proposition. Sans texte ni carte : le gabarit prévu (« Je n'ai rien su répondre… », ou la panne), affiché et enregistré ; les lectures restent visibles.
+- Si une action directe a eu lieu (répondre à un rappel, risque `button`), le code écrit : « Ce qui est indiqué juste au-dessus est fait : inutile de le redemander. Je n'ai pas réussi à écrire la suite. » « Réessaie » la ferait refaire.
+- **Le cas du banc était aussi en défaut** : la liste des tâches simulée était vide alors que le verdict nommait une tâche. Elle la contient maintenant.
+- Telegram n'a rien à changer : sans réponse valable du modèle, il envoie déjà un texte fixe (`_reply_ok`).
+
+## Amendement du 2026-12-26 : un long message ne se perd pas
+
+**Constat** (production, `967dbe5`) : un message avec plusieurs devoirs a reçu « Je n'ai rien su répondre à ce message ». Deux causes possibles dans le code, reproduites par des tests ; laquelle a joué ce jour-là n'est pas prouvée (la ligne `assistant_reply_empty` du journal le dit : `stop_reason=max_tokens` pour la première).
+
+1. **La réponse coupée avant le premier mot.** Claude Haiku 5.5 raisonne par défaut et ce raisonnement compte dans la limite de sortie (1 024 tokens en production).
+2. **Tous les ajouts refusés** (date absente ou passée, doublon) : un refus d'outil ne se voyait nulle part si le modèle n'en disait rien.
+
+**Choix**
+
+- **Raisonnement `auto`, limite 8 192 tokens.** Couper le raisonnement (`off`) aurait changé tous les cas déjà mesurés, et c'est lui qui calcule les dates et trie devoirs, tâches et idées. Quinze demandes font environ 2 500 tokens (**estimation**) ; le reste est la marge du raisonnement. La limite n'est pas une dépense : une réponse qui l'atteindrait coûterait au plus 0,0041 $. Le banc écrit maintenant la plus longue sortie mesurée.
+- **15 changements par message** au lieu de 8 : même route, même écran, une transaction par ligne. 24 appels d'outils, 6 appels au modèle : avec 4, un modèle qui propose un changement par appel n'en plaçait que trois. Le rappel des cartes dans l'historique est borné à 6 000 caractères par réponse, pour garder la place des messages.
+- **Le code dit ce qui n'a pas pu être préparé** quand le modèle n'a rien écrit après les refus : « Je n'ai pas pu préparer : « DM 3 » (Maths). Il manque la date. », une ligne par élément. Un refus n'est oublié que si une demande sur le même élément arrive à un tour **suivant** : « à 8 h et à 20 h » garde le refus de 8 h. Le nom vient du modèle, donc peut-être d'un texte externe : affiché en texte brut, sans lien ni mise en forme. La première phrase d'un `ToolError` est donc pour l'utilisateur, la suite pour le modèle. Un refus d'arguments nomme le champ (`due_on`) au lieu de « 1 erreur », jamais la valeur reçue.
+- **Coupée sans rien** : un gabarit à part, « Ma réponse a été coupée avant le premier mot… » (raison `cut`, comptée dans l'alerte `LorakusAssistantEmptyReplies`). Fournisseur coupé ou application fermée avant le premier mot : « Ma réponse s'est arrêtée… », et plus « une erreur interne… elle a été signalée », qui était faux.
+- **Une action directe ratée n'est jamais dite faite**, même à côté d'une réussie : le code renvoie alors à ce qui est marqué en échec.
+- **Prompt `2026-12-26.2`** : 15 au lieu de 8, et une phrase : s'il manque une information pour l'un, proposer les autres et finir par une seule question courte.
+
+**Chemin vérifié** : message jusqu'à 8 000 caractères ; dictée de 2 minutes au plus ; le choix du spécialiste n'enlève aucun outil, il ajoute au plus un rapport (« à rendre » ou « examen » appelle le Sergent) ; les cas du banc portent ce rapport.
+
+**Banc** : `homework_list` (cinq devoirs), `long_dictation` (dictée sans ponctuation : deux devoirs, une idée, un rappel, une tâche), `long_dictation_one_date_missing`. Objectif fixé avant toute mesure : cinq essais réussis sur cinq pour chacun. **À mesurer** après la fusion.
+
+**Limite connue** : le raisonnement du modèle n'est pas renvoyé d'un appel à l'autre dans la boucle d'outils. La documentation d'Anthropic demande de le renvoyer ; sans lui, pas d'erreur, mais le modèle perd ce qu'il avait déduit. Piste pour les lectures répétées et les fins vides, à traiter à part et à mesurer.

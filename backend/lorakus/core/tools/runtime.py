@@ -18,16 +18,22 @@ Une meme action (meme outil, memes arguments valides, meme provenance) n'a jamai
 confirmations en attente : la seconde demande renvoie la premiere (`already_pending`), sans
 nouvelle carte. Le modele peut redemander ce qu'il a deja propose ; le code ne le montre
 qu'une fois.
+
+Plusieurs actions `write` se valident d'un seul clic (PR 64c, `decide`) : chaque ligne garde sa
+confirmation, ses arguments figes, sa transaction et son audit ; une ligne refusee n'arrete pas
+les autres. Seul un outil `groupable` passe par ce chemin : jamais une action `sensitive`, meme
+`proof_exempt`, ni une suppression ; elles gardent leur carte, lue et confirmee seule.
 """
 
 import json
 import unicodedata
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
+import structlog
 from opentelemetry import trace
 from pydantic import ValidationError
 from sqlalchemy import func, insert, select, update
@@ -46,10 +52,37 @@ from lorakus.core.tools.spec import (
 )
 from lorakus.db.database import Database
 
-__all__ = ["CONFIRMATION_TTL", "ConfirmationStatus", "ToolError", "ToolResult", "ToolRuntime"]
+__all__ = [
+    "CONFIRMATION_TTL",
+    "MAX_GROUP",
+    "ConfirmationStatus",
+    "Decision",
+    "ToolError",
+    "ToolResult",
+    "ToolRuntime",
+]
 
 CONFIRMATION_TTL: Final = timedelta(minutes=10)
+MAX_GROUP: Final = 15  # lignes d'une liste validee d'un seul clic
+# Noms, pour l'utilisateur, des informations communes aux outils (refus d'arguments).
+_FIELD_NAMES: Final = {
+    "due_on": "la date",
+    "course": "le cours",
+    "project": "le projet",
+    "title": "le titre",
+    "name": "le nom",
+    "text": "le texte",
+    "content": "le texte",
+    "minutes": "la durée",
+    "estimate_minutes": "la durée",
+}
+_CHANGED: Final = "Cette action n'est plus possible : sa fonction a changé ou a été désactivée."
+_ALONE: Final = "Cette action se confirme seule, sur sa propre carte."
+_FAILED: Final = "L'action a échoué. Réessaie dans un instant."
+# Marques qui changent le sens de lecture : un texte externe s'en servirait pour se deguiser.
+_BIDI: Final = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 _TRACER = trace.get_tracer("lorakus.tools")
+log = structlog.get_logger("lorakus.tools")
 
 ConfirmationStatus = Literal["pending", "confirmed", "cancelled", "expired"]
 
@@ -69,12 +102,44 @@ class ToolResult:
     already_pending: bool = False
 
 
+@dataclass(frozen=True)
+class Decision:
+    """Issue d'une ligne d'une liste : son etat reel apres la demande, et la raison si ce que
+    l'utilisateur a demande pour elle n'a pas eu lieu."""
+
+    confirmation_id: uuid.UUID
+    status: ConfirmationStatus
+    error: str | None = None
+
+
 def _clean_summary(text: str) -> str:
-    """Texte de carte : sans caractere de controle (sauf saut de ligne), borne en longueur."""
-    kept = "".join(c for c in text if c == "\n" or unicodedata.category(c) != "Cc").strip()
+    """Texte de carte : sans caractere de controle (sauf saut de ligne) ni d'inversion du sens de
+    lecture. Jamais coupe : l'utilisateur confirmerait ce qu'il ne voit pas."""
+    kept = "".join(
+        c for c in text if c == "\n" or (unicodedata.category(c) != "Cc" and c not in _BIDI)
+    ).strip()
     if not kept:
         raise ToolError("action impossible a decrire")
-    return kept if len(kept) <= MAX_SUMMARY_CHARS else kept[: MAX_SUMMARY_CHARS - 1] + "…"
+    if len(kept) > MAX_SUMMARY_CHARS:
+        raise ToolError("Trop long pour une seule carte : propose-le en plusieurs fois.")
+    return kept
+
+
+def _invalid(error: ValidationError, known: Collection[str]) -> str:
+    """Ce qui manque, pour l'utilisateur ; puis le nom des champs, pour le modele. Jamais une
+    valeur recue, ni un nom de champ inconnu."""
+    missing: dict[str, None] = {}
+    wrong: dict[str, None] = {}
+    for problem in error.errors(include_url=False, include_context=False):
+        name = str(problem["loc"][0]) if problem["loc"] else ""
+        if name not in known:
+            name = "autre"
+        absent = problem["type"] == "missing" or problem["input"] is None
+        (missing if absent and len(problem["loc"]) == 1 else wrong)[name] = None
+    first = next(iter(missing or wrong))
+    said = _FIELD_NAMES.get(first, "une information")
+    start = f"Il manque {said}." if missing else f"Je n'ai pas compris {said}."
+    return f"{start} Champs à revoir : {', '.join([*missing, *wrong])}."
 
 
 class ToolRuntime:
@@ -204,8 +269,54 @@ class ToolRuntime:
         with _TRACER.start_as_current_span("tool.confirm"):
             return await self._confirm(user_id, confirmation_id, ip)
 
+    async def decide(
+        self,
+        user_id: uuid.UUID,
+        confirm: Sequence[uuid.UUID],
+        refuse: Sequence[uuid.UUID],
+        ip: str | None = None,
+    ) -> list[Decision]:
+        """Liste validee d'un clic (PR 64c) : refuse les unes, execute les autres dans l'ordre
+        recu, une transaction par ligne.
+
+        Une ligne en echec, bogue compris, n'arrete pas les suivantes : celles d'avant sont deja
+        faites, l'utilisateur doit savoir lesquelles. L'etat rendu est relu en base : renvoyer
+        la meme liste (reseau coupe) n'execute rien deux fois et dit ce qui a ete fait.
+        """
+        wanted: dict[uuid.UUID, ConfirmationStatus] = {
+            **dict.fromkeys(refuse, "cancelled"),
+            **dict.fromkeys(confirm, "confirmed"),
+        }
+        if len(wanted) != len(confirm) + len(refuse) or len(wanted) > MAX_GROUP:
+            raise ToolError("liste de confirmations invalide")
+        errors: dict[uuid.UUID, str] = {}
+        with _TRACER.start_as_current_span("tool.decide"):
+            for confirmation_id, choice in wanted.items():
+                try:
+                    if choice == "confirmed":
+                        await self._confirm(user_id, confirmation_id, ip, grouped=True)
+                    else:
+                        await self.cancel(user_id, confirmation_id, ip)
+                except ToolError as error:
+                    errors[confirmation_id] = str(error)
+                except Exception:
+                    log.exception("tool_group_line_failed", confirmation_id=str(confirmation_id))
+                    errors[confirmation_id] = _FAILED
+            states = await self.statuses(user_id, list(wanted))
+        found: list[Decision] = []
+        for confirmation_id, choice in wanted.items():
+            status = states.get(confirmation_id, "expired")
+            error = None if status == choice else errors.get(confirmation_id, _FAILED)
+            found.append(Decision(confirmation_id, status, error))
+        return found
+
     async def _confirm(
-        self, user_id: uuid.UUID, confirmation_id: uuid.UUID, ip: str | None
+        self,
+        user_id: uuid.UUID,
+        confirmation_id: uuid.UUID,
+        ip: str | None,
+        *,
+        grouped: bool = False,
     ) -> ToolResult:
         async with self._db.transaction(user_id) as session:
             # FOR UPDATE : un second clic simultane attend ici, puis ne trouve plus la ligne libre.
@@ -225,7 +336,14 @@ class ToolRuntime:
             ).one_or_none()
             if row is None:
                 raise ToolError("Cette action n'est plus disponible (déjà traitée ou expirée).")
-            tool, validated = await self._prepare(user_id, row.tool, dict(row.arguments))
+            try:
+                tool, validated = await self._prepare(user_id, row.tool, dict(row.arguments))
+            except ToolError:
+                # Module desactive ou schema change depuis la carte : une phrase pour
+                # l'utilisateur, pas le nom de l'outil.
+                raise ToolError(_CHANGED) from None
+            if grouped and not tool.groupable:
+                raise ToolError(_ALONE)
             result = await self._run(session, user_id, tool, validated, ip, row.origin)
             await session.execute(
                 update(ToolConfirmation)
@@ -309,7 +427,8 @@ class ToolRuntime:
         try:
             return tool, tool.input_model.model_validate(arguments)
         except ValidationError as error:
-            raise ToolError(f"arguments invalides : {error.error_count()} erreur(s)") from error
+            # `from None` : l'erreur de pydantic cite les valeurs recues, et partirait en trace.
+            raise ToolError(_invalid(error, tool.input_model.model_fields)) from None
 
     async def _execute(
         self,
