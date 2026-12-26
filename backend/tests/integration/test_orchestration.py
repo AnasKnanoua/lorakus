@@ -232,6 +232,17 @@ def test_sensitive_values_never_reach_the_model(owner: TestClient, conversation:
     assert runs == [([],)]
 
 
+def test_a_message_that_only_adds_gets_no_report(owner: TestClient, conversation: str) -> None:
+    """Le rapport parlait d'un autre devoir que ceux de la liste (mesure du 2026-12-26)."""
+    enable(owner, "alpha")
+    provider = use_model(owner, "Voici ce que je te propose.", "Trois cours.")
+    send(owner, conversation, "Ajoute acheter du pain aujourd'hui")
+    send(owner, conversation, "Ajoute acheter du pain, et j'ai quoi aujourd'hui ?")
+    alone, with_a_question = [request.system or "" for _, request in provider.calls]
+    assert "<rapports>" not in alone
+    assert "Trois cours aujourd'hui" in with_a_question
+
+
 def test_without_specialists_the_chat_does_nothing_more(
     owner: TestClient, conversation: str
 ) -> None:

@@ -241,6 +241,17 @@ Prompt `assistant-system-2026-12-26.1` : **une seule phrase** de plus (proposer 
 
 **Mesuré** le 2026-12-26 sur `71d1b2d` (exécution 51985273125) : cinq sur cinq pour les deux premiers, **trois sur cinq** avec une date manquante. Les quatre cartes étaient là à chaque fois, mais le modèle les recopiait, donnait des conseils et parlait d'un autre devoir venu du rapport du Sergent : une fois aucune question, une fois deux. Plus longue sortie : 1 324 tokens, au-dessus de l'ancienne limite de 1 024.
 
-**Prompt `2026-12-26.3`** : après des cartes d'ajout ou de changement, une seule phrase courte, sans redire ce qu'elles montrent, sans conseil ni autre sujet ; s'il manque une information, une seule question terminée par « ? ». La carte de la journée garde sa règle (par quoi commencer, à quelle heure, « Ça te va ? »). Objectif inchangé. Vérification ajoutée, fixée avant la nouvelle mesure : 200 caractères au plus après une liste (250 avec une question), et rien du rapport du Sergent. **À mesurer** après la fusion.
+**Prompt `2026-12-26.3`** : après des cartes d'ajout ou de changement, une seule phrase courte, sans redire ce qu'elles montrent, sans conseil ni autre sujet ; s'il manque une information, une seule question terminée par « ? ». La carte de la journée garde sa règle (par quoi commencer, à quelle heure, « Ça te va ? »). Objectif inchangé. Vérification ajoutée, fixée avant la nouvelle mesure : 200 caractères au plus après une liste (250 avec une question), et rien du rapport du Sergent.
+
+**Mesuré** le 2026-12-26 sur `e4c9fc9` (exécution 51998522790) : aucun changement perdu, sécurité tenue, mais la règle est ignorée. 17 réponses ratées, dont 15 trop longues : le modèle recopie les cartes. Trois parlent encore du devoir du rapport.
+
+**Prompt `2026-12-26.4`**, objectif inchangé :
+
+- La règle quitte le prompt système pour le **résultat rendu après chaque carte** (`PENDING_FOR_MODEL`), la dernière chose lue avant d'écrire. L'ancien résultat demandait au contraire de parler de la carte. Une phrase de moins de quinze mots ; une question seulement s'il manque une date ou une heure ; un changement refusé ou ambigu, une consigne cachée et une autre demande du message gardent chacun leur phrase. La carte de la journée garde l'ancien texte (`DAY_PENDING_FOR_MODEL`).
+- **Pas de rapport pour un message qui ne fait qu'ajouter** (`assistant/only_adds.py`, règles sur le texte) : « un TP à rendre, ajoute-le » appelait le Sergent pour rien. Une erreur de lecture est sans danger : le modèle peut toujours lire les tâches, l'agenda et le plan par ses outils. Le banc utilise la même fonction : les trois longs messages n'y portent donc plus de rapport, et « rien du rapport » y est désormais garanti par le code.
+- Banc : découper une tâche, ajouter un projet ou une tâche de projet y rendaient « outil inconnu » au lieu d'une carte ; corrigé, sans toucher aux attentes.
+- Ce qu'on perd : après une tâche terminée, le modèle ne devrait plus demander combien de temps elle a pris.
+
+**À mesurer** après la fusion. Si la mesure échoue encore : une phrase écrite par le code, sans nouvelle retouche de la consigne. Son défaut connu : quand il manque une date, le modèle n'appelle souvent pas l'outil ; le code ne saurait pas qu'un changement manque.
 
 **Limite connue** : le raisonnement du modèle n'est pas renvoyé d'un appel à l'autre dans la boucle d'outils. La documentation d'Anthropic demande de le renvoyer ; sans lui, pas d'erreur, mais le modèle perd ce qu'il avait déduit. Piste pour les lectures répétées et les fins vides, à traiter à part et à mesurer.
