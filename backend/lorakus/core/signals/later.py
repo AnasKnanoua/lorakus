@@ -13,6 +13,10 @@ Quand rien ne convient (l'echeance ou la fin du rappel est trop proche), le dela
 SHORT_DELAY et un petit moment libre suffit ; en dernier recours, l'heure tombe pendant un
 creneau. None : le rappel s'arrete avant. Aucune heure de la journee n'est supposee : sans
 plage de travail, la nuit est un moment comme un autre (D-T).
+
+Seule une plage DONNEE compte ici, jamais celle que Lorakus propose (planning/proposal.py) :
+une proposition est recalculee sans cesse et glisse avec l'heure, l'utilisateur n'y a rien
+promis. Sa carte confirmee, elle devient une plage donnee, et compte.
 """
 
 from collections.abc import Callable, Sequence
@@ -22,6 +26,7 @@ from typing import Final
 
 from lorakus.core.planning.days import DayFrame
 from lorakus.core.planning.planner import (
+    ASSUMED_MINUTES,
     MIN_SLOT_MINUTES,
     Interval,
     busy_intervals,
@@ -29,7 +34,6 @@ from lorakus.core.planning.planner import (
     round_up,
 )
 from lorakus.core.planning.service import AgendaView
-from lorakus.core.signals.urgency import ASSUMED_MINUTES
 from lorakus.core.signals.verdict import STEP, critical_at
 
 MIN_DELAY: Final = timedelta(hours=1)

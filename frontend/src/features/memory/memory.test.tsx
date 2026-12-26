@@ -40,43 +40,41 @@ function known(id: string, content: string): FakeFact {
   };
 }
 
+/** Assez de souvenirs pour que la recherche s'affiche. */
+function many(): FakeFact[] {
+  return Array.from({ length: 9 }, (_, index) => known(`m${String(index)}`, `Souvenir ${String(index)}`));
+}
+
 describe("mémoire", () => {
-  it("filtre par catégorie et recherche sans tenir compte des accents", async () => {
-    installFakeApi({
-      loggedIn: true,
-      facts: [
-        known("f1", "Joue aux échecs"),
-        { ...known("f2", "Étudie à METU"), category: "studies" },
-        known("f3", "Préfère réviser le soir"),
-      ],
-    });
+  it("range par catégorie, et cherche sans tenir compte des accents", async () => {
+    installFakeApi({ loggedIn: true, facts: [{ ...known("f2", "Étudie à METU"), category: "studies" }, ...many()] });
     renderApp("/memoire");
     const user = userEvent.setup();
-    await screen.findByText("Joue aux échecs");
+    const studies = await screen.findByRole("region", { name: "Études" });
+    expect(within(studies).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(studies).getByText("Étudie à METU")).toBeVisible();
 
-    const filters = within(screen.getByRole("group", { name: "Filtrer par catégorie" }));
-    await user.click(filters.getByRole("button", { name: /^Études/ }));
-    expect(filters.getByRole("button", { name: /^Études/ })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByText("Joue aux échecs")).toBeNull();
-    expect(screen.getByText("Étudie à METU")).toBeVisible();
-
-    await user.click(filters.getByRole("button", { name: /^Tout/ }));
     const search = screen.getByRole("searchbox", { name: "Rechercher dans la mémoire" });
-    await user.type(search, "echecs");
-    await waitFor(() => {
-      expect(screen.queryByText("Étudie à METU")).toBeNull();
-    });
-    expect(screen.getByText("Joue aux échecs")).toBeVisible();
+    await user.type(search, "etudie");
+    expect(within(await screen.findByRole("list", { name: "Résultats" })).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText("Étudie à METU")).toBeVisible();
 
     await user.clear(search);
     await user.type(search, "introuvable");
     expect(await screen.findByText("Aucun souvenir ne correspond.")).toBeVisible();
   });
 
+  it("n'a pas de recherche quand tout se voit d'un coup d'œil", async () => {
+    installFakeApi({ loggedIn: true, facts: [known("f1", "Joue aux échecs")] });
+    renderApp("/memoire");
+    await screen.findByText("Joue aux échecs");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
   it("ajoute les souvenirs proches par le sens sous les résultats exacts", async () => {
     const state = installFakeApi({
       loggedIn: true,
-      facts: [known("f1", "Mon chat s'appelle Mochi"), known("f2", "Mochi adore les croquettes"), known("f3", "Aime le jazz")],
+      facts: [known("f1", "Mon chat s'appelle Mochi"), known("f2", "Mochi adore les croquettes"), known("f3", "Aime le jazz"), ...many()],
       semantic: { animal: ["f1", "f3"], Mochi: ["f1", "f2"] },
     });
     renderApp("/memoire");
@@ -115,8 +113,8 @@ describe("mémoire", () => {
     renderApp("/memoire");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Modifier : Joue aux échecs" }));
-    await user.click(screen.getByRole("button", { name: "Supprimer : Joue aux échecs" }));
+    await user.click(await screen.findByRole("button", { name: "Joue aux échecs" }));
+    await user.click(await screen.findByRole("button", { name: "Supprimer" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Supprimer" }));
 
     await waitFor(() => {
@@ -124,40 +122,60 @@ describe("mémoire", () => {
     });
   });
 
-  it("n'affiche les filtres qu'à partir de deux catégories, sans compteur répété", async () => {
-    installFakeApi({ loggedIn: true, facts: [known("f1", "Joue aux échecs"), known("f2", "Aime le thé")] });
-    renderApp("/memoire");
-    await screen.findByText("Joue aux échecs");
-
-    expect(screen.queryByRole("group", { name: "Filtrer par catégorie" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Mémoire", level: 1 })).toBeVisible();
-  });
-
-  it("replie une catégorie", async () => {
-    installFakeApi({ loggedIn: true, facts: [known("f1", "Joue aux échecs")] });
+  it("corrige un souvenir touché", async () => {
+    const state = installFakeApi({ loggedIn: true, facts: [known("f1", "Joue aux échecs")] });
     renderApp("/memoire");
     const user = userEvent.setup();
-    const header = await screen.findByRole("button", { name: /^Préférences/, expanded: true });
-
-    await user.click(header);
-
-    expect(header).toHaveAttribute("aria-expanded", "false");
+    await user.click(await screen.findByRole("button", { name: "Joue aux échecs" }));
+    const field = await screen.findByLabelText("Texte du souvenir");
+    await user.type(field, " en club");
+    await user.click(screen.getByRole("button", { name: "Habitudes" }));
+    await user.keyboard("{Escape}"); // la question protège la correction
+    await user.click(await screen.findByRole("button", { name: "Rester" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => {
+      expect(state.facts[0]).toMatchObject({ content: "Joue aux échecs en club", category: "habit" });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 
-  it("signale les propositions en attente depuis le chat", async () => {
+  it("au doigt, n'ouvre le clavier que pour un nouveau souvenir", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: media === "(pointer: coarse)",
+      media,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    installFakeApi({ loggedIn: true, facts: [known("f1", "Joue aux échecs"), proposal("f2", "Aime le thé")] });
+    renderApp("/memoire");
+    const user = userEvent.setup();
+
+    for (const name of ["Joue aux échecs", "Corriger"]) {
+      await user.click(await screen.findByRole("button", { name }));
+      expect(await screen.findByLabelText("Texte du souvenir")).not.toHaveFocus();
+      await user.click(screen.getByRole("button", { name: "Fermer" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+    }
+    await user.click(screen.getByRole("button", { name: "Souvenir" }));
+    expect(await screen.findByLabelText("Texte du souvenir")).toHaveFocus();
+  });
+
+  it("signale les propositions en attente depuis Mes choses, puis Réglages", async () => {
     installFakeApi({
       loggedIn: true,
       facts: [proposal("f1", "Préfère réviser le soir")],
     });
     renderApp("/");
+    const user = userEvent.setup();
 
-    const chip = await screen.findByRole("link", {
-      name: "1 souvenir à confirmer",
-    });
-    await userEvent.setup().click(chip);
+    await user.click(await screen.findByRole("link", { name: "Réglages 1 à confirmer" }));
+    await user.click(await screen.findByRole("link", { name: "Mémoire 1 à confirmer" }));
 
     expect(await screen.findByRole("heading", { name: "Mémoire", level: 1 })).toBeVisible();
-    expect(screen.queryByRole("link", { name: /souvenir à confirmer/ })).toBeNull();
   });
 
   it("confirme une proposition, qui passe dans ce que Lorakus sait", async () => {
@@ -180,7 +198,7 @@ describe("mémoire", () => {
     });
     expect(
       screen.getByRole("button", {
-        name: "Modifier : Préfère réviser le soir",
+        name: "Préfère réviser le soir",
       }),
     ).toBeVisible();
   });
@@ -195,10 +213,11 @@ describe("mémoire", () => {
 
     const card = (await screen.findByText("Révise le soir")).closest("li") as HTMLElement;
     await user.click(within(card).getByRole("button", { name: "Corriger" }));
-    const field = within(card).getByLabelText("Texte du souvenir");
+    const sheet = within(await screen.findByRole("dialog", { name: "Corriger le souvenir" }));
+    const field = sheet.getByLabelText("Texte du souvenir");
     await user.clear(field);
     await user.type(field, "Révise après 21 h");
-    await user.click(within(card).getByRole("button", { name: "Confirmer" }));
+    await user.click(sheet.getByRole("button", { name: "Confirmer" }));
 
     await waitFor(() => {
       expect(state.facts[0]).toMatchObject({
@@ -230,14 +249,14 @@ describe("mémoire", () => {
     renderApp("/memoire");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Ajouter un souvenir" }));
+    await user.click(await screen.findByRole("button", { name: "Souvenir" }));
     await user.type(screen.getByLabelText("Texte du souvenir"), "joue aux échecs");
     await user.click(screen.getByRole("button", { name: "Ajouter" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Ce souvenir existe déjà.");
 
     await user.clear(screen.getByLabelText("Texte du souvenir"));
     await user.type(screen.getByLabelText("Texte du souvenir"), "Étudie à METU");
-    await user.selectOptions(screen.getByLabelText("Catégorie"), "studies");
+    await user.click(screen.getByRole("button", { name: "Études" }));
     await user.click(screen.getByRole("button", { name: "Ajouter" }));
 
     await waitFor(() => {
@@ -249,7 +268,6 @@ describe("mémoire", () => {
     const state = installFakeApi({ loggedIn: true });
     renderApp("/memoire");
 
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Réglages de la mémoire" }));
     const toggle = await screen.findByRole("switch", {
       name: "Proposer des souvenirs après mes conversations",
     });
@@ -275,7 +293,7 @@ describe("mémoire", () => {
     renderApp("/memoire");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Réglages de la mémoire" }));
+    await screen.findByText("Joue aux échecs");
     await user.click(screen.getByRole("button", { name: "Tout oublier" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Tout oublier ?" });
     expect(state.facts).toHaveLength(1); // rien avant la confirmation
@@ -295,7 +313,7 @@ describe("mémoire", () => {
     renderApp("/memoire");
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Réglages de la mémoire" }));
+    await screen.findByText("Joue aux échecs");
     await user.click(screen.getByRole("button", { name: "Tout oublier" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Annuler" }));
 

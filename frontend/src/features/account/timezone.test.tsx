@@ -35,7 +35,7 @@ describe("fuseau horaire", () => {
   it("propose le fuseau de l'appareil et ne change rien sans clic", async () => {
     deviceAt("Europe/Istanbul");
     const state = installFakeApi({ loggedIn: true, timezone: "Europe/Paris" });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
 
     const banner = await screen.findByRole("region", {
@@ -72,7 +72,7 @@ describe("fuseau horaire", () => {
   it("retient le refus pour ce fuseau sur cet appareil", async () => {
     deviceAt("Europe/Istanbul");
     const state = installFakeApi({ loggedIn: true, timezone: "Europe/Paris" });
-    const first = renderApp("/");
+    const first = renderApp("/nouvelle");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Garder" }));
     expect(
@@ -82,7 +82,7 @@ describe("fuseau horaire", () => {
     first.unmount();
 
     // Rechargement : pas de nouvelle question pour le meme fuseau...
-    renderApp("/");
+    renderApp("/nouvelle");
     await screen.findByRole("textbox");
     expect(
       screen.queryByRole("region", { name: "Fuseau horaire" }),
@@ -92,7 +92,7 @@ describe("fuseau horaire", () => {
   it("ne montre rien quand l'appareil et le compte sont d'accord", async () => {
     deviceAt("Europe/Paris");
     installFakeApi({ loggedIn: true, timezone: "Europe/Paris" });
-    renderApp("/");
+    renderApp("/nouvelle");
     await screen.findByRole("textbox");
     expect(
       screen.queryByRole("region", { name: "Fuseau horaire" }),

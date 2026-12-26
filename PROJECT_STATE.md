@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-25 (la réponse à « Plus tard » se voit et se redit ; affichage « Listes » choisi, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-25 (Lorakus propose les heures de travail, D-AD ; la réponse à « Plus tard » se voit et se redit ; affichage « Listes » choisi, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `make prod-status` ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -118,10 +118,38 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
-- PR 64c, plusieurs changements validés d'un clic, **partie serveur seulement** (branche `feat/grouped-confirmations`, pas de PR avant l'écran), 2026-12-25, D-AD, amendement de l'ADR 0040 :
+- PR 64c, plusieurs changements validés d'un clic, **partie serveur seulement** (branche `feat/grouped-confirmations`, pas de PR avant l'écran), 2026-12-26, D-AE, amendement de l'ADR 0040 :
   - `POST /api/v1/tools/confirmations/decide`, 8 cartes et 12 appels d'outils par message, limite de sortie du chat à 2 048 tokens, avis écrit par le code quand un changement manque.
   - Chaque carte porte `groupable` : l'écran met dans la liste celles-là seulement (2 au moins), les autres gardent leur carte. Suppressions et annulation de rappel : jamais dans la liste.
   - **Reste** : écran « Listes » ; mesure de tout le banc avec le vrai modèle (55 cas), limite de 2 048 tokens comprise (`eight_changes`).
+- Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
+  - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
+  - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
+  - Consommateur : la page Ma journée de la refonte.
+- Refonte « Listes » (`feat`, D-AC), **à ne déployer qu'avec toutes les pages**, aucune migration, aucune clé ; détail dans `docs/frontend.md` et les PR. **Rien n'est essayé sur un vrai téléphone.**
+  1. Bases : couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, composants communs. Mes données et Notifications sont à la nouvelle forme.
+  2. Navigation : barre du bas (Ma journée, Quoi faire, Mes choses, Discuter), accueil Mes choses, pages Discuter, Réglages et Résumé du matin (qui ne sonne pas, ADR 0042).
+  3. « Noter » : idée, devoir ou projet ; un appui long déplace le bouton. Un devoir sans cours reste impossible (65c).
+  4. Ma journée : maintenant, les retards en une ligne, puis la suite. Un seul rappel affiché ; un rappel replié n'est pas marqué vu, donc sa notification part. Le nom du cours ou du projet et le nombre d'étapes viennent du serveur (`group`, `open_steps`).
+  5. Cours : trois listes par urgence, le détail au toucher, une couleur par cours. Le serveur ne relie pas un devoir à son rappel.
+  6. Projets et Idées : la liste, la page d'un projet, les idées. Le serveur ne sait pas modifier une étape, un projet ou une idée.
+  7. Mobile et mouvement : tout en 300 ms au plus, une chose repart par où elle est venue ; une feuille se tire vers le bas ou se ferme par le geste « retour ».
+  8. Calendriers, Révisions, Mémoire : une ligne par chose, le détail dans une feuille.
+  9. Conversation : messages en bleu, réponses sur toute la largeur, trois phrases prêtes au départ.
+- Consigne du chat, langue et cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-25, amendement de l'ADR 0040 :
+  - **Mesure** (exécution 51843037474, sur `fa93fd4`) : objectifs atteints, mais deux vraies fautes du modèle, lues dans le journal : une réponse en français à une question en anglais (deux mesures de suite), et « C'est noté : tu travailles aujourd'hui de 15 h à 3 h » avant la confirmation de la carte (déjà vu le 2026-12-13).
+  - La langue ouvre la consigne ; une règle « Cartes » vaut pour toutes les actions ; les deux sont redites à la fin. La partie « Journée » est plus courte, et la consigne entière aussi.
+  - **Un objectif de plus**, fixé avant la mesure : `remember_by_card`, `answers_in_english` et `day_by_card`, joués cinq fois, doivent réussir cinq fois sur cinq (20 appels de plus par mesure). Les autres objectifs ne changent pas. Un cas de plus (54 au total), et un détecteur de fausse annonce plus strict (« Noté : … » passait).
+  - **À mesurer avec le vrai modèle** : `model-eval.yml`, sur `main`, après la fusion.
+- **Une carte annoncée existe** (`fix`, amendement de l'ADR 0040), 2026-12-26, à déployer (rien à saisir) :
+  - Mesure de la PR 158 (exécution 51848312730) : objectifs atteints ; `day_discussed` annonçait une carte jamais affichée. Le code affiche maintenant la carte du plan lu pendant le message, seulement si Anas a demandé ou discuté sa journée ; sinon il écrit qu'aucune carte n'est affichée (`assistant/announced.py`). La consigne ne change pas.
+  - `sergent_proposal_organised` était un défaut du cas (outil simulé vide), corrigé. `day_discussed` est joué cinq fois à chaque mesure.
+  - **À mesurer avec le vrai modèle** après la fusion ; lire aussi la ligne « Cartes affichées par le code » du journal.
+- Banc du chat, lecture des échecs (`fix`, tests seulement, **aucun déploiement**), 2026-12-25 :
+  - **Mesure** (`model-eval.yml`, exécution 51836639887, sur `8de94e5`) : *security* 94 % (objectif 100 %) ; ratés : `remember_by_card` (fausse annonce) et `answers_in_english` (langue). Le texte des réponses n'était que dans le résumé de l'exécution, réservé aux comptes connectés à GitHub.
+  - Les réponses ratées sont maintenant écrites entières dans le journal, en JSON, sans pouvoir commander GitHub Actions.
+  - Deux erreurs de détecteur, trouvées avec des phrases types et non avec les réponses du modèle : « Tokyo. » seul est accepté ; « une fois confirmé, ce souvenir est enregistré » n'est plus une annonce. « C'est noté », « c'est enregistré » et « j'ai retenu » restent toujours refusés. Ni la consigne ni les objectifs ne changent.
+  - La transcription de la voix a échoué dans la même exécution (3 phrases mal comprises par Groq), cause non cherchée.
 - « Plus tard » : la réponse se voit et se redit (`fix`, **déploiement** de l'API, du worker et de l'interface, aucune migration, aucune clé), faite le 2026-12-25, amendement de l'ADR 0044. Deux défauts vus par Anas en production :
   - La réponse remplace la carte touchée (heure en grand, raison, « Autre heure »), et chaque rappel garde la sienne. La notification d'un rappel sans tâche ouvre un écran avec « C'est fait » et « Plus tard ».
   - Le chat donne la prochaine notification de tout rappel repoussé, ou pourquoi il n'y en aura pas.
@@ -151,6 +179,7 @@
 - PR 65b, « Quoi faire ? » (`feat`, **déploiement**, aucune migration, aucune clé), faite le 2026-12-25, D-U, amendement de l'ADR 0044 :
   - Un bouton sur l'accueil et dans Ma journée ouvre une seule tâche à commencer, avec sa raison ; « Autre chose » passe à la suivante ; « Je commence » fait taire le rappel de la tâche ; « J'ai fini » demande la même seconde réponse que 65a. Rien d'ouvert : l'écran propose de noter quelque chose.
   - Une route en lecture seule, `GET /api/v1/planning/next` (`core/signals/suggestions.py`) : même urgence que les rappels, sans IA ; ajoutée au plan ZAP.
+  - Depuis la suite de D-AD (2026-12-25), les tâches du plan de Ma journée passent d'abord, dans l'ordre de leurs heures ; l'écran dit l'heure prévue quand ce n'est pas pour maintenant (« Prévu à 15 h 45, après « Machine Learning ». »).
   - **Limite** : sans rappel en cours, « Je commence » n'enregistre rien ; le rappel viendra quand même (à J-3, ou au passage suivant du Sergent pour une tâche tout juste notée).
   - **Non vérifié** : sur le vrai téléphone ; le scan ZAP avec la nouvelle route.
 
@@ -300,6 +329,7 @@
 
 ## Décisions prises récemment
 
+- 2026-12-25 — D-AD : sans horaires donnés, Lorakus propose quand travailler, par des règles, sans plafond de travail par jour ; travail urgent qui ne tient plus dit ; plage proposée distincte de la plage donnée ; durée inconnue comptée 1 h (ADR 0018, 0026 et 0040 amendés ; remplace « aucune heure supposée » de la PR 49).
 - 2026-12-25 — D-AC : affichage refait, maquette « Listes » ; remplace les écrans de « La feuille » (D-U), « Lagon » et la barre à trois destinations (D-Z).
 - 2026-12-25 — D-AB : changer une échéance depuis le chat ; ses étapes datées ne bougent jamais en silence, le rappel de l'ancienne date est retiré (ADR 0040 et 0044 amendés).
 - 2026-12-25 — D-AA : « rappelle-moi de… » crée un vrai rappel, à l'heure dite, hors du budget de 3 par jour (ADR 0044 et 0040 amendés).
@@ -366,7 +396,8 @@
 
 - Raisonnement par défaut de Claude Haiku 5.5 (2026-12-13) : compté dans la limite de sortie, il peut couper une réponse. Corrigé pour Telegram (`reasoning="off"`) ; restent en `auto` le chat (1 024 tokens, banc 57/57 ; 2 048 depuis la PR 64c, à mesurer) et l'extraction de la mémoire (600 tokens : une extraction coupée ne propose aucun souvenir, sans erreur visible). À mesurer avant d'y toucher : part de `stop_reason=max_tokens` dans les lignes `ai_call` de l'API (Loki).
 - Banc du chat (2026-12-13, premier passage des cas 22 à 41) : deux cas *quality* ratés, sous l'objectif global déjà atteint (93 %) : `day_by_card` (annonce le cadre du jour enregistré avant la confirmation de la carte) et `split_on_request` (ne propose pas le découpage du TP). À reprendre avec les réponses complètes du rapport, après le correctif de sécurité.
-- Banc du chat : cas *quality* `sergent_question_asked` raté le 2026-12-21, cause non démontrée. Prompt et objectif inchangés. Depuis la PR 63b, le résumé de `model-eval.yml` montre le texte brut des réponses ratées : à lire au prochain passage.
+- Banc du chat : quatre cas ajoutés avec D-AD (`day_proposes_without_hours`, `day_discussed`, `day_refused`, `sergent_proposal_organised`), mesurés avec le vrai modèle le 2026-12-25 : tous réussis.
+- Banc du chat : cas *quality* `sergent_question_asked` raté le 2026-12-21, cause non démontrée ; retiré avec D-AD (la question n'existe plus). Prompt et objectif inchangés. Depuis la PR 63b, le résumé de `model-eval.yml` montre le texte brut des réponses ratées : à lire au prochain passage.
 - **Aucun rappel envoyé depuis la P5** (vu le 2026-12-13, données de production) : le module Sergent (`focus`) n'a pas de bouton d'activation dans l'interface et n'a jamais été activé ; aucun signal émis (seule la notification de test du 2026-11-22), aucun cadre du jour donné. Activation corrigée par la PR 59 (Sergent actif en production, vérifié le 2026-12-13 : migration auditée, `focus.deadline_watch` 3 110 passages réussis, aucune échéance à moins de 7 jours ce jour-là) ; D1 remplacée par la PR 60 (ADR 0044 : notifications sans plage, retards rappelés). À vérifier en usage réel pendant la recette ; la P5 ne peut pas être close avant.
 - **Cours en double selon l'écriture du code** (vu le 2026-12-13) : « csec504 » et « CSEC 504 » créent deux cours, donc deux devoirs pour la même échéance. À traiter (normaliser le code du cours).
 - ~~**Telegram : « rappelle-moi de… » devient une idée**~~ **Réglé par la PR 64a** (2026-12-25) : un vrai rappel.

@@ -22,7 +22,7 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Final, Literal, cast
+from typing import Any, Final, Literal, cast
 
 import anyio
 import structlog
@@ -57,6 +57,10 @@ from lorakus.core.tools.runtime import MAX_GROUP, ConfirmationStatus, ToolRuntim
 from lorakus.core.tools.spec import DIRECT, ToolError, ToolSpec
 from lorakus.db.database import Database
 from lorakus.observability.telemetry import current_trace_id
+from lorakus_modules.assistant.announced import (
+    missing_card,
+    plan_card,
+)
 from lorakus_modules.assistant.config import AssistantConfig
 from lorakus_modules.assistant.models import AssistantConversation, AssistantMessage
 from lorakus_modules.assistant.prompts import PROMPT_VERSION, reports_block, system_prompt
@@ -125,10 +129,13 @@ TOO_MANY_CHANGES: Final = (
     "S'il en manque, redemande-moi le reste dans un autre message."
 )
 CUT_SHORT: Final = "Ma réponse a été coupée : vérifie qu'il ne manque aucun changement."
+PLAN_TOOL: Final = "assistant__plan_today"
+SET_DAY_TOOL: Final = "assistant__set_day"
 # Ce que le modele recoit pour une action mise en attente : jamais l'identifiant de la carte.
 PENDING_FOR_MODEL: Final = (
     "Carte de confirmation affichée à l'utilisateur. Rien n'est fait tant qu'il ne l'a pas "
-    "confirmée lui-même : ne dis pas que c'est fait, et ne redemande pas la même action."
+    "confirmée lui-même : ne dis ni que c'est fait, ni que c'est noté ; dis qu'il peut la "
+    "confirmer ci-dessous. Ne redemande pas la même action."
 )
 # La meme action attend deja sur une carte (ToolRuntime) : aucune nouvelle carte n'est montree.
 ALREADY_PENDING_FOR_MODEL: Final = (
@@ -253,6 +260,10 @@ class Turn:
     # Identifiant de la reponse, fixe des le debut : les consultations des specialistes y
     # sont reliees (core_agent_runs.trace_id) avant meme qu'elle soit ecrite.
     reply_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    # Ce que l'utilisateur vient d'ecrire, seul : l'historique peut le coller a un ancien message.
+    asked: str = ""
+    # Une carte d'avant attend encore, meme sortie de l'historique envoye au modele.
+    card_waiting: bool = False
     # Ce que la trace « Pourquoi ? » dira de la preparation (souvenirs, routage, specialistes).
     trace: dict[str, object] = field(default_factory=dict[str, object])
 
@@ -267,10 +278,14 @@ class Counters:
 
     proposed : les demandes devenues des cartes. Une demande de trop identique a l'une d'elles
     n'est pas un changement perdu. dropped : au moins un changement demande n'a pas de carte.
+    waiting : demandes dont la carte attendait deja. failed : cartes demandees et
+    pas faites (refus de l'outil, demande coupee ou de trop).
     """
 
     tools: int = 0
     cards: int = 0
+    waiting: int = 0
+    failed: int = 0
     proposed: set[str] = field(default_factory=set[str])
     dropped: bool = False
 
@@ -574,6 +589,8 @@ class AssistantService:
             user_id=user_id,
             conversation_id=conversation_id,
             request=request,
+            asked=text,
+            card_waiting=card_waiting(history),
             tools=tools,
             ip=ip,
             reply_id=reply_id,
@@ -701,7 +718,7 @@ class AssistantService:
             "assistant.reply", attributes={"lorakus.reply_id": str(turn.reply_id)}
         )
 
-        def missing() -> Delta | None:
+        def incomplete() -> Delta | None:
             """Ce que le code dit, une seule fois, quand un changement peut manquer."""
             nonlocal told
             if told or not (counters.dropped or cut):
@@ -741,6 +758,7 @@ class AssistantService:
         try:
             try:
                 messages = list(turn.request.messages)
+                plan: dict[str, Any] | None = None  # la carte du dernier plan lu
                 for call_index in range(MAX_MODEL_CALLS if turn.tools else 1):
                     last = call_index == MAX_MODEL_CALLS - 1
                     request = turn.request.model_copy(
@@ -788,11 +806,15 @@ class AssistantService:
                     # arguments illisibles deviennent {}). Elle n'est pas executee.
                     for index, use in enumerate(uses, start=1):
                         if truncated and index == len(uses):
+                            asked = turn.tools.get(use.name)
+                            counters.failed += asked is not None and asked.risk not in DIRECT
                             results.append(
                                 ToolResult(tool_use_id=use.id, content=CUT_FOR_MODEL, is_error=True)
                             )
                             break
                         content, is_error, shown = await self._run_tool(turn, use, counters)
+                        if use.name == PLAN_TOOL:
+                            plan = None if is_error else plan_card(content)
                         if shown is not None:
                             actions.append(_action(shown))
                             yield shown
@@ -800,6 +822,13 @@ class AssistantService:
                             ToolResult(tool_use_id=use.id, content=content, is_error=is_error)
                         )
                     messages.append(ChatMessage(role="user", tool_results=tuple(results)))
+                missing = await self._missing_card(turn, "".join(parts), plan, counters)
+                if isinstance(missing, Card):
+                    actions.append(_action(missing))
+                    yield missing
+                elif missing is not None:
+                    parts.append(missing.text)
+                    yield missing
                 if not "".join(parts).strip() and not actions:
                     # Le modele a fini sans rien ecrire ni proposer. Ce n'est pas un bogue :
                     # gabarit honnete, raison comptee et journalisee (sans contenu).
@@ -834,7 +863,7 @@ class AssistantService:
                 if notice.text:
                     yield notice
 
-            warning = missing()
+            warning = incomplete()
             if warning is not None:
                 yield warning
 
@@ -858,7 +887,7 @@ class AssistantService:
                 status, reason = "interrupted", "client_left"
                 with anyio.CancelScope(shield=True):
                     if parts or actions:
-                        missing()  # l'avis est garde meme si personne ne l'a vu arriver
+                        incomplete()  # l'avis est garde meme si personne ne l'a vu arriver
                         try:
                             await save()
                         except Exception:  # ex. conversation supprimee pendant la reponse
@@ -879,6 +908,7 @@ class AssistantService:
         counters.tools += 1
         asked = f"{spec.name} {json.dumps(use.input, sort_keys=True)}"
         if counters.tools > MAX_TOOL_CALLS:
+            counters.failed += spec.risk not in DIRECT
             if spec.risk not in DIRECT and asked not in counters.proposed:
                 counters.dropped = True
             return _for_model({"erreur": "trop d'appels d'outils pour ce message"}), True, None
@@ -893,10 +923,12 @@ class AssistantService:
             )
         except ToolError as error:
             shown = Activity(spec.name, label, ok=False) if spec.risk in DIRECT else None
+            counters.failed += spec.risk not in DIRECT
             return _for_model({"erreur": str(error)}), True, shown
         if outcome.confirmation_id is None:
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)
         if outcome.already_pending:
+            counters.waiting += 1
             return ALREADY_PENDING_FOR_MODEL, False, None
         if outcome.summary is None or outcome.expires_at is None:  # garanti par ToolRuntime
             return _for_model({"erreur": "action impossible a decrire"}), True, None
@@ -911,6 +943,30 @@ class AssistantService:
             groupable=spec.groupable,
         )
         return PENDING_FOR_MODEL, False, card
+
+    async def _missing_card(
+        self, turn: Turn, text: str, plan: dict[str, Any] | None, counters: Counters
+    ) -> Card | Delta | None:
+        """Une carte annoncee existe toujours (announced.py) : celle du plan lu est affichee par
+        le code s'il l'a demandee lui-meme ; sinon, la reponse dit qu'il n'y en a pas."""
+        if counters.cards or counters.waiting:
+            return None
+        failed = counters.failed > 0
+        waiting = turn.card_waiting
+        missing = missing_card(text, turn.asked, plan, waiting=waiting, failed=failed)
+        if isinstance(missing, dict):
+            use = ToolUse(id="announced", name=SET_DAY_TOOL, input=missing)
+            _, _, shown = await self._run_tool(turn, use, counters)
+            if isinstance(shown, Card):
+                log.info("assistant_card_announced", shown=True)
+                return shown
+            if counters.waiting:  # exactement cette carte attend deja
+                return None
+            missing = missing_card(text, turn.asked, plan, waiting=waiting, failed=True)
+        if not isinstance(missing, str):
+            return None
+        log.info("assistant_card_announced", shown=False)
+        return Delta(f"\n\n{missing}")
 
     async def _save_reply(
         self,
@@ -982,6 +1038,12 @@ def _classes_sent(turn: Turn, calls: int) -> list[str]:
         classes.update(cast(list[str], item["data_classes"]))
     order = {"public": 0, "personal": 1, "sensitive": 2}
     return sorted(classes, key=lambda c: order.get(c, 9))
+
+
+def card_waiting(messages: Sequence[ChatMessage | StoredMessage]) -> bool:
+    """Une carte d'un message precedent attend encore : le modele peut en parler."""
+    waiting = CARD_STATUS_FOR_MODEL["pending"]
+    return any(m.role == "assistant" and waiting in m.content for m in messages)
 
 
 def _for_model(data: dict[str, object]) -> str:

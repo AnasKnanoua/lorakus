@@ -1,12 +1,15 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "@tanstack/react-router";
-import { Trash2 } from "lucide-react";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { ChevronDown, SquarePen } from "lucide-react";
 import { useState } from "react";
 
 import { deleteConversation, type ReplyStatus } from "@/api/assistant";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 import { conversationQuery } from "@/lib/queries";
 import { displayTitle } from "@/lib/titles";
+import { touchScreen } from "@/lib/touch";
 
 import { Composer } from "./Composer";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -27,13 +30,15 @@ export function ConversationScreen() {
   const live = useLiveTurn(conversationId);
   const budgetWarning = useBudgetWarning();
   const busy = live?.status === "streaming";
+  const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const title = displayTitle(conversation.data?.title ?? "");
 
   async function remove() {
     await deleteConversation(conversationId);
     queryClient.removeQueries({ queryKey: ["assistant", "conversation", conversationId] });
     await queryClient.invalidateQueries({ queryKey: ["assistant", "conversations"] });
-    await navigate({ to: "/" });
+    await navigate({ to: "/discussions" });
   }
 
   if (conversation.isError) {
@@ -54,19 +59,31 @@ export function ConversationScreen() {
     <div className="relative flex min-h-0 flex-1 flex-col">
       <TopBar
         actions={
-          <Button
-            variant="quiet"
-            size="icon"
-            aria-label="Supprimer la conversation"
-            onClick={() => {
-              setConfirming(true);
-            }}
+          <Link
+            to="/nouvelle"
+            aria-label="Nouvelle conversation"
+            className={buttonVariants({ variant: "quiet", size: "icon" })}
           >
-            <Trash2 aria-hidden="true" className="!size-[18px]" />
-          </Button>
+            <SquarePen aria-hidden="true" className="text-accent" />
+          </Link>
         }
       >
-        <h1 className="truncate text-[0.9375rem] font-medium text-ink-muted">{displayTitle(conversation.data?.title ?? "")}</h1>
+        {/* Le titre ouvre ce qu'on peut faire de la conversation : une icône de moins à l'écran. */}
+        {title && (
+          <h1 className="min-w-0">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              className="flex h-12 max-w-full items-center gap-1 rounded-full pr-2 font-semibold"
+              onClick={() => {
+                setOpen(true);
+              }}
+            >
+              <span className="truncate">{title}</span>
+              <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-ink-muted" />
+            </button>
+          </h1>
+        )}
       </TopBar>
 
       {budgetWarning && (
@@ -103,9 +120,8 @@ export function ConversationScreen() {
           </>
         )}
         {live?.status === "error" && (
-          <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">
-            La réponse n'a pas pu être reçue. Vérifie ta connexion ; ton message est conservé
-            ci-dessus s'il a été enregistré.
+          <p role="alert" className="rounded-card bg-danger-soft p-4 text-danger">
+            La réponse n'est pas arrivée. Vérifie ta connexion. Ton message est ci-dessus s'il a été enregistré.
           </p>
         )}
       </MessageList>
@@ -113,22 +129,30 @@ export function ConversationScreen() {
       <Composer
         onSend={(text) => void startReply(queryClient, conversationId, text)}
         busy={busy}
-        autoFocus
-        footer={
-          <p className="mt-2 text-center text-xs text-ink-faint">
-            Lorakus peut se tromper. Vérifie les informations importantes.
-          </p>
-        }
+        autoFocus={!touchScreen()} // au doigt, le clavier cacherait ce qu'on vient lire
       />
 
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        title="Supprimer cette conversation ?"
-        description="Elle sera effacée définitivement, avec tous ses messages."
-        confirmLabel="Supprimer la conversation"
-        onConfirm={remove}
-      />
+      <Dialog.Root open={open} onOpenChange={setOpen}>
+        <Sheet title={title}>
+          <Button
+            variant="danger-quiet"
+            className="mt-4 w-full"
+            onClick={() => {
+              setConfirming(true);
+            }}
+          >
+            Supprimer la conversation
+          </Button>
+          <ConfirmDialog
+            open={confirming}
+            onOpenChange={setConfirming}
+            title="Supprimer cette conversation ?"
+            description="Elle sera effacée définitivement, avec tous ses messages."
+            confirmLabel="Supprimer"
+            onConfirm={remove}
+          />
+        </Sheet>
+      </Dialog.Root>
     </div>
   );
 }

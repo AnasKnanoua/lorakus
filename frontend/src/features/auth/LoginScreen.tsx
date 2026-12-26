@@ -53,7 +53,6 @@ export function LoginScreen() {
 
   return (
     <main className="relative flex min-h-full items-center justify-center overflow-hidden px-5 py-12">
-      <div className="aurora" aria-hidden="true" />
       <form
         onSubmit={(event) => void submit(event)}
         className="relative w-full max-w-[380px] animate-fade-up space-y-6"
@@ -75,6 +74,7 @@ export function LoginScreen() {
             <Input
               id={ids.email}
               type="email"
+              enterKeyHint="next"
               autoComplete="username"
               required
               value={email}
@@ -90,6 +90,7 @@ export function LoginScreen() {
             <Input
               id={ids.password}
               type="password"
+              enterKeyHint={needsCode ? "next" : "go"}
               autoComplete="current-password"
               required
               value={password}
@@ -106,6 +107,7 @@ export function LoginScreen() {
               <Input
                 id={ids.code}
                 inputMode="numeric"
+                enterKeyHint="go"
                 autoComplete="one-time-code"
                 required
                 autoFocus

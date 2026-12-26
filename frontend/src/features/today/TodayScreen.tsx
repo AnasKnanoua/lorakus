@@ -1,266 +1,335 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useId, useState, type ReactNode } from "react";
+import { ChevronRight, Sparkles } from "lucide-react";
+import { useState } from "react";
 
-import {
-  clearDay,
-  type AgendaEntry,
-  type DayBreak,
-  type DayFrame,
-  type PlanBlock,
-  type PlannedTask,
-  type Today,
-} from "@/api/planning";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { clearDay, type DayFrame, type PlannedTask, type Today } from "@/api/planning";
+import { Button } from "@/components/ui/button";
+import { Fold, Group, KINDS, List, RowTime, TaskRow, type Kind } from "@/components/ui/list";
+import { Page } from "@/components/ui/page";
+import { Sheet } from "@/components/ui/sheet";
+import { usePlace } from "@/features/capture/place";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { TopBar } from "@/features/chat/layout";
 import { useStartConversation } from "@/features/chat/startConversation";
 import { cn } from "@/lib/cn";
-import { clockTime, duration, longDate, relativeDay } from "@/lib/format";
-import { todayQuery } from "@/lib/queries";
-import { NAV_ITEMS } from "@/navigation";
+import { clockTime, duration, longDate, shortDay } from "@/lib/format";
+import { hues } from "@/lib/hues";
+import { coursesQuery, projectsQuery, todayQuery } from "@/lib/queries";
 
-import { Briefing } from "./Briefing";
+import { blocks, elapsed, names, splitDay, type Moment } from "./moments";
 import { Reminders } from "./Reminders";
+import { TaskSheet, type OpenTask } from "./TaskSheet";
 
-/** Premier message envoyé par « Organiser ma journée avec Lorakus ». */
+/** Premier message envoyé par « Organiser ». */
 export const ORGANISE_MESSAGE = "Organise ma journée.";
 
 /**
- * Page « Ma journée » (PR 47 et 49, docs/frontend.md) : le cadre du jour, l'agenda et le plan
- * proposé sur une seule ligne de temps, puis ce qu'il faut estimer, ce qui ne tient pas, les
- * retards et les échéances de la semaine. Le plan est une proposition du serveur, recalculée
- * à chaque lecture et jamais écrite dans l'agenda. Aucune heure n'est supposée : sans cadre,
- * rien n'est placé, et la page propose d'en parler à Lorakus. Jour, heures et retards viennent
- * du serveur (fuseau du compte).
+ * Ma journée (PR 47 et 49, D-AC) : ce qui se passe maintenant, les retards en une ligne, puis la
+ * suite dans l'ordre des heures, agenda et travail proposé mêlés. Le reste est replié. Le plan
+ * est une proposition du serveur, recalculée à chaque lecture et jamais écrite dans l'agenda ;
+ * sans horaires donnés, il en choisit (`frame.proposed`, D-AD) et sa phrase (`note`) le dit.
+ * Jour, heures et retards viennent du serveur (fuseau du compte).
  */
 export function TodayScreen() {
   const today = useQuery(todayQuery);
+  const day = today.data && longDate(today.data.day);
   return (
     <>
       <TopBar />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-24 sm:px-6">
-          <header className="flex items-start justify-between gap-3 pt-2 pb-6">
-            <div className="min-w-0">
-              <h1 className="text-2xl font-semibold">Ma journée</h1>
-              <p className="mt-1 text-sm text-ink-faint first-letter:uppercase">
-                {today.data ? longDate(today.data.day) : " "}
-              </p>
-            </div>
-            <Link to="/maintenant" className={cn(buttonVariants({ variant: "secondary" }), "h-11")}>
-              Quoi faire ?
-            </Link>
-          </header>
-          {today.isPending ? (
-            <p className="text-sm text-ink-faint" aria-busy="true">
-              Chargement…
-            </p>
-          ) : today.isError ? (
-            <p role="alert" className="text-danger">
-              Impossible de charger ta journée. Réessaie dans un instant.
-            </p>
-          ) : (
-            <Day data={today.data} />
-          )}
-        </div>
-      </div>
+      <Page title="Ma journée" lead={day ? day.charAt(0).toUpperCase() + day.slice(1) : " "}>
+        {today.isPending ? (
+          <p className="text-ink-muted" aria-busy="true">
+            Chargement…
+          </p>
+        ) : today.isError ? (
+          <p role="alert" className="text-danger">
+            Impossible de charger ta journée. Réessaie dans un instant.
+          </p>
+        ) : (
+          <Day data={today.data} />
+        )}
+      </Page>
     </>
   );
 }
 
-type Moment =
-  | { kind: "event"; at: string; end: string; entry: AgendaEntry }
-  | { kind: "break"; at: string; pause: DayBreak }
-  | { kind: "block"; at: string; block: PlanBlock };
-
 function Day({ data }: { data: Today }) {
+  const [open, setOpen] = useState<OpenTask | null>(null);
+  const { past, live, next } = splitDay(data);
   const allDay = data.agenda.filter((e) => e.all_day);
-  const moments: Moment[] = [
-    ...data.agenda.flatMap((entry): Moment[] =>
-      // Une journee entiere n'a pas d'heures : elle est au-dessus, pas dans le deroule.
-      entry.starts_at && entry.ends_at
-        ? [{ kind: "event", at: entry.starts_at, end: entry.ends_at, entry }]
-        : [],
-    ),
-    ...(data.frame?.breaks ?? []).map((pause): Moment => ({ kind: "break", at: pause.starts_at, pause })),
-    ...data.plan.map((block): Moment => ({ kind: "block", at: block.starts_at, block })),
-  ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
-
-  const frame = data.frame;
-  const over = frame?.ends_at != null && new Date(frame.ends_at).getTime() <= new Date(data.generated_at).getTime();
+  const planned = new Set(data.plan.map((b) => b.task.id));
+  const late = data.overdue.filter((t) => !planned.has(t.id)); // les autres sont déjà dans la suite
+  const line = (m: Moment) => (
+    <MomentLine key={`${m.kind}-${m.start}-${titleOf(m)}`} moment={m} timeZone={data.timezone} onOpen={setOpen} />
+  );
   return (
-    <div className="flex flex-col gap-7">
+    <>
       <Reminders timeZone={data.timezone} />
-      <Briefing today={data.day} timeZone={data.timezone} />
-      <FrameBar data={data} />
-      <Section title="Déroulé">
-        {allDay.length > 0 && (
-          <ul aria-label="Toute la journée" className="flex flex-wrap gap-2 px-3 pb-2">
+      {(live !== undefined || late.length > 0 || data.warning !== null) && (
+        <div className="flex flex-col gap-3">
+          {live && <Live moment={live} data={data} onOpen={setOpen} />}
+          {data.warning && <p className="rounded-card bg-danger-soft px-4.5 py-3.5 text-danger">{data.warning}</p>}
+          {late.length > 0 && <Late tasks={late} onOpen={setOpen} />}
+        </div>
+      )}
+      <Group title={live ? "Ensuite" : "Aujourd'hui"} help={<Frame data={data} />}>
+        {next.length + allDay.length > 0 ? (
+          <List label="La suite de la journée">
             {allDay.map((entry) => (
-              <li key={entry.title} className="rounded-full bg-raised px-3 py-1 text-sm text-ink-muted">
-                {entry.title}
-              </li>
+              <Line key={entry.title} title={entry.title} time="journée" kind="plain" />
             ))}
-          </ul>
-        )}
-        {moments.length === 0 ? (
-          <p className="px-3 text-base text-ink-muted">
-            {frame?.off
-              ? "Pas de travail aujourd'hui : rien n'est proposé."
-              : over
-                ? "Ta plage de travail est finie."
-                : frame === null
-                  ? "Rien dans ton agenda aujourd'hui."
-                  : "Rien de prévu aujourd'hui."}
-          </p>
+            {next.map(line)}
+          </List>
         ) : (
-          <ol aria-label="Déroulé de la journée" className="flex flex-col gap-0.5">
-            {moments.map((moment) =>
-              moment.kind === "event" ? (
-                <EventLine
-                  key={`e-${moment.at}-${moment.entry.title}`}
-                  entry={moment.entry}
-                  start={moment.at}
-                  end={moment.end}
-                  data={data}
-                />
-              ) : moment.kind === "break" ? (
-                <BreakLine key={`p-${moment.at}`} pause={moment.pause} timeZone={data.timezone} />
-              ) : (
-                <BlockLine key={`b-${moment.at}`} block={moment.block} timeZone={data.timezone} />
-              ),
-            )}
-          </ol>
-        )}
-        {frame?.off && moments.length > 0 && (
-          <p className="px-3 pt-3 text-sm text-ink-faint">Pas de travail aujourd'hui : rien n'est proposé.</p>
-        )}
-        {data.plan.length > 0 && (
-          <p className="px-3 pt-3 text-sm text-ink-faint">
-            Travail proposé : {duration(data.planned_minutes)}. Rien n'est ajouté à ton agenda.
+          <p className="px-4 text-ink-muted">
+            {past.length > 0 || live ? "Plus rien de prévu aujourd'hui." : "Rien de prévu aujourd'hui."}
           </p>
         )}
-      </Section>
-
-      {data.unestimated.length > 0 && (
-        <Section title="À estimer">
-          <TaskList
-            label="À estimer"
-            items={data.unestimated.map((task) => ({
-              task,
-              detail: ["durée inconnue", dueText(task)].filter(Boolean).join(" · pour "),
-            }))}
-          />
-          <p className="px-3 pt-2 text-sm text-ink-faint">
-            Sans durée, une tâche n'est jamais placée. Dis à Lorakus combien de temps elle te prendra, ou
-            demande-lui de l'estimer.
-          </p>
-        </Section>
+      </Group>
+      {data.tomorrow && data.tomorrow.plan.length > 0 && (
+        <Group title="Demain">
+          <List label="Demain">{blocks(data.tomorrow.plan).map(line)}</List>
+        </Group>
       )}
-
-      {data.unplanned.length > 0 && (
-        <Section title="Pas de place aujourd'hui">
-          <TaskList
-            label="Pas de place aujourd'hui"
-            items={data.unplanned.map((left) => ({
-              task: left.task,
-              detail: `reste ${duration(left.minutes)}`,
-            }))}
-          />
-        </Section>
+      {past.length + data.unplanned.length + data.upcoming.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <Fold title="Déjà passé" count={past.length}>
+            {past.map(line)}
+          </Fold>
+          <Fold
+            title="À finir un autre jour"
+            count={data.unplanned.length}
+            help="Ça ne tient pas aujourd'hui. Lorakus le reproposera, tu n'as rien à faire."
+          >
+            {data.unplanned.map(({ task, minutes }) => (
+              <TaskLine key={task.id} task={task} detail={`reste ${duration(minutes)}`} onOpen={setOpen} />
+            ))}
+          </Fold>
+          <Fold title="7 prochains jours" count={data.upcoming.length}>
+            {data.upcoming.map((task) => (
+              <TaskLine key={task.id} task={task} time={dueSoon(task)} onOpen={setOpen} />
+            ))}
+          </Fold>
+        </div>
       )}
+      <Organise />
+      <TaskSheet
+        open={open}
+        onClose={() => {
+          setOpen(null);
+        }}
+      />
+    </>
+  );
+}
 
-      {data.overdue.length > 0 && (
-        <Section title="En retard">
-          <TaskList
-            label="En retard"
-            items={data.overdue.map((task) => ({ task, detail: dueText(task), danger: true }))}
-          />
-        </Section>
+function titleOf(m: Moment): string {
+  return m.kind === "event" ? m.entry.title : m.kind === "break" ? m.pause.label : names(m.block.task).title;
+}
+
+/** La couleur d'une tâche : celle de son cours ou de son projet, la même que dans leur page ; sinon gris. */
+function useKindOf(): (task: PlannedTask) => Kind {
+  const courses = useQuery(coursesQuery).data ?? [];
+  const projects = useQuery({ ...projectsQuery("active"), refetchInterval: false }).data ?? [];
+  const given = new Map([...hues(courses.map((c) => c.id)), ...hues(projects.map((p) => p.id))]);
+  return ({ module, group }) =>
+    (group && given.get(group.id)) ?? (module === "projects" ? "project" : module === "academic" ? "course" : "plain");
+}
+
+function dueSoon(task: PlannedTask): string {
+  return task.due_on === null || task.days_left === null ? "" : shortDay(task.due_on, task.days_left);
+}
+
+const LINE =
+  "relative flex min-h-15.5 items-center before:absolute before:inset-x-0 before:left-13 before:top-0 before:h-px before:bg-line first:before:hidden";
+
+/** Un créneau ou une pause : un trait à gauche, rien à toucher. */
+function Line({ title, detail, time, kind }: { title: string; detail?: string | null; time: string; kind: "accent" | "plain" }) {
+  return (
+    <li className={LINE}>
+      <span
+        aria-hidden="true"
+        className={cn("mr-5.5 ml-6 h-8.5 w-[5px] shrink-0 rounded-full", kind === "accent" ? "bg-accent" : "bg-kind-plain")}
+      />
+      <span className="min-w-0 flex-1 py-2.5">
+        <span className="block font-medium [overflow-wrap:anywhere]">{title}</span>{" "}
+        {detail && <span className="block text-sm text-ink-muted [overflow-wrap:anywhere]">{detail}</span>}
+      </span>{" "}
+      <RowTime>{time}</RowTime>
+    </li>
+  );
+}
+
+function TaskLine({
+  task,
+  detail,
+  time,
+  onOpen,
+}: {
+  task: PlannedTask;
+  detail?: string;
+  time?: string;
+  onOpen: (open: OpenTask) => void;
+}) {
+  const kindOf = useKindOf();
+  const { title, from } = names(task);
+  return (
+    <TaskRow
+      title={title}
+      from={from}
+      detail={detail}
+      late={task.overdue}
+      time={time}
+      kind={kindOf(task)}
+      onFinish={() => {
+        onOpen({ task, finishing: true });
+      }}
+      onOpen={() => {
+        onOpen({ task, finishing: false });
+      }}
+    />
+  );
+}
+
+function MomentLine({
+  moment,
+  timeZone,
+  onOpen,
+}: {
+  moment: Moment;
+  timeZone: string;
+  onOpen: (open: OpenTask) => void;
+}) {
+  const time = clockTime(moment.start, timeZone);
+  if (moment.kind === "event") {
+    return <Line title={moment.entry.title} detail={moment.entry.location} time={time} kind="accent" />;
+  }
+  if (moment.kind === "break") return <Line title={moment.pause.label} time={time} kind="plain" />;
+  const { task, minutes } = moment.block;
+  return (
+    <TaskLine
+      task={task}
+      detail={`${duration(minutes)}${task.estimate_minutes === null ? " supposée" : ""}`}
+      time={time}
+      onOpen={onOpen}
+    />
+  );
+}
+
+/** Maintenant : le seul bloc de couleur de la page. Un travail proposé se termine d'ici. */
+function Live({ moment, data, onOpen }: { moment: Moment; data: Today; onOpen: (open: OpenTask) => void }) {
+  const kindOf = useKindOf();
+  const task = moment.kind === "block" ? moment.block.task : undefined;
+  return (
+    <section
+      aria-label="Maintenant"
+      className={cn(
+        "rounded-[1.75rem] p-5 text-kind-ink",
+        task ? KINDS[kindOf(task)] : moment.kind === "break" ? KINDS.plain : KINDS.project,
       )}
-
-      <Section title="Échéances des 7 prochains jours">
-        {data.upcoming.length === 0 ? (
-          <p className="px-3 text-base text-ink-muted">Aucune échéance cette semaine.</p>
-        ) : (
-          <TaskList
-            label="Échéances des 7 prochains jours"
-            items={data.upcoming.map((task) => ({ task, detail: dueText(task) }))}
+    >
+      <p className="font-medium">
+        {task ? "Proposé jusqu'à" : "Jusqu'à"} {clockTime(moment.end, data.timezone)}
+      </p>
+      <h2 className="mt-1 text-lg font-bold text-balance [overflow-wrap:anywhere]">{titleOf(moment)}</h2>
+      {moment.kind === "event" && moment.entry.location && <p className="font-medium">{moment.entry.location}</p>}
+      {task ? (
+        <button
+          type="button"
+          className="mt-4 h-12 w-full rounded-full bg-kind-ink font-semibold text-ink transition-[scale] active:scale-[0.97] dark:text-accent"
+          onClick={() => {
+            onOpen({ task, finishing: true });
+          }}
+        >
+          J'ai fini
+        </button>
+      ) : (
+        <div aria-hidden="true" className="mt-4 h-1.5 overflow-hidden rounded-full bg-[rgb(127_127_127/0.45)]">
+          <div
+            className="h-full bg-kind-ink"
+            style={{ width: `${String(Math.round(elapsed(moment, data.generated_at) * 100))}%` }}
           />
-        )}
-      </Section>
-    </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Les retards que le plan ne replace pas aujourd'hui : une ligne, la liste derrière. */
+function Late({ tasks, onOpen }: { tasks: PlannedTask[]; onOpen: (open: OpenTask) => void }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <Dialog.Root open={shown} onOpenChange={setShown}>
+      <Dialog.Trigger className="flex min-h-13.5 w-full items-center rounded-card bg-danger-soft pr-3.5 pl-4.5 font-semibold text-danger transition-[scale] active:scale-[0.98]">
+        <span className="flex-1 text-left">{tasks.length} en retard</span>
+        <ChevronRight aria-hidden="true" className="size-6" />
+      </Dialog.Trigger>
+      <Sheet title="En retard">
+        <div className="-mx-4 mt-2">
+          <List label="En retard">
+            {tasks.map((task) => (
+              <TaskLine
+                key={task.id}
+                task={{ ...task, overdue: false }} // le titre le dit déjà
+                time={dueSoon(task)}
+                onOpen={({ finishing }) => {
+                  setShown(false);
+                  onOpen({ task, finishing });
+                }}
+              />
+            ))}
+          </List>
+        </div>
+      </Sheet>
+    </Dialog.Root>
   );
 }
 
 /**
- * Le cadre du jour (PR 49) : ce que tu as dit à Lorakus de ta journée. Il se donne en
- * conversation (une carte demande confirmation) ; ici on le lit, on peut l'effacer, et
- * « Organiser ma journée avec Lorakus » ouvre une conversation qui commence par là.
+ * Le cadre du jour (PR 49), sous la liste : ce que tu as dit à Lorakus de ta journée, sinon ce
+ * qu'il te propose (D-AD). Une plage proposée n'est enregistrée nulle part : rien à effacer.
  */
-function FrameBar({ data }: { data: Today }) {
+function Frame({ data }: { data: Today }) {
   const queryClient = useQueryClient();
-  const conversation = useStartConversation();
   const [clearing, setClearing] = useState(false);
   const frame = data.frame;
   return (
-    <div className="flex flex-col gap-3 rounded-2xl bg-raised px-4 py-3.5">
-      <div className="flex items-start gap-2">
-        <p className={cn("min-w-0 flex-1 pt-1 text-base", frame ? "text-ink" : "text-ink-muted")}>
-          {frameText(frame, data)}
-        </p>
-        {frame && (
-          <Button
-            variant="quiet"
-            size="sm"
-            className="-mr-2 shrink-0"
-            onClick={() => {
-              setClearing(true);
-            }}
-          >
-            Effacer
-          </Button>
-        )}
-      </div>
-      <div>
+    <>
+      <p>{data.note ?? frameText(frame, data)}</p>
+      {frame !== null && !frame.proposed && (
         <Button
-          variant={frame ? "outline" : "primary"}
+          variant="quiet"
           size="sm"
-          disabled={conversation.busy}
-          onClick={() => void conversation.start(ORGANISE_MESSAGE)}
+          className="-ml-4 text-accent"
+          onClick={() => {
+            setClearing(true);
+          }}
         >
-          Organiser ma journée avec Lorakus
+          Effacer mes horaires
         </Button>
-      </div>
-      {conversation.error && (
-        <p role="alert" className="text-sm text-danger">
-          La conversation n'a pas pu être créée. Vérifie ta connexion, puis réessaie.
-        </p>
       )}
       <ConfirmDialog
         open={clearing}
         onOpenChange={setClearing}
         tone="plain"
-        title="Effacer le cadre d'aujourd'hui ?"
-        description="Plus aucun créneau ne sera proposé aujourd'hui, tant que tu n'auras pas redit à Lorakus quand tu travailles."
+        title="Effacer tes horaires d'aujourd'hui ?"
+        description="Ils seront oubliés : Lorakus t'en proposera d'autres."
         confirmLabel="Effacer"
-        failure="Impossible d'effacer le cadre du jour. Réessaie."
+        failure="Impossible d'effacer tes horaires. Réessaie."
         onConfirm={async () => {
           await clearDay(data.day);
           await queryClient.invalidateQueries({ queryKey: ["planning"] });
         }}
       />
-    </div>
+    </>
   );
 }
 
 function frameText(frame: DayFrame | null, data: Today): string {
-  if (frame === null) {
-    return "Tu n'as pas encore dit quand tu travailles aujourd'hui : rien n'est placé, aucune heure n'est supposée.";
-  }
+  if (frame === null) return "Rien n'est proposé aujourd'hui.";
   // Un jour sans travail n'a pas d'horaires (contrainte du serveur).
-  if (frame.starts_at == null || frame.ends_at == null) return "Pas de travail aujourd'hui.";
+  if (frame.starts_at == null || frame.ends_at == null) return "Pas de travail aujourd'hui : rien n'est proposé.";
   const start = clockTime(frame.starts_at, data.timezone);
   const end = clockTime(frame.ends_at, data.timezone);
   // Une plage qui passe minuit finit « demain » par rapport au jour affiché.
@@ -268,112 +337,32 @@ function frameText(frame: DayFrame | null, data: Today): string {
   return `Travail de ${start} à ${end}${endDay > data.day ? " (le lendemain)" : ""}.`;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
+/** « Organiser » reste en bas de l'écran, à côté de « Noter » s'il est à sa place d'origine. */
+function Organise() {
+  const conversation = useStartConversation();
+  const place = usePlace();
+  const beside = place.up < 0.12;
   return (
-    <section aria-labelledby={id}>
-      <h2 id={id} className="px-3 pb-1 text-sm font-medium text-ink-faint">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-function dueText(task: PlannedTask): string {
-  if (task.due_on == null || task.days_left == null) return "";
-  return `${longDate(task.due_on)} (${relativeDay(task.days_left)})`;
-}
-
-function Hours({ start, end, timeZone }: { start: string; end: string; timeZone: string }) {
-  return (
-    <span className="w-[5.75rem] shrink-0 pt-0.5 text-sm text-ink-faint tabular-nums">
-      {clockTime(start, timeZone)} – {clockTime(end, timeZone)}
-    </span>
-  );
-}
-
-function EventLine({ entry, start, end, data }: { entry: AgendaEntry; start: string; end: string; data: Today }) {
-  // Deja fini a l'heure ou le serveur a calcule la page : en retrait, sans disparaitre.
-  const over = new Date(end).getTime() <= new Date(data.generated_at).getTime();
-  return (
-    <li className={cn("flex min-h-12 items-start gap-3 rounded-xl px-3 py-2.5", over && "opacity-50")}>
-      <Hours start={start} end={end} timeZone={data.timezone} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-base text-ink">{entry.title}</span>
-        {entry.location && <span className="block truncate text-sm text-ink-faint">{entry.location}</span>}
-      </span>
-    </li>
-  );
-}
-
-function BreakLine({ pause, timeZone }: { pause: DayBreak; timeZone: string }) {
-  return (
-    // Une pause du cadre (repas, sport...) : ni un créneau de l'agenda, ni du travail ; en retrait.
-    <li className="flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 text-ink-faint">
-      <Hours start={pause.starts_at} end={pause.ends_at} timeZone={timeZone} />
-      <span className="min-w-0 flex-1 truncate text-base">{pause.label}</span>
-    </li>
-  );
-}
-
-function BlockLine({ block, timeZone }: { block: PlanBlock; timeZone: string }) {
-  const due = dueText(block.task);
-  return (
-    // Proposition : fond teinte d'accent, pour ne pas la confondre avec un creneau de l'agenda.
-    <li className="flex min-h-12 items-start gap-3 rounded-xl bg-accent-soft px-3 py-2.5">
-      <Hours start={block.starts_at} end={block.ends_at} timeZone={timeZone} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-base text-ink">{block.task.title}</span>
-        {/* Sur deux lignes au besoin : l'echeance ne doit pas etre coupee sur un telephone. */}
-        <span className={cn("block text-sm", block.task.overdue ? "text-danger" : "text-ink-muted")}>
-          Proposé · {duration(block.minutes)}
-          {due ? ` · pour ${due}` : ""}
-        </span>
-      </span>
-    </li>
-  );
-}
-
-interface TaskItem {
-  task: PlannedTask;
-  detail: string;
-  danger?: boolean;
-}
-
-function TaskList({ label, items }: { label: string; items: TaskItem[] }) {
-  return (
-    <ul aria-label={label} className="flex flex-col gap-0.5">
-      {items.map(({ task, detail, danger }) => {
-        // Une tache d'un module mene a sa page (ex. Cours), ou elle se corrige et se termine.
-        const page = NAV_ITEMS.find((item) => item.id === task.module);
-        const body = (
-          <>
-            <span className="block truncate text-base text-ink">{task.title}</span>
-            {detail && (
-              // Sur deux lignes au besoin : une échéance ne doit pas être coupée sur un téléphone.
-              <span className={cn("block text-sm", danger ? "text-danger" : "text-ink-muted")}>
-                {detail}
-              </span>
-            )}
-          </>
-        );
-        return (
-          <li key={task.id}>
-            {page ? (
-              <Link
-                to={page.to}
-                className="block min-h-12 rounded-xl px-3 py-2.5 hover:bg-hover"
-                aria-label={`${task.title}, ouvrir ${page.label}`}
-              >
-                {body}
-              </Link>
-            ) : (
-              <div className="min-h-12 rounded-xl px-3 py-2.5">{body}</div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    // Remonte sur la marge du bas de la page : la barre finit à 16 px du bord, comme « Noter ».
+    <div
+      className={cn(
+        "pointer-events-none sticky bottom-0 -mx-4 mt-auto -mb-28 bg-linear-to-t from-background from-60% to-transparent px-4 pt-8 pb-4",
+        beside && (place.left ? "max-xl:pl-[9rem]" : "max-xl:pr-[9rem]"),
+      )}
+    >
+      {conversation.error && (
+        <p role="alert" className="pb-2 text-sm text-danger">
+          La conversation n'a pas pu être créée. Vérifie ta connexion, puis réessaie.
+        </p>
+      )}
+      <Button
+        className="pointer-events-auto h-14.5 w-full"
+        disabled={conversation.busy}
+        onClick={() => void conversation.start(ORGANISE_MESSAGE)}
+      >
+        <Sparkles aria-hidden="true" />
+        Organiser
+      </Button>
+    </div>
   );
 }

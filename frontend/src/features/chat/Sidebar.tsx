@@ -1,10 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Bell, BookOpenCheck, LogOut, PanelLeftClose, ShieldCheck, SquarePen } from "lucide-react";
 import { useState } from "react";
 
-import { logout } from "@/api/auth";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { useSignOut } from "@/features/auth/useSignOut";
 import { groupByRecency } from "@/lib/dates";
 import { displayTitle } from "@/lib/titles";
 import { conversationsQuery, factsQuery, meQuery } from "@/lib/queries";
@@ -23,53 +23,36 @@ const ROW =
 const ACTIVE = { className: "bg-hover !text-ink font-medium", "aria-current": "page" } as const;
 
 /**
- * Barre laterale, en trois etages stables (docs/frontend.md, « Navigation ») :
- * 1. action principale (nouvelle conversation) et destinations de l'assistant (src/navigation.ts) ;
+ * Barre laterale de l'ordinateur, en trois etages stables (docs/frontend.md, « Navigation ») :
+ * 1. action principale (nouvelle conversation) et destinations (src/navigation.ts) ;
  * 2. conversations, groupees par anciennete, seule partie qui defile ;
- * 3. profil et deconnexion (futurs reglages).
- * onCollapse : bouton de repli (ordinateur) ; onNavigate : fermeture du panneau (telephone).
+ * 3. profil et deconnexion.
  */
-export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; onCollapse?: () => void }) {
+export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const conversations = useQuery(conversationsQuery);
   const me = useQuery(meQuery);
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const signOut = useSignOut();
   const [shown, setShown] = useState(PAGE);
   const email = me.data?.email ?? "";
   const all = conversations.data ?? [];
   const groups = groupByRecency(all.slice(0, shown), (c) => c.updated_at);
-  // Assistant puis outils, a plat : deux ou trois destinations ne justifient pas un groupe
-  // replie (il cachait Calendriers derriere un clic de plus).
-  const destinations = [
-    ...NAV_ITEMS.filter((item) => item.group === "assistant"),
-    ...NAV_ITEMS.filter((item) => item.group === "tools"),
-  ];
-
-  async function signOut() {
-    await logout();
-    queryClient.clear(); // y compris l'utilisateur en cache : plus rien du compte en memoire
-    await navigate({ to: "/connexion" });
-  }
-
   return (
     <nav aria-label="Navigation principale" className="flex h-full flex-col bg-surface">
       <div className="flex h-14 shrink-0 items-center pr-2 pl-5">
         <span className="flex-1 text-lg font-semibold">Lorakus</span>
-        {onCollapse && (
-          <Button variant="quiet" size="icon-sm" aria-label="Masquer la barre latérale" onClick={onCollapse}>
-            <PanelLeftClose aria-hidden="true" />
-          </Button>
-        )}
+        <Button variant="quiet" size="icon-sm" aria-label="Masquer la barre latérale" onClick={onCollapse}>
+          <PanelLeftClose aria-hidden="true" />
+        </Button>
       </div>
 
       <div className="flex flex-col gap-0.5 px-2 pt-1 pb-2">
         {/* Action principale : seule ligne avec un fond permanent. */}
-        <Link to="/" onClick={onNavigate} className={`${ROW} mb-1 bg-raised font-medium text-ink hover:bg-hover`}>
+        <Link to="/nouvelle" className={`${ROW} mb-1 bg-raised font-medium text-ink hover:bg-hover`}>
           <SquarePen aria-hidden="true" className="size-[18px]" />
           Nouvelle conversation
         </Link>
-        {destinations.map((item) => (
-          <NavLink key={item.id} item={item} onNavigate={onNavigate} />
+        {NAV_ITEMS.map((item) => (
+          <NavLink key={item.id} item={item} />
         ))}
       </div>
 
@@ -83,7 +66,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
                   <Link
                     to="/c/$conversationId"
                     params={{ conversationId: c.id }}
-                    onClick={onNavigate}
+
                     title={c.title}
                     className="flex h-9 items-center rounded-full px-3 text-sm text-ink-muted transition-colors duration-150 hover:bg-hover hover:text-ink"
                     activeProps={ACTIVE}
@@ -128,7 +111,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
         {/* Révisions : la page du rappel quotidien, sans entrée dans la navigation. */}
         <Link
           to="/revisions"
-          onClick={onNavigate}
+
           aria-label="Révisions"
           title="Révisions"
           className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
@@ -139,7 +122,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
         {/* Notifications (P5) : appareils abonnes et regles, a cote du compte. */}
         <Link
           to="/notifications"
-          onClick={onNavigate}
+
           aria-label="Notifications"
           title="Notifications"
           className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
@@ -150,7 +133,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
         {/* Mes donnees (PR 41) : export et suppression, a cote du compte. */}
         <Link
           to="/donnees"
-          onClick={onNavigate}
+
           aria-label="Mes données"
           title="Mes données"
           className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
@@ -166,12 +149,12 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
   );
 }
 
-function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: (() => void) | undefined }) {
+function NavLink({ item }: { item: NavItem }) {
   const facts = useQuery({ ...factsQuery, enabled: item.id === "memory" });
   const badge = item.id === "memory" ? (facts.data?.filter((f) => f.status === "proposed").length ?? 0) : 0;
   const Icon = item.icon;
   return (
-    <Link to={item.to} onClick={onNavigate} className={ROW} activeProps={ACTIVE}>
+    <Link to={item.to} className={ROW} activeProps={ACTIVE}>
       <Icon aria-hidden="true" className="size-[18px]" />
       <span className="flex-1">{item.label}</span>
       {badge > 0 && (

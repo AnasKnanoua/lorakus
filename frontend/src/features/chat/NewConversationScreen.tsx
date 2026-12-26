@@ -1,53 +1,45 @@
-import { Link } from "@tanstack/react-router";
-
-import { Orb } from "@/components/Orb";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/cn";
-
 import { Composer } from "./Composer";
 import { TopBar } from "./layout";
 import { useStartConversation } from "./startConversation";
 
-/**
- * Accueil : la question et le champ de saisie au centre de la zone principale (barre
- * laterale exclue), sur une lumiere d'aurore. Au premier envoi, le navigateur fait glisser le
- * champ vers le bas de la conversation (transition « composer », voir Composer).
- */
+/** Trois façons de commencer sans rien écrire : ce sont de vrais messages, envoyés tels quels. */
+const STARTS = ["Organise ma journée", "Aide-moi à commencer", "Qu'est-ce qui presse ?"];
+
+/** Nouvelle conversation (D-AC) : trois phrases prêtes juste au-dessus du champ, près du pouce. */
 export function NewConversationScreen() {
   const { start, busy, error } = useStartConversation();
-
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="aurora" aria-hidden="true" />
-      <TopBar />
-      <div className="relative flex flex-1 flex-col items-center justify-center px-4 pb-[14vh]">
-        <div className="flex w-full max-w-[680px] animate-fade-up flex-col items-center">
-          <Orb className="mb-6 size-11" thinking={busy} />
-          <h1 className="mb-8 text-center text-[1.75rem] leading-tight font-medium tracking-[-0.025em] text-balance sm:text-[2.125rem]">
-            Que puis-je faire pour toi aujourd'hui&nbsp;?
-          </h1>
-          {/* Sous le champ : « Quoi faire ? » (PR 65b), et l'erreur s'il y en a une. */}
-          <Composer
-            variant="hero"
-            onSend={(text) => void start(text)}
-            disabled={busy}
-            autoFocus
-            footer={
-              error ? (
-                <p role="alert" className="mt-3 text-center text-sm text-danger">
-                  La conversation n'a pas pu être créée. Vérifie ta connexion, puis réessaie.
-                </p>
-              ) : null
-            }
-          />
-          <Link
-            to="/maintenant"
-            className={cn(buttonVariants({ variant: "secondary" }), "mt-5 h-12 rounded-2xl px-5 text-md")}
-          >
-            Quoi faire ?
-          </Link>
+      <TopBar>
+        <p className="truncate font-semibold">Nouvelle conversation</p>
+      </TopBar>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-end gap-2.5 px-4 pt-4 pb-36 sm:px-6 lg:justify-center">
+          <h1 className="mb-2.5 text-3xl font-bold">Je t'écoute</h1>
+          {STARTS.map((text) => (
+            <button
+              key={text}
+              type="button"
+              disabled={busy}
+              className="min-h-13 rounded-full bg-soft px-5 text-left transition-[background-color,scale] hover:bg-hover active:scale-[0.98] disabled:opacity-40"
+              onClick={() => void start(text)}
+            >
+              {text}
+            </button>
+          ))}
+          {error && (
+            <p role="alert" className="px-4 text-danger">
+              La conversation n'a pas pu être créée. Vérifie ta connexion, puis réessaie.
+            </p>
+          )}
         </div>
       </div>
+      <Composer
+        onSend={(text) => void start(text)}
+        disabled={busy}
+        autoFocus
+        footer={<p className="mt-2 text-center text-xs text-ink-muted">Lorakus peut se tromper : vérifie ce qui compte.</p>}
+      />
     </div>
   );
 }

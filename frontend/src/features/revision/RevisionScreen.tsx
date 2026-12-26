@@ -1,26 +1,31 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ExternalLink } from "lucide-react";
-import { useId, useState, type SyntheticEvent } from "react";
+import { useState } from "react";
 
 import { ModuleDisabledError } from "@/api/client";
-import { enableModule } from "@/api/modules";
-import { RevisionRefusedError, saveRevision, sessionDone, type RevisionSettings } from "@/api/revision";
+import { RevisionRefusedError, saveRevision, sessionDone, type RevisionDraft, type RevisionSettings } from "@/api/revision";
+import { EnableModule } from "@/components/EnableModule";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
+import { Card, Group, List, RowSwitch, RowValue } from "@/components/ui/list";
+import { Page } from "@/components/ui/page";
+import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { TopBar } from "@/features/chat/layout";
 import { cn } from "@/lib/cn";
 import { accountSettingsQuery, revisionQuery } from "@/lib/queries";
 
 /** Jours ISO : 1 (lundi) à 7 (dimanche), comme le serveur. */
-const DAYS = [
-  [1, "Lun", "Lundi"],
-  [2, "Mar", "Mardi"],
-  [3, "Mer", "Mercredi"],
-  [4, "Jeu", "Jeudi"],
-  [5, "Ven", "Vendredi"],
-  [6, "Sam", "Samedi"],
-  [7, "Dim", "Dimanche"],
-] as const;
+const DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"] as const;
+
+/** « lundi à vendredi », « tous les jours », « lundi, jeudi ». */
+export function daysText(days: number[]): string {
+  if (days.length === DAYS.length) return "tous les jours";
+  const names = days.map((day) => DAYS[day - 1] ?? "");
+  const first = days[0] ?? 0;
+  const inARow = days.every((day, index) => day === first + index);
+  return names.length > 2 && inARow ? `${names[0] ?? ""} à ${names.at(-1) ?? ""}` : names.join(", ");
+}
 
 /** « jeudi 26 novembre à 18:00 », dans le fuseau du compte. */
 function moment(iso: string, timeZone: string): string {
@@ -35,74 +40,104 @@ function moment(iso: string, timeZone: string): string {
 }
 
 /**
- * Page « Révisions » : ouvre une page extérieure, note la session du jour, règle le rappel.
- * Autonome (aucun composant propre ailleurs) : atteinte par le rappel et par le pied de la
- * barre latérale, sans entrée dans la navigation.
+ * Page « Révisions » (D-AC) : ouvrir une page extérieure, noter la session du jour, et les réglages
+ * du rappel, un par ligne. Autonome : aucun composant propre ailleurs.
  */
 export function RevisionScreen() {
   const revision = useQuery(revisionQuery);
   const account = useQuery(accountSettingsQuery);
   return (
     <>
-      <TopBar />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex max-w-2xl flex-col gap-7 px-5 pb-24 sm:px-6">
-          <header className="pt-2">
-            <h1 className="text-2xl font-semibold">Révisions</h1>
-            <p className="mt-1 text-sm text-ink-faint">Cinq minutes par jour, sur ta page de révision.</p>
-          </header>
-          {revision.error instanceof ModuleDisabledError ? (
-            <EnableRevision />
-          ) : revision.isPending || account.isPending ? (
-            <p className="text-sm text-ink-faint" aria-busy="true">
-              Chargement…
-            </p>
-          ) : revision.isError || account.isError ? (
-            <p role="alert" className="text-danger">
-              Impossible de charger tes révisions. Réessaie dans un instant.
-            </p>
-          ) : (
-            <>
-              {revision.data.url && <Session url={revision.data.url} done={revision.data.done_today} />}
-              <Settings settings={revision.data} timeZone={account.data.timezone} />
-            </>
-          )}
-        </div>
-      </div>
+      <TopBar back={false} />
+      <Page title="Révisions">
+        {revision.error instanceof ModuleDisabledError ? (
+          <EnableModule
+            id="revision"
+            title="Active les révisions"
+            help="Tu choisiras ensuite l'heure, les jours et le lien de ta page."
+          />
+        ) : revision.isPending || account.isPending ? (
+          <p className="text-ink-muted" aria-busy="true">
+            Chargement…
+          </p>
+        ) : revision.isError || account.isError ? (
+          <p role="alert" className="text-danger">
+            Impossible de charger tes révisions. Réessaie dans un instant.
+          </p>
+        ) : (
+          <Loaded settings={revision.data} timeZone={account.data.timezone} />
+        )}
+      </Page>
     </>
   );
 }
 
-function EnableRevision() {
+type Field = "url" | "time" | "days";
+
+function useSave(onSaved?: () => void) {
   const queryClient = useQueryClient();
-  const enable = useMutation({
-    mutationFn: () => enableModule("revision"),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["revision"] }),
+  return useMutation({
+    mutationFn: saveRevision,
+    onSuccess: async (saved) => {
+      queryClient.setQueryData(revisionQuery.queryKey, saved);
+      onSaved?.();
+      await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
+    },
   });
+}
+
+function Refusal({ error }: { error: unknown }) {
+  return error ? (
+    <p role="alert" className="mt-3 text-sm text-danger">
+      {error instanceof RevisionRefusedError ? error.message : "L'enregistrement a échoué. Réessaie."}
+    </p>
+  ) : null;
+}
+
+function Loaded({ settings, timeZone }: { settings: RevisionSettings; timeZone: string }) {
+  const [field, setField] = useState<Field | null>(null);
+  const save = useSave();
+  const { enabled, remind_at, days, url } = settings;
+  const draft: RevisionDraft = { enabled, remind_at, days, url };
+  const open = (next: Field) => () => {
+    setField(next);
+  };
+  const close = () => {
+    setField(null);
+  };
   return (
-    <section aria-labelledby="enable-title" className="rounded-2xl bg-raised p-5">
-      <h2 id="enable-title" className="text-base font-medium">
-        Active les révisions
-      </h2>
-      <p className="mt-1 text-sm text-ink-muted">
-        Une seule fois. Tu choisiras ensuite l'heure, les jours et le lien de ta page.
-      </p>
-      <Button
-        className="mt-4"
-        size="sm"
-        disabled={enable.isPending}
-        onClick={() => {
-          enable.mutate();
-        }}
-      >
-        Activer
-      </Button>
-      {enable.isError && (
-        <p role="alert" className="mt-2 text-sm text-danger">
-          L'activation a échoué. Réessaie dans un instant.
-        </p>
+    <>
+      {url ? (
+        <Session url={url} done={settings.done_today} />
+      ) : (
+        <Card className="flex flex-col gap-4">
+          <p>Donne le lien de ta page de révision : Lorakus l'ouvrira d'ici.</p>
+          <Button onClick={open("url")}>Ajouter le lien</Button>
+        </Card>
       )}
-    </section>
+      <Group
+        title="Rappel"
+        help={settings.next_at ? `Prochain rappel : ${moment(settings.next_at, timeZone)}.` : "Aucun rappel prévu."}
+      >
+        <List>
+          <RowSwitch
+            title="Me rappeler ma session"
+            checked={enabled}
+            disabled={save.isPending}
+            onChange={(next) => {
+              save.mutate({ ...draft, enabled: next });
+            }}
+          />
+          <RowValue title="Heure" value={remind_at} onClick={open("time")} />
+          <RowValue title="Jours" value={daysText(days)} onClick={open("days")} />
+          {url && <RowValue title="Lien de ta page" onClick={open("url")} />}
+        </List>
+        <Refusal error={save.error} />
+      </Group>
+      <SheetFor value={field} onClose={close}>
+        {(shown) => <Edit field={shown} draft={draft} onDone={close} />}
+      </SheetFor>
+    </>
   );
 }
 
@@ -117,7 +152,7 @@ function Session({ url, done }: { url: string; done: boolean }) {
     },
   });
   return (
-    <section aria-label="Session du jour" className="flex flex-col gap-3">
+    <section aria-label="Session du jour" className="flex flex-col gap-2.5">
       {/* Le serveur n'accepte que https ; revérifié ici, car ce lien devient un vrai lien. */}
       {url.startsWith("https://") && (
         <a
@@ -125,16 +160,16 @@ function Session({ url, done }: { url: string; done: boolean }) {
           target="_blank"
           rel="noopener noreferrer"
           referrerPolicy="no-referrer"
-          className={cn(buttonVariants({ variant: "primary" }), "h-14 w-full rounded-2xl text-md")}
+          className={cn(buttonVariants({ variant: "primary" }), "w-full")}
         >
           <ExternalLink aria-hidden="true" />
           Ouvrir mes révisions
         </a>
       )}
       {done ? (
-        <p role="status" className="flex items-center justify-center gap-2 py-2 text-base text-ink-muted">
-          <Check aria-hidden="true" className="size-[18px] text-accent" />
-          Session faite aujourd'hui : plus de rappel avant la prochaine.
+        <p role="status" className="flex min-h-14 items-center justify-center gap-2 font-semibold">
+          <Check aria-hidden="true" className="size-6 text-kind-revision" />
+          Session faite aujourd'hui
         </p>
       ) : (
         <Button
@@ -144,7 +179,6 @@ function Session({ url, done }: { url: string; done: boolean }) {
             finish.mutate();
           }}
         >
-          <Check aria-hidden="true" />
           Session faite
         </Button>
       )}
@@ -157,125 +191,81 @@ function Session({ url, done }: { url: string; done: boolean }) {
   );
 }
 
-function Settings({ settings, timeZone }: { settings: RevisionSettings; timeZone: string }) {
-  const queryClient = useQueryClient();
-  const id = useId();
-  const [enabled, setEnabled] = useState(settings.enabled);
-  const [time, setTime] = useState(settings.remind_at);
-  const [days, setDays] = useState<number[]>(settings.days);
-  const [url, setUrl] = useState(settings.url ?? "");
-  const save = useMutation({
-    mutationFn: saveRevision,
-    onSuccess: async (saved) => {
-      queryClient.setQueryData(revisionQuery.queryKey, saved);
-      setUrl(saved.url ?? "");
-      await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
-    },
-  });
+const FIELDS: Record<Field, { title: string; label: string }> = {
+  url: { title: "Lien de ta page de révision", label: "Adresse de la page" },
+  time: { title: "Heure du rappel", label: "Heure" },
+  days: { title: "Jours du rappel", label: "Jours" },
+};
 
-  function submit(event: SyntheticEvent) {
-    event.preventDefault();
-    save.mutate({ enabled, remind_at: time, days, url: url.trim() || null });
-  }
-
+/** Un réglage à la fois ; les autres sont renvoyés tels quels. */
+function Edit({ field, draft, onDone }: { field: Field; draft: RevisionDraft; onDone: () => void }) {
+  const [next, setNext] = useState(draft);
+  const save = useSave(onDone);
+  const { title, label } = FIELDS[field];
   return (
-    <section aria-labelledby={`${id}-title`} className="flex flex-col gap-2">
-      <h2 id={`${id}-title`} className="px-3 text-sm font-medium text-ink-faint">
-        Rappel
-      </h2>
-      <form onSubmit={submit} className="flex flex-col gap-5 rounded-2xl bg-raised px-4 py-4" noValidate>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${id}-url`} className="text-sm text-ink-muted">
-            Lien de ta page de révision
-          </label>
+    <Sheet title={title}>
+      <form
+        className="mt-5"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate({ ...next, url: next.url?.trim() || null });
+        }}
+      >
+        {field === "url" && (
           <Input
-            id={`${id}-url`}
             type="url"
             inputMode="url"
+            aria-label={label}
+            autoFocus
             autoComplete="off"
             spellCheck={false}
             placeholder="https://"
-            value={url}
+            value={next.url ?? ""}
             onChange={(event) => {
-              setUrl(event.target.value);
+              setNext({ ...next, url: event.target.value });
             }}
           />
-        </div>
-        <div className="flex items-start gap-3">
-          <input
-            id={`${id}-enabled`}
-            type="checkbox"
-            className="mt-1 size-4 accent-[var(--accent)]"
-            checked={enabled}
-            onChange={(event) => {
-              setEnabled(event.target.checked);
-            }}
-          />
-          <label htmlFor={`${id}-enabled`} className="text-base text-ink">
-            Me rappeler ma session
-          </label>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${id}-time`} className="text-sm text-ink-muted">
-            Heure
-          </label>
+        )}
+        {field === "time" && (
           <Input
-            id={`${id}-time`}
             type="time"
-            required
-            className="w-36"
-            value={time}
+            aria-label={label}
+            autoFocus
+            value={next.remind_at}
             onChange={(event) => {
-              setTime(event.target.value);
+              setNext({ ...next, remind_at: event.target.value });
             }}
           />
-        </div>
-        <fieldset>
-          <legend className="text-sm text-ink-muted">Jours</legend>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {DAYS.map(([day, short, full]) => (
-              <button
-                key={day}
-                type="button"
-                aria-label={full}
-                aria-pressed={days.includes(day)}
-                onClick={() => {
-                  setDays(days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort());
-                }}
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "sm" }),
-                  "h-10",
-                  days.includes(day) && "border-transparent bg-accent-soft text-accent hover:bg-accent-soft",
-                )}
-              >
-                {short}
-              </button>
-            ))}
+        )}
+        {field === "days" && (
+          <div role="group" aria-label={label} className="grid grid-cols-2 gap-2">
+            {DAYS.map((name, index) => {
+              const day = index + 1;
+              const chosen = next.days.includes(day);
+              return (
+                <Chip
+                  key={name}
+                  pressed={chosen}
+                  onPress={() => {
+                    setNext({ ...next, days: chosen ? next.days.filter((d) => d !== day) : [...next.days, day].sort() });
+                  }}
+                >
+                  <span className="first-letter:uppercase">{name}</span>
+                </Chip>
+              );
+            })}
           </div>
-        </fieldset>
-        <div className="flex flex-col items-start gap-2">
-          <Button type="submit" variant="secondary" className="bg-hover" disabled={save.isPending || !time || days.length === 0}>
-            Enregistrer
-          </Button>
-          {days.length === 0 && <p className="text-sm text-ink-muted">Choisis au moins un jour.</p>}
-          {save.isSuccess && (
-            <p role="status" className="text-sm text-ink-muted">
-              Enregistré.
-            </p>
-          )}
-          {save.isError && (
-            <p role="alert" className="text-sm text-danger">
-              {save.error instanceof RevisionRefusedError ? save.error.message : "L'enregistrement a échoué. Réessaie."}
-            </p>
-          )}
-        </div>
+        )}
+        <Refusal error={save.error} />
+        <Button
+          type="submit"
+          className="mt-5 w-full"
+          disabled={save.isPending || !next.remind_at || next.days.length === 0}
+        >
+          Enregistrer
+        </Button>
       </form>
-      <p className="px-3 text-sm text-ink-faint">
-        {settings.next_at
-          ? `Prochain rappel : ${moment(settings.next_at, timeZone)}.`
-          : "Aucun rappel prévu."}{" "}
-        Il apparaît dans Ma journée et en notification.
-      </p>
-    </section>
+    </Sheet>
   );
 }

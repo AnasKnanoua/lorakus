@@ -6,8 +6,11 @@ import { reauthenticate } from "@/api/auth";
 import { deleteAllConversations, exportMyData, saveFile } from "@/api/data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Group, List, RowButton } from "@/components/ui/list";
+import { Page } from "@/components/ui/page";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { TopBar } from "@/features/chat/layout";
+import { cn } from "@/lib/cn";
 
 type Action = "export" | "delete";
 
@@ -65,49 +68,38 @@ export function DataScreen() {
 
   return (
     <>
-      <TopBar />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex max-w-2xl flex-col px-5 pb-24 sm:px-6">
-          <header className="pt-2 pb-6">
-            <h1 className="text-2xl font-semibold">Mes données</h1>
-            <p className="mt-1 text-sm text-ink-faint">Tout ce que Lorakus garde sur toi, à emporter ou à effacer.</p>
-          </header>
-
-          <div aria-live="polite">
-            {notice?.kind === "status" && (
-              <p role="status" className="mb-4 rounded-xl bg-accent-soft px-4 py-3 text-base text-ink">
-                {notice.text}
-              </p>
-            )}
-          </div>
-          {notice?.kind === "alert" && (
-            <p role="alert" className="mb-4 text-danger">
+      <TopBar back={false} />
+      <Page title="Mes données" lead="Tout ce que Lorakus garde sur toi, à emporter ou à effacer.">
+        {/* Zone deja presente quand le message arrive : un lecteur d'ecran l'annonce. */}
+        <div aria-live="polite" className={cn(!notice && "-mb-7")}>
+          {notice && (
+            <p
+              role={notice.kind}
+              className={cn(
+                "rounded-card px-4 py-3.5",
+                notice.kind === "alert" ? "bg-danger-soft text-danger" : "bg-accent-soft text-ink",
+              )}
+            >
               {notice.text}
             </p>
           )}
+        </div>
 
-          {needsProof && (
-            <IdentityProof
-              onCancel={() => {
-                setNeedsProof(false);
-              }}
-              onProven={() => run("export")}
-            />
-          )}
+        {needsProof && (
+          <IdentityProof
+            onCancel={() => {
+              setNeedsProof(false);
+            }}
+            onProven={() => run("export")}
+          />
+        )}
 
-          <section aria-labelledby="export-title" className="flex items-center gap-4 py-4">
-            <div className="min-w-0 flex-1">
-              <h2 id="export-title" className="text-base font-medium">
-                Exporter mes données
-              </h2>
-              <p className="mt-0.5 text-sm text-ink-faint">
-                Un fichier JSON : compte, souvenirs, conversations, consommation d'IA et journal de sécurité. Aucun mot de
-                passe ni secret.
-              </p>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
+        <Group
+          title="Exporter mes données"
+          help="Un fichier JSON : compte, souvenirs, conversations, consommation d'IA et journal de sécurité. Aucun mot de passe ni secret."
+        >
+          <List>
+            <RowButton
               disabled={busy !== null}
               onClick={() => {
                 void run("export");
@@ -115,21 +107,17 @@ export function DataScreen() {
             >
               <Download aria-hidden="true" />
               Télécharger
-            </Button>
-          </section>
+            </RowButton>
+          </List>
+        </Group>
 
-          <section aria-labelledby="delete-title" className="flex items-center gap-4 py-4">
-            <div className="min-w-0 flex-1">
-              <h2 id="delete-title" className="text-base font-medium">
-                Supprimer toutes les conversations
-              </h2>
-              <p className="mt-0.5 text-sm text-ink-faint">
-                Messages et cartes en attente compris. Tes souvenirs restent : ils se gèrent dans la page Mémoire.
-              </p>
-            </div>
-            <Button
-              variant="danger-quiet"
-              size="sm"
+        <Group
+          title="Supprimer toutes les conversations"
+          help="Messages et cartes en attente compris. Tes souvenirs restent : ils se gèrent dans la page Mémoire."
+        >
+          <List>
+            <RowButton
+              tone="danger"
               disabled={busy !== null}
               onClick={() => {
                 setConfirming(true);
@@ -137,21 +125,21 @@ export function DataScreen() {
             >
               <Trash2 aria-hidden="true" />
               Tout supprimer
-            </Button>
-          </section>
+            </RowButton>
+          </List>
+        </Group>
 
-          <ConfirmDialog
-            open={confirming}
-            onOpenChange={setConfirming}
-            title="Supprimer toutes les conversations ?"
-            description="Toutes tes conversations et leurs messages seront effacés définitivement. Tes souvenirs ne changent pas."
-            confirmLabel="Supprimer"
-            onConfirm={async () => {
-              await run("delete");
-            }}
-          />
-        </div>
-      </div>
+        <ConfirmDialog
+          open={confirming}
+          onOpenChange={setConfirming}
+          title="Supprimer toutes les conversations ?"
+          description="Toutes tes conversations et leurs messages seront effacés définitivement. Tes souvenirs ne changent pas."
+          confirmLabel="Supprimer"
+          onConfirm={async () => {
+            await run("delete");
+          }}
+        />
+      </Page>
     </>
   );
 }
@@ -173,7 +161,7 @@ function IdentityProof({
   return (
     <form
       aria-labelledby={`${id}-title`}
-      className="mb-4 flex flex-col gap-3 rounded-2xl bg-raised p-4"
+      className="flex flex-col gap-3 rounded-card bg-raised p-5"
       onSubmit={(event) => {
         event.preventDefault();
         setBusy(true);
@@ -194,25 +182,26 @@ function IdentityProof({
           });
       }}
     >
-      <h2 id={`${id}-title`} className="text-base font-medium">
+      <h2 id={`${id}-title`} className="text-lg font-bold">
         Confirme ton identité
       </h2>
-      <p className="text-sm text-ink-muted">
+      <p className="text-ink-muted">
         L'export contient toutes tes données : redonne ton mot de passe pour le télécharger.
       </p>
-      <label htmlFor={`${id}-password`} className="text-sm font-medium">
+      <label htmlFor={`${id}-password`} className="text-sm text-ink-muted">
         Mot de passe
       </label>
       <Input
         id={`${id}-password`}
         type="password"
+        enterKeyHint="next"
         autoComplete="current-password"
         value={password}
         onChange={(event) => {
           setPassword(event.target.value);
         }}
       />
-      <label htmlFor={`${id}-code`} className="text-sm font-medium">
+      <label htmlFor={`${id}-code`} className="text-sm text-ink-muted">
         Code de double authentification
       </label>
       <Input
@@ -229,8 +218,8 @@ function IdentityProof({
           {error}
         </p>
       )}
-      <div className="mt-1 flex justify-end gap-2">
-        <Button variant="outline" onClick={onCancel}>
+      <div className="mt-2 grid grid-cols-2 gap-2.5">
+        <Button variant="secondary" onClick={onCancel}>
           Annuler
         </Button>
         <Button type="submit" disabled={busy || !password}>

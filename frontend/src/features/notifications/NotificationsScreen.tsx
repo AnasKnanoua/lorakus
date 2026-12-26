@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { ApiError } from "@/api/client";
 import { registerDevice, removeDevice, sendTestNotification, type PushDevice } from "@/api/notifications";
 import { Button } from "@/components/ui/button";
+import { Card, Group, List, Row, RowButton } from "@/components/ui/list";
+import { Page } from "@/components/ui/page";
 import { TopBar } from "@/features/chat/layout";
 import {
   PushPermissionError,
@@ -101,131 +103,111 @@ export function NotificationsScreen() {
   const data = push.data;
   return (
     <>
-      <TopBar />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex max-w-2xl flex-col gap-7 px-5 pb-24 sm:px-6">
-          <header className="pt-2">
-            <h1 className="text-2xl font-semibold">Notifications</h1>
-          </header>
+      <TopBar back={false} />
+      <Page title="Notifications">
+        {push.isPending ? (
+          <p className="text-ink-muted" aria-busy="true">
+            Chargement…
+          </p>
+        ) : push.isError ? (
+          <p role="alert" className="text-danger">
+            Impossible de charger tes appareils. Réessaie dans un instant.
+          </p>
+        ) : (
+          <>
+            <Group title="Cet appareil">
+              {!data?.available || !data.public_key ? (
+                <Card>Les notifications ne sont pas disponibles sur ce serveur.</Card>
+              ) : support === "unsupported" ? (
+                <Card>
+                  Ce navigateur ne sait pas recevoir de notifications. Sur un iPhone, ajoute d'abord Lorakus à
+                  l'écran d'accueil.
+                </Card>
+              ) : support === "denied" ? (
+                <Card>Les notifications sont bloquées pour ce site : autorise-les dans les réglages du navigateur.</Card>
+              ) : thisEndpoint !== null ? (
+                <List>
+                  <Row title="Cet appareil est abonné aux notifications." />
+                  {/* Le serveur oublie un abonnement que le navigateur a retiré : le renvoyer. */}
+                  <RowButton
+                    disabled={busy}
+                    onClick={() => {
+                      if (data.public_key) void enable(data.public_key);
+                    }}
+                  >
+                    Réenregistrer cet appareil
+                  </RowButton>
+                </List>
+              ) : (
+                <Card className="flex flex-col gap-4 p-5">
+                  <p>Cet appareil ne reçoit pas encore les notifications.</p>
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      if (data.public_key) void enable(data.public_key);
+                    }}
+                  >
+                    <BellRing aria-hidden="true" />
+                    Activer sur cet appareil
+                  </Button>
+                </Card>
+              )}
+            </Group>
 
-          <section className="flex flex-col gap-2 text-base text-ink-muted">
-            <p>
-              Un rappel apparaît d'abord dans <strong className="font-medium text-ink">Ma journée</strong>. Une
-              notification ne part que s'il n'a pas été vu : après 24 heures, 3 heures si l'échéance approche, tout de
-              suite si le temps manque. Une seule fois par rappel, et une fois de
-              plus à chaque « Plus tard ». Seul le rappel de révision part à l'heure que tu as
-              choisie, sans ce délai.
-            </p>
-            <p>
-              Elle peut arriver à toute heure, même la nuit ou pendant un cours. Trois par jour au plus, sauf rappel
-              critique.
-            </p>
-          </section>
-
-          {push.isPending ? (
-            <p className="text-sm text-ink-faint" aria-busy="true">
-              Chargement…
-            </p>
-          ) : push.isError ? (
-            <p role="alert" className="text-danger">
-              Impossible de charger tes appareils. Réessaie dans un instant.
-            </p>
-          ) : (
-            <>
-              <section className="flex flex-col gap-3 rounded-2xl bg-raised px-4 py-3.5">
-                {!data?.available || !data.public_key ? (
-                  <p className="text-base text-ink-muted">Les notifications ne sont pas disponibles sur ce serveur.</p>
-                ) : support === "unsupported" ? (
-                  <p className="text-base text-ink-muted">
-                    Ce navigateur ne sait pas recevoir de notifications. Sur un iPhone, ajoute d'abord Lorakus à
-                    l'écran d'accueil.
-                  </p>
-                ) : support === "denied" ? (
-                  <p className="text-base text-ink-muted">
-                    Les notifications sont bloquées pour ce site : autorise-les dans les réglages du navigateur.
-                  </p>
-                ) : thisEndpoint !== null ? (
-                  <div className="flex flex-col items-start gap-2">
-                    <p className="text-base text-ink">Cet appareil est abonné aux notifications.</p>
-                    {/* Le serveur oublie un abonnement que le navigateur a retiré : le renvoyer. */}
-                    <Button
-                      variant="quiet"
-                      size="sm"
-                      className="-ml-2"
-                      disabled={busy}
-                      onClick={() => {
-                        if (data.public_key) void enable(data.public_key);
-                      }}
-                    >
-                      Réenregistrer cet appareil
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-start gap-2">
-                    <p className="text-base text-ink-muted">Cet appareil ne reçoit pas encore les notifications.</p>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => {
-                        if (data.public_key) void enable(data.public_key);
-                      }}
-                    >
-                      <BellRing aria-hidden="true" />
-                      Activer sur cet appareil
-                    </Button>
-                  </div>
-                )}
-              </section>
-
-              <section aria-labelledby="devices-title">
-                <h2 id="devices-title" className="px-3 pb-1 text-sm font-medium text-ink-faint">
-                  Appareils
-                </h2>
-                {data?.devices.length ? (
-                  <ul aria-label="Appareils" className="flex flex-col gap-0.5">
-                    {data.devices.map((device) => (
-                      <li key={device.id} className="flex min-h-12 items-center gap-3 rounded-xl px-3 py-2">
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-base text-ink">{device.label}</span>
-                          <span className="block truncate text-sm text-ink-faint">
-                            {device.last_success_at
-                              ? `Dernière notification le ${shortDate(device.last_success_at)}`
-                              : "Aucune notification reçue pour l'instant"}
-                          </span>
-                        </span>
+            <Group title="Appareils">
+              {data?.devices.length ? (
+                <List label="Appareils">
+                  {data.devices.map((device) => (
+                    <Row
+                      key={device.id}
+                      title={device.label}
+                      detail={
+                        device.last_success_at
+                          ? `Dernière notification le ${shortDate(device.last_success_at)}`
+                          : "Aucune notification reçue pour l'instant"
+                      }
+                      action={
                         <Button
                           variant="quiet"
-                          size="icon-sm"
+                          size="icon"
                           aria-label={`Retirer ${device.label}`}
                           onClick={() => void forget(device)}
                         >
                           <Trash2 aria-hidden="true" />
                         </Button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="px-3 text-base text-ink-muted">Aucun appareil.</p>
-                )}
-                {data && data.devices.length > 0 && (
-                  <div className="px-3 pt-3">
-                    <Button variant="outline" size="sm" onClick={() => void test()}>
-                      Envoyer une notification de test
-                    </Button>
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-          {account.data && <TelegramSection timeZone={account.data.timezone} />}
-          {notice && (
-            <p role={notice.kind} className={notice.kind === "alert" ? "text-sm text-danger" : "text-sm text-ink-muted"}>
-              {notice.text}
+                      }
+                    />
+                  ))}
+                  <RowButton onClick={() => void test()}>Envoyer une notification de test</RowButton>
+                </List>
+              ) : (
+                <Card className="text-ink-muted">Aucun appareil.</Card>
+              )}
+            </Group>
+          </>
+        )}
+        {account.data && <TelegramSection timeZone={account.data.timezone} />}
+        {notice && (
+          <p role={notice.kind} className={notice.kind === "alert" ? "text-danger" : undefined}>
+            {notice.text}
+          </p>
+        )}
+
+        <Group title="Quand Lorakus te prévient">
+          <Card className="flex flex-col gap-3">
+            <p>
+              Un rappel apparaît d'abord dans <strong className="font-semibold">Ma journée</strong>. Une notification
+              ne part que s'il n'a pas été vu : après 24 heures, 3 heures si l'échéance approche, tout de suite si le
+              temps manque. Une seule fois par rappel, et une fois de plus à chaque « Plus tard ». Seul le rappel de
+              révision part à l'heure que tu as choisie, sans ce délai.
             </p>
-          )}
-        </div>
-      </div>
+            <p>
+              Elle peut arriver à toute heure, même la nuit ou pendant un cours. Trois par jour au plus, sauf rappel
+              critique.
+            </p>
+          </Card>
+        </Group>
+      </Page>
     </>
   );
 }

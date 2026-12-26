@@ -1,10 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
-import { CircleHelp, X } from "lucide-react";
+import { CircleHelp } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { explainReminder, type Reminder, type ReminderWhy } from "@/api/notifications";
 import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 
 /** Où en est une cause, en clair (raison enregistrée par le serveur). */
 const OUTCOMES: Record<string, string> = {
@@ -61,7 +62,7 @@ function plural(count: number, one: string, many: string): string {
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-5">
-      <h3 className="text-sm font-medium text-ink-faint">{title}</h3>
+      <h3 className="text-sm font-medium text-ink-muted">{title}</h3>
       <div className="mt-2 text-base">{children}</div>
     </section>
   );
@@ -77,10 +78,10 @@ function WhyBody({ why, timeZone }: { why: ReminderWhy; timeZone: string }) {
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           {why.facts.map((fact) => (
             <div key={fact.label} className="contents">
-              <dt className="text-ink-faint">{fact.label}</dt>
+              <dt className="text-ink-muted">{fact.label}</dt>
               <dd className="[overflow-wrap:anywhere]">
                 {fact.value}
-                <span className="text-sm text-ink-faint">
+                <span className="text-sm text-ink-muted">
                   {" "}
                   · {fact.source}
                   {fact.measured ? "" : ", estimé"}
@@ -99,18 +100,18 @@ function WhyBody({ why, timeZone }: { why: ReminderWhy; timeZone: string }) {
               {step.channel === "app"
                 ? "carte dans Ma journée"
                 : `notification, reçue par ${plural(step.delivered, "appareil", "appareils")}`}
-              <span className="text-ink-faint"> ({DECISIONS[step.reason] ?? step.reason})</span>
+              <span className="text-ink-muted"> ({DECISIONS[step.reason] ?? step.reason})</span>
             </li>
           ))}
         </ul>
         {why.outcome && OUTCOMES[why.outcome] && <p className="mt-2 text-sm text-ink-muted">{OUTCOMES[why.outcome]}</p>}
       </Block>
-      <p className="mt-5 text-xs text-ink-faint">Calculé par des règles : aucun modèle de langage n'a décidé de ce rappel.</p>
+      <p className="mt-5 text-xs text-ink-muted">Calculé par des règles : aucun modèle de langage n'a décidé de ce rappel.</p>
     </>
   );
 }
 
-function WhyContent({ id, timeZone }: { id: string; timeZone: string }) {
+export function WhyContent({ id, timeZone }: { id: string; timeZone: string }) {
   const why = useQuery({ queryKey: ["notifications", "why", id], queryFn: () => explainReminder(id) });
   if (why.isPending) return <p className="mt-4 text-ink-muted">Chargement…</p>;
   if (why.isError) {
@@ -123,7 +124,7 @@ function WhyContent({ id, timeZone }: { id: string; timeZone: string }) {
   return <WhyBody why={why.data} timeZone={timeZone} />;
 }
 
-/** « Pourquoi ? » d'un rappel, dans Ma journée et sur « Commence maintenant ». */
+/** « Pourquoi ? » d'un rappel, sur « Commence maintenant » (Ma journée le dit dans la feuille du rappel). */
 export function WhyDialog({
   reminder,
   timeZone,
@@ -142,21 +143,9 @@ export function WhyDialog({
           Pourquoi ?
         </Button>
       </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="scrim fixed inset-0 z-40 bg-[var(--scrim)] backdrop-blur-[2px]" />
-        <Dialog.Content className="fixed inset-x-4 bottom-4 z-50 mx-auto max-h-[80dvh] max-w-md animate-fade-up overflow-y-auto rounded-3xl border border-line bg-raised p-6 shadow-float sm:top-[15%] sm:bottom-auto">
-          <div className="flex items-start justify-between gap-4">
-            <Dialog.Title className="text-lg font-semibold tracking-[-0.01em]">Pourquoi ce rappel ?</Dialog.Title>
-            <Dialog.Close asChild>
-              <Button variant="quiet" size="icon-sm" aria-label="Fermer">
-                <X aria-hidden="true" />
-              </Button>
-            </Dialog.Close>
-          </div>
-          <Dialog.Description className="mt-1 text-sm text-ink-muted">{reminder.title}</Dialog.Description>
-          {open && <WhyContent id={reminder.id} timeZone={timeZone} />}
-        </Dialog.Content>
-      </Dialog.Portal>
+      <Sheet title="Pourquoi ce rappel ?" description={reminder.title}>
+        <WhyContent id={reminder.id} timeZone={timeZone} />
+      </Sheet>
     </Dialog.Root>
   );
 }

@@ -36,7 +36,7 @@ export function NowScreen() {
     <>
       <TopBar />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="page-enter mx-auto flex min-h-full max-w-md flex-col justify-center px-5 pt-5 pb-24">
+        <div className="mx-auto flex min-h-full max-w-md flex-col justify-center px-5 pt-5 pb-24">
           {/* Un écran neuf par rappel : aucune réponse au précédent ne le suit. */}
           {signal === undefined ? <WhatNext /> : <Arrival key={signal} id={signal} />}
         </div>

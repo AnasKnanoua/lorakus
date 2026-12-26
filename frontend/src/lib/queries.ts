@@ -6,7 +6,7 @@ import { getAccountSettings } from "@/api/account";
 import { listModules } from "@/api/modules";
 import { getNext, getToday } from "@/api/planning";
 import { getPushInfo, getReminder, listReminders } from "@/api/notifications";
-import { listPreparations } from "@/api/preparations";
+import { listPreparations, type Preparation } from "@/api/preparations";
 import { getRevision } from "@/api/revision";
 import { getTelegram } from "@/api/telegram";
 import { getConversation, listConversations } from "@/api/assistant";
@@ -120,7 +120,7 @@ export const ideasQuery = (state: "inbox" | "archived") =>
     queryFn: () => listIdeas(state),
   });
 
-/** Rappels « À noter » de Ma journée (P5) ; relus chaque minute : le serveur en décide. */
+/** Rappels de Ma journée (P5) ; relus chaque minute : le serveur en décide. */
 export const remindersQuery = queryOptions({
   queryKey: ["notifications", "cards"],
   queryFn: listReminders,
@@ -145,6 +145,12 @@ export const preparationsQuery = queryOptions({
   queryKey: ["preparations"],
   queryFn: listPreparations,
   refetchInterval: 60_000,
+});
+
+/** Les résumés du matin à lire (Mes choses), un par jour. */
+export const morningQuery = queryOptions({
+  ...preparationsQuery,
+  select: (all: Preparation[]) => all.filter((p) => p.kind === "briefing"),
 });
 
 /** Bot Telegram (P5) : configuré sur le serveur, compte lié, rappels choisis. */

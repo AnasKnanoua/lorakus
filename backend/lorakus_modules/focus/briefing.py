@@ -3,7 +3,7 @@
 Quand :
 - des que ta plage de travail du jour est finie, le briefing du LENDEMAIN est prepare ;
 - sinon (aucune plage donnee, jour sans travail), celui du jour en cours est prepare a minuit.
-Aucune heure supposee : c'est ta journee, telle que tu l'as dite, qui decide.
+Seule une plage que tu as donnee decide de ce moment, jamais une plage proposee (D-AD).
 
 Le briefing est refait a chaque passage (toutes les 15 minutes) tant que tu ne l'as pas lu :
 il suit ton agenda et tes taches. Une fois lu, il est fige et disparait. Un seul par jour.
@@ -11,7 +11,8 @@ Il ne sonne pas : il t'attend en tete de « Ma journee » (decision du 2026-11-2
 une notification chaque matin userait le budget de 3 par jour.
 
 Contenu, par des regles (aucun modele de langage, aucun cout) : l'agenda du jour, ta journee
-(plage, plan propose, taches sans duree), les echeances des 3 jours, les retards.
+(ta plage ou celle que Lorakus propose, le plan, les durees supposees), les echeances des 3
+jours, les retards.
 """
 
 import uuid
@@ -67,24 +68,23 @@ def _agenda(view: TodayView, tz: ZoneInfo) -> Section:
     return Section("Agenda", _capped(lines, "créneaux") or ["Rien à l'agenda."])
 
 
+def _warning(view: TodayView) -> list[str]:
+    return [] if view.warning is None else [view.warning]
+
+
 def _day(view: TodayView, tz: ZoneInfo) -> Section:
     plan, frame = view.plan, view.plan.frame
     if frame is None:
-        return Section(
-            "Ta journée",
-            [
-                "Pas encore décrite : dis-moi dans le chat quand tu travailles, "
-                "et je placerai tes tâches."
-            ],
-        )
+        return Section("Ta journée", [view.note or "Rien n'est proposé.", *_warning(view)])
     if frame.off or frame.start is None or frame.end is None:
         return Section("Ta journée", ["Jour sans travail : rien n'est proposé."])
-    head = f"Travail de {_clock(frame.start, tz)} à {_clock(frame.end, tz)}"
+    what = "Proposé : travail" if frame.proposed else "Travail"
+    head = f"{what} de {_clock(frame.start, tz)} à {_clock(frame.end, tz)}"
     if frame.breaks:
         head += ", pauses " + ", ".join(
             f"{_clock(p.start, tz)} - {_clock(p.end, tz)}" for p in frame.breaks
         )
-    lines = [head + "."]
+    lines = [head + ".", *_warning(view)]
     if plan.blocks:
         lines.append(f"Proposé : {duration(plan.planned_minutes)} de travail.")
         blocks = [
@@ -102,9 +102,9 @@ def _day(view: TodayView, tz: ZoneInfo) -> Section:
         lines.append("Rien à placer dans ta plage de travail.")
     count = len(plan.unestimated)
     if count == 1:
-        lines.append("1 tâche sans durée : dis-moi combien de temps elle prendra.")
+        lines.append("1 tâche sans durée : je compte 1 h.")
     elif count > 1:
-        lines.append(f"{count} tâches sans durée : dis-moi combien de temps elles prendront.")
+        lines.append(f"{count} tâches sans durée : je compte 1 h chacune.")
     return Section("Ta journée", lines)
 
 

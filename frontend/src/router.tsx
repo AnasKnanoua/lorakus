@@ -12,16 +12,23 @@ import {
 
 import { AcademicScreen } from "@/features/academic/AcademicScreen";
 import { NowScreen } from "@/features/now/NowScreen";
+import { IdeasScreen } from "@/features/projects/IdeasScreen";
+import { ProjectScreen } from "@/features/projects/ProjectScreen";
 import { ProjectsScreen } from "@/features/projects/ProjectsScreen";
 import { TodayScreen } from "@/features/today/TodayScreen";
 import { LoginScreen } from "@/features/auth/LoginScreen";
 import { ChatLayout } from "@/features/chat/ChatLayout";
 import { ConversationScreen } from "@/features/chat/ConversationScreen";
+import { ConversationsScreen } from "@/features/chat/ConversationsScreen";
 import { NewConversationScreen } from "@/features/chat/NewConversationScreen";
 import { CalendarsScreen } from "@/features/calendars/CalendarsScreen";
 import { DataScreen } from "@/features/data/DataScreen";
 import { MemoryScreen } from "@/features/memory/MemoryScreen";
+import { MorningScreen } from "@/features/things/MorningScreen";
+import { SettingsScreen } from "@/features/things/SettingsScreen";
+import { ThingsScreen } from "@/features/things/ThingsScreen";
 import { meQuery } from "@/lib/queries";
+import { moveBetween } from "@/navigation";
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -54,9 +61,36 @@ const appRoute = createRoute({
   component: ChatLayout,
 });
 
+// L'accueil : Mes choses (D-AC).
 const homeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
+  component: ThingsScreen,
+});
+
+// Resume du matin : ouvert depuis Mes choses, seulement s'il y en a un a lire.
+const morningRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/resume",
+  component: MorningScreen,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/reglages",
+  component: SettingsScreen,
+});
+
+// Discuter : une nouvelle conversation, et celles d'avant.
+const conversationsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/discussions",
+  component: ConversationsScreen,
+});
+
+const newConversationRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/nouvelle",
   component: NewConversationScreen,
 });
 
@@ -78,14 +112,14 @@ const memoryRoute = createRoute({
   component: MemoryScreen,
 });
 
-// Mes donnees (PR 41) : export et suppression, depuis l'icone du pied de la barre laterale.
+// Mes donnees (PR 41) : export et suppression, depuis Reglages.
 const dataRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/donnees",
   component: DataScreen,
 });
 
-// Notifications (P5) : appareils abonnés et règles, depuis l'icône du pied de la barre latérale.
+// Notifications (P5) : appareils abonnés et règles, depuis Réglages.
 // Chargée à la demande : une page de réglages rarement ouverte n'alourdit pas le premier chargement.
 const notificationsRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -93,25 +127,42 @@ const notificationsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/notifications/NotificationsScreen"), "NotificationsScreen"),
 });
 
-// Révisions : cible du rappel quotidien, aussi depuis le pied de la barre latérale. Chargée à la demande.
+// Révisions : cible du rappel quotidien, aussi depuis Mes choses. Chargée à la demande.
 const revisionRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/revisions",
   component: lazyRouteComponent(() => import("@/features/revision/RevisionScreen"), "RevisionScreen"),
 });
 
-// Calendriers (PR 45) : abonnements ICS, dans la barre laterale, apres les destinations de l'assistant.
+// Calendriers (PR 45) : abonnements ICS, depuis Mes choses.
 const calendarsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/calendriers",
   component: CalendarsScreen,
 });
 
-// Projets (PR 51) : boite d'idees, projets et leurs taches, du module projects.
+// Projets, un projet et ses etapes, et les idees (PR 51, D-AC) : du module projects.
 const projectsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/projets",
   component: ProjectsScreen,
+});
+
+const projectRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/projets/$projectId",
+  component: ProjectRouteScreen,
+});
+
+function ProjectRouteScreen() {
+  const { projectId } = useParams({ from: "/app/projets/$projectId" });
+  return <ProjectScreen key={projectId} projectId={projectId} />;
+}
+
+const ideasRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/idees",
+  component: IdeasScreen,
 });
 
 // Cours (PR 46) : devoirs et examens du module academic.
@@ -153,7 +204,7 @@ const nowRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([homeRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, todayRoute, nowRoute]),
+  appRoute.addChildren([homeRoute, morningRoute, settingsRoute, conversationsRoute, newConversationRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, projectRoute, ideasRoute, todayRoute, nowRoute]),
 ]);
 
 /** history : barre d'adresse du navigateur par defaut ; historique en memoire dans les tests. */
@@ -162,8 +213,15 @@ export function makeRouter(queryClient: QueryClient, history?: RouterHistory) {
     routeTree,
     context: { queryClient },
     defaultPreload: false,
-    // Fondu bref entre les ecrans ; l'accueil fait en plus glisser le champ de saisie.
-    defaultViewTransition: true,
+    // Sans la prise en charge des types par le navigateur, la page change sans mouvement (styles.css).
+    defaultViewTransition: {
+      types: ({ fromLocation, toLocation }) => {
+        if (!fromLocation) return false;
+        const undo = toLocation.state.__TSR_index < fromLocation.state.__TSR_index;
+        const move = moveBetween(fromLocation.pathname, toLocation.pathname, undo);
+        return move === null ? false : [move];
+      },
+    },
     ...(history ? { history } : {}),
   });
 }

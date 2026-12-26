@@ -70,7 +70,7 @@ EXAMPLES: Final[dict[str, list[str]]] = {
 
 async def handle(ctx: SpecialistContext) -> SpecialistReport:
     async with ctx.open_transaction() as session:
-        view = await read_today(session, ctx.now)
+        view = await read_today(session, ctx.now, asked=True)
     if ctx.request.intent == "day_plan":
         return day_report(view)
     return deadlines_report(view)
@@ -85,9 +85,9 @@ PROFILE: Final = SpecialistProfile(
     timeout_s=2.0,
     actions=["focus.split_task"],
     limits=(
-        "Ne suppose aucune heure ni aucune durée ; ne place rien sans la journée donnée par "
-        "l'utilisateur ; ne modifie rien lui-même (le découpage passe par une carte) ; ne "
-        "voit que les tâches, l'agenda et la journée."
+        "Sans horaires donnés, propose une plage par des règles et le dit ; compte 1 h pour une "
+        "tâche sans durée et le dit ; ne modifie rien lui-même (le découpage passe par une "
+        "carte) ; ne voit que les tâches, l'agenda et la journée."
     ),
     handler=handle,
     keywords=KEYWORDS,

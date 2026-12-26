@@ -1025,7 +1025,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Day
-         * @description Efface le cadre d'un jour : plus aucun creneau propose ce jour-la.
+         * @description Efface le cadre d'un jour : Lorakus en propose un de nouveau.
          */
         delete: operations["remove_day_api_v1_planning_days__day__delete"];
         options?: never;
@@ -1951,8 +1951,9 @@ export interface components {
         };
         /**
          * FrameOut
-         * @description Le cadre du jour donne par l'utilisateur. `off` : pas de travail ce jour-la ; sinon la
-         *     plage de travail (elle peut finir le lendemain) et ses pauses.
+         * @description Le cadre du jour, donne par l'utilisateur ou propose par Lorakus (`proposed`). `off` :
+         *     pas de travail ce jour-la ; sinon la plage de travail (elle peut finir le lendemain) et
+         *     ses pauses.
          */
         FrameOut: {
             /** Breaks */
@@ -1961,6 +1962,8 @@ export interface components {
             ends_at: string | null;
             /** Off */
             off: boolean;
+            /** Proposed */
+            proposed: boolean;
             /** Starts At */
             starts_at: string | null;
         };
@@ -2159,10 +2162,14 @@ export interface components {
             overdue: boolean;
             /** Part Of */
             part_of: string | null;
+            /** Planned */
+            planned: string | null;
             /** Reason */
             reason: string;
             /** Signal Id */
             signal_id: string | null;
+            /** Starts At */
+            starts_at: string | null;
             /** Title */
             title: string;
         };
@@ -2643,6 +2650,19 @@ export interface components {
             /** Actual Minutes */
             actual_minutes?: number | null;
         };
+        /**
+         * TaskGroupOut
+         * @description Le cours ou le projet d'une tache.
+         */
+        TaskGroupOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** TaskIn */
         TaskIn: {
             /** Due On */
@@ -2660,6 +2680,7 @@ export interface components {
             due_on: string | null;
             /** Estimate Minutes */
             estimate_minutes: number | null;
+            group: components["schemas"]["TaskGroupOut"] | null;
             /**
              * Id
              * Format: uuid
@@ -2667,6 +2688,8 @@ export interface components {
             id: string;
             /** Module */
             module: string | null;
+            /** Open Steps */
+            open_steps: number;
             /** Overdue */
             overdue: boolean;
             /** Priority */
@@ -2722,6 +2745,8 @@ export interface components {
              * Format: date-time
              */
             generated_at: string;
+            /** Note */
+            note: string | null;
             /** Overdue */
             overdue: components["schemas"]["TaskOut"][];
             /** Plan */
@@ -2730,12 +2755,29 @@ export interface components {
             planned_minutes: number;
             /** Timezone */
             timezone: string;
+            tomorrow: components["schemas"]["TomorrowOut"] | null;
             /** Unestimated */
             unestimated: components["schemas"]["TaskOut"][];
             /** Unplanned */
             unplanned: components["schemas"]["LeftoverOut"][];
             /** Upcoming */
             upcoming: components["schemas"]["TaskOut"][];
+            /** Warning */
+            warning: string | null;
+        };
+        /**
+         * TomorrowOut
+         * @description Le lendemain : son cadre (donne ou propose) et ses blocs.
+         */
+        TomorrowOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            frame: components["schemas"]["FrameOut"];
+            /** Plan */
+            plan: components["schemas"]["PlanBlockOut"][];
         };
         /** ToolCallRequest */
         ToolCallRequest: {

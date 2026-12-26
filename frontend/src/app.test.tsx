@@ -9,8 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { installFakeApi } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
-/** Titre de l'accueil (espace insecable avant « ? », typographie francaise). */
-const HOME_TITLE = /^Que puis-je faire pour toi aujourd'hui\s\?$/u;
+/** Titre d'une nouvelle conversation (espace insecable avant « ? », typographie francaise). */
+const NEW_TITLE = "Je t'écoute";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -37,7 +37,7 @@ describe("connexion", () => {
 
     await signIn();
 
-    expect(await screen.findByRole("heading", { name: HOME_TITLE })).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "Mes choses" })).toBeVisible();
   });
 
   it("refuse un mauvais mot de passe avec un message clair", async () => {
@@ -66,14 +66,14 @@ describe("connexion", () => {
     await user.type(await screen.findByLabelText("Code de double authentification"), "123456");
     await user.click(screen.getByRole("button", { name: "Se connecter" }));
 
-    expect(await screen.findByRole("heading", { name: HOME_TITLE })).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "Mes choses" })).toBeVisible();
     const last = api.requests.filter((r) => r.path === "/api/v1/auth/login").at(-1);
     expect(last?.body).toMatchObject({ second_factor: "123456" });
   });
 
   it("une session expiree pendant l'utilisation ramene a la connexion", async () => {
     const api = installFakeApi({ loggedIn: true });
-    const { router } = renderApp("/");
+    const { router } = renderApp("/nouvelle");
     await screen.findByLabelText("Message à Lorakus");
 
     api.loggedIn = false; // la session expire cote serveur
@@ -94,7 +94,7 @@ describe("connexion", () => {
 describe("conversation", () => {
   it("premier message : la reponse s'affiche puis la conversation apparait dans la liste", async () => {
     const api = installFakeApi({ loggedIn: true });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
 
     await user.type(await screen.findByLabelText("Message à Lorakus"), "Quel jour sommes-nous ?");
@@ -120,7 +120,7 @@ describe("conversation", () => {
         release = resolve;
       }),
     });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
 
     await user.type(await screen.findByLabelText("Message à Lorakus"), "Un seul exemplaire{Enter}");
@@ -143,7 +143,7 @@ describe("conversation", () => {
 
   it("Entree envoie, Maj+Entree va a la ligne", async () => {
     const api = installFakeApi({ loggedIn: true });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
     const box = await screen.findByLabelText("Message à Lorakus");
 
@@ -165,7 +165,7 @@ describe("conversation", () => {
         budgetWarning: true,
       },
     });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
 
     await user.type(await screen.findByLabelText("Message à Lorakus"), "Bonjour{Enter}");
@@ -176,7 +176,7 @@ describe("conversation", () => {
 
   it("signale une reponse interrompue", async () => {
     installFakeApi({ loggedIn: true, nextReply: { chunks: ["Il était une"], status: "interrupted" } });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
 
     await user.type(await screen.findByLabelText("Message à Lorakus"), "Raconte{Enter}");
@@ -186,44 +186,45 @@ describe("conversation", () => {
 
   it("une coupure reseau est expliquee sans perdre la conversation", async () => {
     installFakeApi({ loggedIn: true, failNextSend: true });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
 
     await user.type(await screen.findByLabelText("Message à Lorakus"), "Bonjour{Enter}");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("La réponse n'a pas pu être reçue.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("La réponse n'est pas arrivée.");
     expect(screen.getByLabelText("Message à Lorakus")).toBeEnabled();
   });
 
   it("supprime une conversation apres confirmation", async () => {
     const api = installFakeApi({ loggedIn: true });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("Message à Lorakus"), "A supprimer{Enter}");
     await screen.findByText("Bonjour Anas.");
 
-    await user.click(screen.getByRole("button", { name: "Supprimer la conversation" }));
+    await user.click(screen.getByRole("button", { name: "A supprimer" }));
+    await user.click(await screen.findByRole("button", { name: "Supprimer la conversation" }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Supprimer la conversation" }));
+    await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
 
-    expect(await screen.findByRole("heading", { name: HOME_TITLE })).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "Discuter" })).toBeVisible();
     expect(api.conversations.size).toBe(0);
   });
 
   it("propose d'activer l'assistant quand le module est desactive", async () => {
     const api = installFakeApi({ loggedIn: true, assistantEnabled: false });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "Activer l'assistant" }));
 
-    expect(await screen.findByRole("heading", { name: HOME_TITLE })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: NEW_TITLE })).toBeVisible();
     expect(api.assistantEnabled).toBe(true);
   });
 
   it("la deconnexion ramene a l'ecran de connexion", async () => {
     installFakeApi({ loggedIn: true });
-    renderApp("/");
+    renderApp("/nouvelle");
     const user = userEvent.setup();
 
     const buttons = await screen.findAllByRole("button", { name: "Se déconnecter" });
@@ -234,7 +235,7 @@ describe("conversation", () => {
 
   it("l'ecran de conversation n'a pas de defaut d'accessibilite detectable", async () => {
     installFakeApi({ loggedIn: true });
-    const { container } = renderApp("/");
+    const { container } = renderApp("/nouvelle");
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("Message à Lorakus"), "Bonjour{Enter}");
     await screen.findByText("Bonjour Anas.");

@@ -108,7 +108,7 @@ export interface FakeState {
   transcripts: (string | { status: number; detail: string })[];
   dictations: { type: string; size: number }[];
   projects: FakeProject[];
-  /** Rappels « À noter » (P5) : ce que rend GET /notifications/cards ; une réponse les retire
+  /** Rappels de Ma journée (P5) : ce que rend GET /notifications/cards ; une réponse les retire
    * (close) ou les cache (later). Explications par identifiant ; absente : 404. */
   reminders: FakeReminder[];
   reminderWhy: Map<string, FakeReminderWhy>;
@@ -155,9 +155,12 @@ export function emptyToday(overrides: Partial<FakeToday> = {}): FakeToday {
     timezone: "Europe/Istanbul",
     generated_at: "2026-11-18T04:30:00Z",
     frame: null,
+    note: "Aucune tâche à faire : rien à proposer.",
+    warning: null,
     agenda: [],
     plan: [],
     planned_minutes: 0,
+    tomorrow: null,
     unplanned: [],
     unestimated: [],
     overdue: [],
@@ -628,7 +631,21 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       if (today === null || today.day !== wanted || today.frame === null) {
         return json(404, { detail: "Aucun cadre pour ce jour." });
       }
-      state.today = { ...today, frame: null, plan: [], planned_minutes: 0 };
+      // Sans horaires donnés, le serveur propose les siens (D-AD).
+      state.today = {
+        ...today,
+        frame: {
+          off: false,
+          proposed: true,
+          starts_at: "2026-11-18T07:00:00Z",
+          ends_at: "2026-11-18T09:15:00Z",
+          breaks: [],
+        },
+        note: "Lorakus te propose de 10 h à 12 h 15.",
+        plan: [],
+        planned_minutes: 0,
+        unplanned: [],
+      };
       state.clearedDays.push(wanted);
       return new Response(null, { status: 204 });
     }
@@ -756,6 +773,19 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (finished && request.method === "POST") {
       if (state.next?.some((t) => t.id === finished[1])) {
         state.next = state.next.filter((t) => t.id !== finished[1]);
+        return new Response(null, { status: 204 });
+      }
+      const day = state.today;
+      if (day && [...day.plan.map((b) => b.task), ...day.overdue, ...day.upcoming].some((t) => t.id === finished[1])) {
+        const open = (t: { id: string }) => t.id !== finished[1];
+        state.today = {
+          ...day,
+          plan: day.plan.filter((b) => open(b.task)),
+          unplanned: day.unplanned.filter((u) => open(u.task)),
+          overdue: day.overdue.filter(open),
+          upcoming: day.upcoming.filter(open),
+          unestimated: day.unestimated.filter(open),
+        };
         return new Response(null, { status: 204 });
       }
       const detail = [...state.reminderDetails.values()].find((d) => d.task?.id === finished[1]);
