@@ -26,12 +26,14 @@ function task(overrides: Partial<Task> = {}): Task {
     estimate_minutes: 180,
     priority: 2,
     module: "academic",
+    group: { id: "c1", name: "Machine Learning" },
+    open_steps: 0,
     ...overrides,
   };
 }
 
-const REPORT = task({ id: "t2", title: "Rapport", due_on: "2026-11-16", days_left: -2, overdue: true, module: null });
-const ERRAND = task({ id: "t3", title: "Courses", due_on: null, days_left: null, estimate_minutes: null, module: null });
+const REPORT = task({ id: "t2", title: "Rapport", due_on: "2026-11-16", days_left: -2, overdue: true, module: null, group: null });
+const ERRAND = task({ id: "t3", title: "Courses", due_on: null, days_left: null, estimate_minutes: null, module: null, group: null });
 
 // 07:30 à Ankara (UTC+3). Les heures ci-dessous sont en UTC : 06:00Z = 09:00 à Ankara.
 // Cadre du jour : de 8 h à 22 h à Ankara.

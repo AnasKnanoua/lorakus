@@ -118,6 +118,10 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- Le cours ou le projet d'une tâche dans Ma journée (`feat`, **déploiement** de l'API, aucune migration, aucune clé, rien ne change à l'écran), 2026-12-25, D-AC :
+  - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
+  - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
+  - Consommateur, à venir : la page Ma journée de la refonte, 4 sur 9 (nom sous l'étape, couleur du projet, nombre d'étapes dans « Terminer ? »).
 - Refonte « Listes », 1 sur 9 : les bases (`feat`, **à ne déployer qu'avec les pages principales**, aucune migration, aucune clé), 2026-12-25, D-AC :
   - Couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, et les composants des pages suivantes : `Page`, `List`, `Row`, `Sheet` (`docs/frontend.md`). Barre du téléphone et icône sur fond noir. L'aurore disparaît.
   - Déjà à la nouvelle forme : Mes données, Notifications, les fenêtres de confirmation, « Noter une idée » et « Pourquoi ? » d'une réponse. Les autres pages ont seulement les couleurs et les tailles.
