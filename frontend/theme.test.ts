@@ -38,6 +38,7 @@ const PAIRS: [text: string, grounds: string[]][] = [
   ["danger", [...GROUNDS, "danger-soft"]],
   ["background", ["danger"]],
   ["notice", ["notice-soft"]],
+  ["kind-ink", ["accent", "kind-course", "kind-project", "kind-idea", "kind-revision", "kind-alert", "kind-plain"]],
 ];
 
 describe.each([

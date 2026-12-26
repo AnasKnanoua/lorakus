@@ -1,15 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useContext, useState } from "react";
 
 import { ApiError } from "@/api/client";
-import { answerReminder } from "@/api/notifications";
 import type { NextTask } from "@/api/planning";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { LayoutContext } from "@/features/chat/layout";
 import { cn } from "@/lib/cn";
 import { duration } from "@/lib/format";
 import { nextQuery } from "@/lib/queries";
+import { useStartTask } from "@/lib/useStartTask";
 
 import { DayLink, Failure, Finishing, MAIN, Panel, SIDE } from "./parts";
 
@@ -94,26 +94,11 @@ function Suggestion({
   moved: boolean;
   onOther: () => void;
 }) {
-  const queryClient = useQueryClient();
   const [step, setStep] = useState<"asked" | "started" | "finished" | "gone">("asked");
   const [finishing, setFinishing] = useState(false);
   const [silenced, setSilenced] = useState(false);
   const [back, setBack] = useState(false);
-  const start = useMutation({
-    // Commencer fait taire le rappel de cette tâche ; sans rappel, rien à enregistrer. La liste
-    // est relue d'abord : le rappel a pu naître pendant que l'écran restait ouvert.
-    mutationFn: async () => {
-      const now = await queryClient.query({ ...nextQuery, staleTime: 0, retry: false });
-      const signal = (now.find((t) => t.id === task.id) ?? task).signal_id;
-      if (signal !== null) await answerReminder(signal, "close");
-      return signal !== null;
-    },
-    onSuccess: async (closed) => {
-      setSilenced(closed);
-      setStep("started");
-      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
-    },
-  });
+  const start = useStartTask(task);
   const finishButton = (className: string, variant: "primary" | "secondary") => (
     <Button
       variant={variant}
@@ -182,7 +167,12 @@ function Suggestion({
           className={MAIN}
           disabled={start.isPending}
           onClick={() => {
-            start.mutate();
+            start.mutate(undefined, {
+              onSuccess: (closed) => {
+                setSilenced(closed);
+                setStep("started");
+              },
+            });
           }}
         >
           Je commence

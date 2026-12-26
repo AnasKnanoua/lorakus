@@ -68,7 +68,7 @@ export function DataScreen() {
 
   return (
     <>
-      <TopBar />
+      <TopBar back={false} />
       <Page title="Mes données" lead="Tout ce que Lorakus garde sur toi, à emporter ou à effacer.">
         {/* Zone deja presente quand le message arrive : un lecteur d'ecran l'annonce. */}
         <div aria-live="polite" className={cn(!notice && "-mb-7")}>

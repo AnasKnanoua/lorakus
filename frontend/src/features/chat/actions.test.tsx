@@ -30,7 +30,7 @@ function card(overrides: Partial<FakeAction> = {}): FakeAction {
 
 async function ask(actions: FakeAction[], chunks = ["Je te propose de le retenir."]) {
   const api = installFakeApi({ loggedIn: true, nextReply: { chunks, status: "ok", actions } });
-  renderApp("/");
+  renderApp("/nouvelle");
   const user = userEvent.setup();
   await user.type(await screen.findByLabelText("Message à Lorakus"), "Retiens que je révise le matin");
   await user.click(screen.getByRole("button", { name: "Envoyer" }));

@@ -144,20 +144,18 @@ describe("mémoire", () => {
     expect(header).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("signale les propositions en attente depuis le chat", async () => {
+  it("signale les propositions en attente depuis Mes choses, puis Réglages", async () => {
     installFakeApi({
       loggedIn: true,
       facts: [proposal("f1", "Préfère réviser le soir")],
     });
     renderApp("/");
+    const user = userEvent.setup();
 
-    const chip = await screen.findByRole("link", {
-      name: "1 souvenir à confirmer",
-    });
-    await userEvent.setup().click(chip);
+    await user.click(await screen.findByRole("link", { name: "Réglages 1 à confirmer" }));
+    await user.click(await screen.findByRole("link", { name: "Mémoire 1 à confirmer" }));
 
     expect(await screen.findByRole("heading", { name: "Mémoire", level: 1 })).toBeVisible();
-    expect(screen.queryByRole("link", { name: /souvenir à confirmer/ })).toBeNull();
   });
 
   it("confirme une proposition, qui passe dans ce que Lorakus sait", async () => {

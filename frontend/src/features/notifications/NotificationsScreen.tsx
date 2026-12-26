@@ -103,7 +103,7 @@ export function NotificationsScreen() {
   const data = push.data;
   return (
     <>
-      <TopBar />
+      <TopBar back={false} />
       <Page title="Notifications">
         {push.isPending ? (
           <p className="text-ink-muted" aria-busy="true">

@@ -46,9 +46,10 @@ const button = (name: string) => screen.getByRole("button", { name });
 const posts = (state: FakeState) => state.requests.filter((r) => r.method === "POST").map((r) => r.path);
 
 describe("une seule chose à la fois", () => {
-  it.each(["/", "/today"])("le bouton est sur la page %s", async (path) => {
+  it.each(["/", "/today"])("la barre du bas y mène depuis la page %s", async (path) => {
     const { user, router } = ask(undefined, path);
-    await user.click(await screen.findByRole("link", { name: "Quoi faire ?" }));
+    const bar = within(await screen.findByRole("navigation", { name: "Aller à" }));
+    await user.click(bar.getByRole("link", { name: "Quoi faire" }));
     expect(await heading("Écrire le plan")).toBeVisible();
     expect(router.state.location.pathname).toBe("/maintenant");
   });

@@ -70,7 +70,7 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
 
   return (
     <div
-        className="pointer-events-none fixed right-4 z-30 flex flex-col items-end gap-2 sm:right-6"
+        className="pointer-events-none absolute right-4 z-30 flex flex-col items-end gap-2 sm:right-6"
         style={{
           bottom: `calc(var(${COMPOSER_CLEARANCE_VAR}, 0px) + max(1rem, env(safe-area-inset-bottom)))`,
         }}

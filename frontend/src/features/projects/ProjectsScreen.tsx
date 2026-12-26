@@ -392,7 +392,7 @@ function ActiveProjects({ items }: { items: Project[] }) {
     return <p className="px-3 pb-6 text-base text-ink-muted">Aucun projet en cours.</p>;
   }
   return (
-    <section aria-labelledby={id} className="pb-6">
+    <section id="en-cours" aria-labelledby={id} className="scroll-mt-4 pb-6">
       <h2 id={id} className="px-3 pb-2 text-sm font-medium text-ink-faint">
         En cours
       </h2>

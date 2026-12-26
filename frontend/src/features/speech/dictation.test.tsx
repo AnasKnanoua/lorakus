@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 async function chatField() {
-  renderApp("/");
+  renderApp("/nouvelle");
   return screen.findByLabelText<HTMLTextAreaElement>("Message à Lorakus");
 }
 
@@ -184,7 +184,7 @@ describe("dicter dans le chat", () => {
     ],
   ])("pas de micro quand %s", async (_why, install) => {
     install();
-    renderApp("/");
+    renderApp("/nouvelle");
     await screen.findByLabelText("Message à Lorakus");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByRole("button", { name: "Dicter" })).toBeNull();

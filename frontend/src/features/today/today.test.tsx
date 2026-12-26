@@ -258,8 +258,9 @@ describe("ma journée", () => {
     renderApp("/");
     const user = userEvent.setup();
 
-    const link = await screen.findByRole("link", { name: "Ma journée" });
-    const memory = screen.getByRole("link", { name: "Mémoire" });
+    const nav = within(await screen.findByRole("navigation", { name: "Navigation principale" }));
+    const link = nav.getByRole("link", { name: "Ma journée" });
+    const memory = nav.getByRole("link", { name: "Mémoire" });
     expect(link.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(link);
 

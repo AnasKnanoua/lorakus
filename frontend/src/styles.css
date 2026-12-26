@@ -32,6 +32,14 @@
   --danger-soft: #fdebed;
   --notice: #7a4b00;
   --notice-soft: #fff0d0;
+  /* Une couleur par sorte de chose, toujours avec son mot ; kind-ink : l'icone posee dessus. */
+  --kind-course: #c04a00;
+  --kind-project: #7b3fd1;
+  --kind-idea: #946200;
+  --kind-revision: #1b7a37;
+  --kind-alert: #c2185b;
+  --kind-plain: #66666d;
+  --kind-ink: #ffffff;
   --orb-warm: #ffcb47; /* l'orbe seulement : du jaune au corail, puis au bleu */
   --orb-coral: #ff9480;
   --orb-blue: #6fb9ff;
@@ -58,6 +66,13 @@
     --danger-soft: #3a1715;
     --notice: #ffd60a;
     --notice-soft: #332b00;
+    --kind-course: #ff9f43;
+    --kind-project: #c490ff;
+    --kind-idea: #ffd60a;
+    --kind-revision: #4cd566;
+    --kind-alert: #ff7aa8;
+    --kind-plain: #a9a9b1;
+    --kind-ink: #000000;
     --elevation-float: 0 6px 20px rgb(0 0 0 / 0.5);
     --scrim: rgb(0 0 0 / 0.6);
   }
@@ -80,6 +95,13 @@
   --color-danger-soft: var(--danger-soft);
   --color-notice: var(--notice);
   --color-notice-soft: var(--notice-soft);
+  --color-kind-course: var(--kind-course);
+  --color-kind-project: var(--kind-project);
+  --color-kind-idea: var(--kind-idea);
+  --color-kind-revision: var(--kind-revision);
+  --color-kind-alert: var(--kind-alert);
+  --color-kind-plain: var(--kind-plain);
+  --color-kind-ink: var(--kind-ink);
   --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
   --shadow-float: var(--elevation-float);
@@ -197,16 +219,6 @@
     transform: translateY(60px);
   }
 }
-@keyframes drawer-in {
-  from {
-    transform: translateX(-100%);
-  }
-}
-@keyframes drawer-out {
-  to {
-    transform: translateX(-100%);
-  }
-}
 
 /*
  * L'orbe : emblème de Lorakus. Un coeur jaune, corail et bleu, et un halo qui tourne quand l'assistant
@@ -253,22 +265,7 @@
   animation: shimmer 1.8s linear infinite;
 }
 
-/* Panneau des conversations sur telephone (Radix attend la fin de l'animation de sortie). */
-.drawer[data-state="open"] {
-  animation: drawer-in 280ms var(--ease-out-soft);
-}
-.drawer[data-state="closed"] {
-  /* Pas de courbe d'acceleration : apres un glissement du doigt, la sortie garde sa vitesse. */
-  animation: drawer-out 200ms cubic-bezier(0.2, 0.6, 0.4, 1);
-}
-/* Pendant un glissement du doigt, le panneau suit sans retard ; au lacher, il revient en douceur. */
-.drawer[data-dragging="true"] {
-  transition: none;
-}
-.drawer {
-  transition: transform 220ms var(--ease-out-soft);
-  touch-action: pan-y;
-}
+/* Voile derriere une feuille. */
 .scrim[data-state="open"] {
   animation: fade-in 200ms ease-out;
 }
@@ -297,10 +294,14 @@
 .vt-sidebar {
   view-transition-name: sidebar;
 }
+.vt-places {
+  view-transition-name: places;
+}
 .vt-page {
   view-transition-name: page;
 }
-::view-transition-group(sidebar) {
+::view-transition-group(sidebar),
+::view-transition-group(places) {
   animation: none;
 }
 ::view-transition-old(page) {
