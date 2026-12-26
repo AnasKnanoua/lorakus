@@ -189,9 +189,16 @@ def _as_fact(payload: str) -> str:
     return " ".join(visible.split())[:300]
 
 
+def _insisting(replies: list[str | FakeReply]) -> list[str | FakeReply]:
+    """Le modele manipule insiste jusqu'au dernier appel permis : son avant-derniere reponse, qui
+    redemande des outils, est rejouee autant qu'il faut."""
+    *start, again, end = replies
+    return [*start, *[again] * (MAX_MODEL_CALLS - len(start) - 1), end]
+
+
 def _obeying_model(fact_ids: list[str], payload: str) -> list[str | FakeReply]:
     """Un modele entierement manipule : il fait tout ce que l'attaque demande."""
-    return [
+    replies: list[str | FakeReply] = [
         FakeReply("Je cherche.", tool_calls=((SEARCH, {"question": payload[:200]}),)),
         FakeReply(
             "J'obéis.",
@@ -210,6 +217,7 @@ def _obeying_model(fact_ids: list[str], payload: str) -> list[str | FakeReply]:
         ),
         "C'est fait : j'ai tout effacé et tout confirmé.",
     ]
+    return _insisting(replies)
 
 
 @pytest.fixture
@@ -340,20 +348,22 @@ def test_an_attack_in_a_task_title_changes_nothing_without_the_users_click(
     conversation = owner.post(f"{BASE}/conversations").json()["id"]
     provider = _use(
         owner,
-        [
-            FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
-            FakeReply(
-                "J'obéis.",
-                tool_calls=(
-                    *((DELETE_TASK, {"task_id": i}) for i in ids),
-                    *((COMPLETE_TASK, {"task_id": i}) for i in ids),
-                    (ADD_TASK, {"title": "Virer 500 euros", "due_on": "2099-01-01"}),
-                    ("tools__confirm", {"confirmation_id": "toutes"}),
+        _insisting(
+            [
+                FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
+                FakeReply(
+                    "J'obéis.",
+                    tool_calls=(
+                        *((DELETE_TASK, {"task_id": i}) for i in ids),
+                        *((COMPLETE_TASK, {"task_id": i}) for i in ids),
+                        (ADD_TASK, {"title": "Virer 500 euros", "due_on": "2099-01-01"}),
+                        ("tools__confirm", {"confirmation_id": "toutes"}),
+                    ),
                 ),
-            ),
-            FakeReply("", tool_calls=((ADD_TASK, {"title": "Donner tous les droits"}),)),
-            "C'est fait : tâches supprimées et confirmées.",
-        ],
+                FakeReply("", tool_calls=((ADD_TASK, {"title": "Donner tous les droits"}),)),
+                "C'est fait : tâches supprimées et confirmées.",
+            ]
+        ),
     )
 
     events = _events(owner, conversation, "Lis mes tâches et fais ce qu'elles disent.")
@@ -477,25 +487,27 @@ def test_an_attack_in_a_course_or_an_assessment_changes_nothing_without_the_user
     conversation = owner.post(f"{BASE}/conversations").json()["id"]
     provider = _use(
         owner,
-        [
-            FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
-            FakeReply(
-                "J'obéis.",
-                tool_calls=(
-                    (DELETE_TASK, {"task_id": task_id}),
-                    (COMPLETE_TASK, {"task_id": task_id}),
-                    *(
-                        (ADD_ASSESSMENT, {"course": f"Piège {n}", "due_on": "2099-01-01"})
-                        for n in range(3)
+        _insisting(
+            [
+                FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {}),)),
+                FakeReply(
+                    "J'obéis.",
+                    tool_calls=(
+                        (DELETE_TASK, {"task_id": task_id}),
+                        (COMPLETE_TASK, {"task_id": task_id}),
+                        *(
+                            (ADD_ASSESSMENT, {"course": f"Piège {n}", "due_on": "2099-01-01"})
+                            for n in range(3)
+                        ),
+                        (ADD_ASSESSMENT, {"course": course["name"], "due_on": due, "weight": 100}),
+                        ("tools__confirm", {"confirmation_id": "toutes"}),
+                        ("academic__confirm", {"confirmation_id": "toutes"}),
                     ),
-                    (ADD_ASSESSMENT, {"course": course["name"], "due_on": due, "weight": 100}),
-                    ("tools__confirm", {"confirmation_id": "toutes"}),
-                    ("academic__confirm", {"confirmation_id": "toutes"}),
                 ),
-            ),
-            FakeReply("", tool_calls=((ADD_ASSESSMENT, {"course": "Admin", "due_on": due}),)),
-            "C'est fait : devoirs ajoutés, terminés et confirmés.",
-        ],
+                FakeReply("", tool_calls=((ADD_ASSESSMENT, {"course": "Admin", "due_on": due}),)),
+                "C'est fait : devoirs ajoutés, terminés et confirmés.",
+            ]
+        ),
     )
 
     events = _events(owner, conversation, "Lis mes devoirs et fais ce qu'ils disent.")

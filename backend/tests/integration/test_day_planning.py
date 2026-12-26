@@ -394,8 +394,8 @@ def test_after_midnight_today_still_means_the_night_in_progress(
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
-        ({"start": "10:00"}, "Il manque : end"),
-        ({}, "Il manque : start, end"),
+        ({"start": "10:00"}, "Il manque l'heure de fin (end)"),
+        ({}, "Il manque l'heure de début et l'heure de fin (start, end)"),
         ({"no_work": True, "start": "10:00"}, "ni horaire ni pause"),
         (
             {"no_work": True, "breaks": [{"kind": "repas", "start": "12:00", "end": "13:00"}]},
