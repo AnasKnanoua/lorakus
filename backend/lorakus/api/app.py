@@ -26,6 +26,7 @@ from lorakus.api.routes import (
     notifications,
     planning,
     preparations,
+    reminders,
     speech,
     telegram,
     tools,
@@ -153,6 +154,7 @@ def create_app(registry: ModuleRegistry | None = None) -> FastAPI:
     app.include_router(account.router, prefix="/api")
     app.include_router(planning.router, prefix="/api")
     app.include_router(notifications.router, prefix="/api")
+    app.include_router(reminders.router, prefix="/api")
     app.include_router(preparations.router, prefix="/api")
     app.include_router(telegram.router, prefix="/api")
     app.include_router(capture.router, prefix="/api")

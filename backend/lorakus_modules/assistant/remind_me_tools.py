@@ -152,7 +152,7 @@ async def _move(call: ToolCall, args: MoveIn) -> dict[str, Any]:
     moment = await _when(call, args.said())
     try:
         made = await reminders.move(
-            call.session, call.user_id, args.reminder_id, moment, call.ports.clock()
+            call.session, call.user_id, args.reminder_id, moment, call.ports.clock(), "chat"
         )
     except ReminderError as error:
         raise ToolError(str(error)) from None

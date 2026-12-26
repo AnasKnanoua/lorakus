@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from typing import Final, Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.account.dates import day_and_time, french_date
@@ -28,7 +28,15 @@ from lorakus.core.identity.service import audit
 from lorakus.core.planning.service import InvalidTaskError, clean_line
 from lorakus.core.signals.models import SignalRow
 from lorakus.core.signals.policy import USER_REMINDER
-from lorakus.core.signals.service import Fact, SignalDraft, emit, list_devices, withdraw
+from lorakus.core.signals.postpone import why_silent
+from lorakus.core.signals.service import (
+    Fact,
+    SignalDraft,
+    emit,
+    list_devices,
+    silent_return,
+    withdraw,
+)
 from lorakus.core.telegram.service import notify_chat
 
 MODULE: Final = "core"
@@ -47,10 +55,11 @@ RULE: Final = (
     "notifications par jour, tous rappels confondus."
 )
 
-Source = Literal["chat", "telegram"]
+Source = Literal["chat", "telegram", "page"]
 SOURCES: Final[dict[Source, str]] = {
     "chat": "Demandé dans le chat",
     "telegram": "Demandé à Telegram",
+    "page": "Changé dans la page Rappels",
 }
 
 
@@ -58,11 +67,16 @@ class ReminderError(ValueError):
     """Demande refusee ; le message est montre tel quel a l'utilisateur."""
 
 
+class ReminderGoneError(ReminderError):
+    """Le rappel n'est plus a venir : parti, annule, ou inconnu de cet utilisateur."""
+
+
 @dataclass(frozen=True)
 class Reminder:
     id: uuid.UUID
     text: str
-    at: datetime  # UTC : quand la notification partira (« Plus tard » compris)
+    at: datetime  # UTC : quand il partira ou reviendra (« Plus tard » compris)
+    silent: str | None = None  # repousse sans notification : pourquoi
 
 
 def clean_text(text: str) -> str:
@@ -85,11 +99,12 @@ def spoken(moment: datetime, now: datetime, tz: ZoneInfo) -> str:
 
 def _pending(now: datetime):
     """Pas encore partis : le dispatch n'a pas conclu. A l'heure dite passee de quelques
-    secondes, un rappel que le worker n'a pas encore pris s'annule donc toujours."""
+    secondes, un rappel que le worker n'a pas encore pris s'annule donc toujours. Ou repousses
+    sans notification : sans eux, un rappel disparaitrait de partout jusqu'a son retour."""
     return (
         SignalRow.module == MODULE,
         SignalRow.name == USER_REMINDER,
-        SignalRow.status == "active",
+        or_(SignalRow.status == "active", silent_return(now)),
         SignalRow.closed_at.is_(None),
         SignalRow.expires_at > now,
     )
@@ -100,7 +115,10 @@ async def upcoming(session: AsyncSession, now: datetime) -> list[Reminder]:
     rows = await session.scalars(
         select(SignalRow)
         .where(*_pending(now))
-        .order_by(func.greatest(SignalRow.not_before, SignalRow.next_check_at), SignalRow.id)
+        .order_by(
+            func.greatest(SignalRow.not_before, SignalRow.next_check_at, SignalRow.snoozed_until),
+            SignalRow.id,
+        )
     )
     return [_view(row) for row in rows]
 
@@ -168,11 +186,13 @@ async def move(
     reminder_id: uuid.UUID,
     at: datetime,
     now: datetime,
+    source: Source,
 ) -> Reminder:
-    """Change l'heure : l'ancien rappel est retire, un autre prend sa place (chat)."""
+    """Change l'heure : l'ancien rappel est retire, un autre prend sa place, avec un autre
+    identifiant. Une heure refusee laisse tout en l'etat : la transaction est annulee."""
     row = await _row(session, reminder_id, now, lock=True)
     await withdraw(session, MODULE, row.dedup_key, "moved")
-    return await add(session, user_id, row.title, at, now, "chat")
+    return await add(session, user_id, row.title, at, now, source)
 
 
 async def can_ring(session: AsyncSession) -> bool:
@@ -193,7 +213,9 @@ async def last_from_telegram(session: AsyncSession, now: datetime) -> Reminder |
 
 
 def _view(row: SignalRow) -> Reminder:
-    return Reminder(row.id, row.title, max(row.not_before, row.next_check_at or row.not_before))
+    at = max(m for m in (row.not_before, row.next_check_at, row.snoozed_until) if m is not None)
+    silent = why_silent(row.outcome) if row.status == "done" else None
+    return Reminder(row.id, row.title, at, silent)
 
 
 async def _row(
@@ -202,7 +224,7 @@ async def _row(
     query = select(SignalRow).where(SignalRow.id == reminder_id, *_pending(now))
     row = await session.scalar(query.with_for_update() if lock else query)
     if row is None:
-        raise ReminderError("Ce rappel n'est plus à venir : il est déjà parti ou a été annulé.")
+        raise ReminderGoneError("Ce rappel n'est plus à venir : il est déjà parti ou a été annulé.")
     return row
 
 
