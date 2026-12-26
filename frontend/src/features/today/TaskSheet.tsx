@@ -34,17 +34,24 @@ export function TaskSheet({ open, onClose }: { open: OpenTask | null; onClose: (
 
 function TaskContent({ task, finishing, onClose }: OpenTask & { onClose: () => void }) {
   const [asked, setAsked] = useState(finishing);
-  const { title, course } = names(task);
+  const { title, from } = names(task);
   const page = NAV_ITEMS.find((item) => item.id === task.module);
 
   if (asked) {
-    return <FinishSheet title={title} onFinish={(minutes) => completeTask(task.id, minutes)} onDone={onClose} />;
+    return (
+      <FinishSheet
+        title={title}
+        steps={task.open_steps}
+        onFinish={(minutes) => completeTask(task.id, minutes)}
+        onDone={onClose}
+      />
+    );
   }
   const due = task.due_on !== null && task.days_left !== null;
   return (
     <Sheet title={title}>
       <p className="mt-1.5 text-ink-muted">
-        {course && `${course}. `}
+        {from && `${from}. `}
         {task.estimate_minutes === null
           ? "Durée inconnue : Lorakus compte 1 h. Dis-lui si c'est plus long ou plus court."
           : `Environ ${duration(task.estimate_minutes)}.`}

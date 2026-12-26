@@ -9,16 +9,26 @@ import { duration } from "@/lib/format";
 /** Temps passé proposé quand on termine ; aucun choix : « Je ne sais pas ». */
 const SPENT = [30, 60, 90, 120, 180] as const;
 
+/** Terminer une tâche termine aussi ses étapes : le dire avant. */
+function withSteps(open: number | undefined): string {
+  if (open === undefined) return ", avec ses étapes s'il en reste";
+  if (open === 0) return "";
+  return open === 1 ? ", avec l'étape qui reste" : `, avec les ${String(open)} étapes qui restent`;
+}
+
 /**
  * « Terminer ? », la même question pour une tâche, un devoir ou une étape de projet : terminer ne se
  * défait pas, donc jamais en un seul appui. À poser dans un `Dialog.Root`.
  */
 export function FinishSheet({
   title,
+  steps,
   onFinish,
   onDone,
 }: {
   title: string;
+  /** Étapes encore ouvertes, terminées avec elle ; absent quand la page ne le sait pas. */
+  steps?: number;
   /** `minutes` : le temps passé, nul s'il n'est pas dit. */
   onFinish: (minutes: number | null) => Promise<unknown>;
   onDone: () => void;
@@ -40,8 +50,7 @@ export function FinishSheet({
   return (
     <Sheet
       title={`Terminer « ${title} » ?`}
-      // Le nombre d'étapes n'est pas connu partout : la phrase vaut dans les deux cas.
-      description="Pour de bon, avec ses étapes s'il en reste. Ça t'a pris combien de temps ?"
+      description={`Pour de bon${withSteps(steps)}. Ça t'a pris combien de temps ?`}
     >
       <div role="group" aria-label="Temps passé" className="mt-5 grid grid-cols-3 gap-2">
         {[...SPENT, null].map((minutes) => (

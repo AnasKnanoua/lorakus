@@ -132,11 +132,10 @@ function titleOf(m: Moment): string {
 function useKindOf(): (task: PlannedTask) => Kind {
   const courses = useQuery(coursesQuery).data ?? [];
   const given = hues(courses.map((c) => c.id));
-  return (task) => {
-    if (task.module === "projects") return "project";
-    if (task.module !== "academic") return "plain";
-    const course = courses.find((c) => c.name === names(task).course);
-    return (course && given.get(course.id)) ?? "course";
+  return ({ module, group }) => {
+    if (module === "projects") return "project";
+    if (module !== "academic") return "plain";
+    return (group && given.get(group.id)) ?? "course";
   };
 }
 
@@ -176,11 +175,11 @@ function TaskLine({
   onOpen: (open: OpenTask) => void;
 }) {
   const kindOf = useKindOf();
-  const { title, course } = names(task);
+  const { title, from } = names(task);
   return (
     <TaskRow
       title={title}
-      from={course}
+      from={from}
       detail={detail}
       late={task.overdue}
       time={time}
