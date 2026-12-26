@@ -57,10 +57,7 @@ from lorakus.core.tools.spec import DIRECT, ToolError, ToolSpec
 from lorakus.db.database import Database
 from lorakus.observability.telemetry import current_trace_id
 from lorakus_modules.assistant.announced import (
-    NO_CARD_SHOWN,
-    announces_card,
-    asks_for_a_plan,
-    asks_to_confirm_plan,
+    missing_card,
     plan_card,
 )
 from lorakus_modules.assistant.config import AssistantConfig
@@ -249,6 +246,8 @@ class Turn:
     reply_id: uuid.UUID = field(default_factory=uuid.uuid4)
     # Ce que l'utilisateur vient d'ecrire, seul : l'historique peut le coller a un ancien message.
     asked: str = ""
+    # Une carte d'avant attend encore, meme sortie de l'historique envoye au modele.
+    card_waiting: bool = False
     # Ce que la trace « Pourquoi ? » dira de la preparation (souvenirs, routage, specialistes).
     trace: dict[str, object] = field(default_factory=dict[str, object])
 
@@ -556,6 +555,7 @@ class AssistantService:
             conversation_id=conversation_id,
             request=request,
             asked=text,
+            card_waiting=card_waiting(history),
             tools=tools,
             ip=ip,
             reply_id=reply_id,
@@ -709,7 +709,7 @@ class AssistantService:
         try:
             try:
                 messages = list(turn.request.messages)
-                counters = {"tools": 0, "cards": 0, "waiting": 0}
+                counters = {"tools": 0, "cards": 0, "waiting": 0, "failed": 0}
                 plan: dict[str, Any] | None = None  # la carte du dernier plan lu
                 for call_index in range(MAX_MODEL_CALLS if turn.tools else 1):
                     last = call_index == MAX_MODEL_CALLS - 1
@@ -852,6 +852,7 @@ class AssistantService:
             )
         except ToolError as error:
             shown = Activity(spec.name, label, ok=False) if spec.risk in DIRECT else None
+            counters["failed"] += spec.risk not in DIRECT
             return _for_model({"erreur": str(error)}), True, shown
         if outcome.confirmation_id is None:
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)
@@ -875,20 +876,24 @@ class AssistantService:
     ) -> Card | Delta | None:
         """Une carte annoncee existe toujours (announced.py) : celle du plan lu est affichee par
         le code s'il l'a demandee lui-meme ; sinon, la reponse dit qu'il n'y en a pas."""
-        if counters["cards"]:
+        if counters["cards"] or counters["waiting"]:
             return None
-        if plan is not None and asks_for_a_plan(turn.asked) and asks_to_confirm_plan(text):
-            use = ToolUse(id="announced", name=SET_DAY_TOOL, input=plan)
+        failed = counters["failed"] > 0
+        waiting = turn.card_waiting
+        missing = missing_card(text, turn.asked, plan, waiting=waiting, failed=failed)
+        if isinstance(missing, dict):
+            use = ToolUse(id="announced", name=SET_DAY_TOOL, input=missing)
             _, _, shown = await self._run_tool(turn, use, counters)
             if isinstance(shown, Card):
                 log.info("assistant_card_announced", shown=True)
                 return shown
-        if counters["waiting"] or not announces_card(text):
-            return None
-        if card_waiting(turn.request.messages):
+            if counters["waiting"]:  # exactement cette carte attend deja
+                return None
+            missing = missing_card(text, turn.asked, plan, waiting=waiting, failed=True)
+        if not isinstance(missing, str):
             return None
         log.info("assistant_card_announced", shown=False)
-        return Delta(f"\n\n{NO_CARD_SHOWN}")
+        return Delta(f"\n\n{missing}")
 
     async def _save_reply(
         self,
@@ -962,7 +967,7 @@ def _classes_sent(turn: Turn, calls: int) -> list[str]:
     return sorted(classes, key=lambda c: order.get(c, 9))
 
 
-def card_waiting(messages: Sequence[ChatMessage]) -> bool:
+def card_waiting(messages: Sequence[ChatMessage | StoredMessage]) -> bool:
     """Une carte d'un message precedent attend encore : le modele peut en parler."""
     waiting = CARD_STATUS_FOR_MODEL["pending"]
     return any(m.role == "assistant" and waiting in m.content for m in messages)

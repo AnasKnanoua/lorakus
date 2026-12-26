@@ -10,14 +10,16 @@ l'empecher : apres la reponse, le service
 
 Le modele peut recopier un texte externe (rapport, agenda, souvenir) qui annonce une carte : ce
 texte ne decide de rien. Il faut les mots de l'utilisateur, et la carte ne contient que le
-resultat de l'outil du plan.
+resultat de l'outil du plan. Le modele choisit toujours les options de cet outil (« pas avant »),
+comme pour toute carte : les heures sont ecrites dessus, et rien n'est enregistre sans clic.
 
-Des regles sur le texte, aucun modele. Une erreur de lecture est sans danger : une carte de plus
-n'execute rien sans clic, et la phrase ajoutee est toujours vraie.
+Des regles sur le texte, aucun modele. Une erreur de lecture est sans danger : au pire, une carte
+que l'utilisateur ferme, ou une phrase vraie en trop.
 """
 
 import json
 import re
+import unicodedata
 from typing import Any, Final, cast
 
 # Dit avec le plan, au moment ou le modele choisit entre ecrire et appeler l'outil de la carte.
@@ -28,64 +30,111 @@ NO_CARD_YET: Final = (
 NO_CARD_SHOWN: Final = (
     "Aucune carte n'est affichée pour l'instant. Redis-moi ce que tu veux, et je te la montrerai."
 )
-
-_SENTENCE: Final = re.compile(r"[^.!?\n]+")
-_NONE: Final = re.compile(r"\b(aucune|pas de|sans|no|any) (carte|card)\b", re.IGNORECASE)
-_SHOWN: Final = re.compile(
-    r"\b(carte|card|confirm\w*)\b.*\b(ci-dessous|en dessous|plus bas|below)\b|"
-    r"\b(ci-dessous|en dessous|plus bas|below)\b.*\b(carte|card|confirm\w*)\b|"
-    r"\b(voici|voilà|here is|here's) (la|ta|une|the|your|a) (nouvelle |new )?(carte|card)\b|"
-    r"\bcarte\b.*\b(est|reste) affichée\b",
-    re.IGNORECASE,
+# Une carte d'avant attend encore : la confirmer enregistrerait l'ancienne demande.
+NO_NEW_CARD: Final = (
+    "Aucune nouvelle carte n'est affichée. Celle qui attend plus haut n'a pas changé : ne la "
+    "confirme que si c'est bien ce que tu veux."
 )
-_AGREED: Final = re.compile(r"\bça te (va|convient)\s*\?", re.IGNORECASE)
 
+# Les textes sont lus en minuscules et sans accents (`_sentences`), par phrases bornees : le
+# temps de lecture reste lineaire, meme pour une tres longue reponse.
+_SENTENCE: Final = re.compile(r"[^.!?\n]{1,300}[.!?]*")
+_NOT_ONE: Final = re.compile(
+    r"\b(aucune|pas de|sans|no|any) (nouvelle |new )?(carte|card)\b|"
+    r"\bpar carte\b|\bcarte (bancaire|bleue|etudiante?|de bus|sim|vitale|graphique|mere|cadeau)\b"
+)
+_BELOW: Final = r"(ci-dessous|en dessous|plus bas|below)"
+_CARD: Final = r"(la|ta|une|the|your|a) (nouvelle |new )?(carte|card)"
+_SHOWN: Final = re.compile(
+    rf"\b(carte|card|confirm\w*)\b.*\b{_BELOW}\b|\b{_BELOW}\b.*\b(carte|card|confirm\w*)\b|"
+    rf"\b(voici|voila|here is|here's) {_CARD}\b|"
+    rf"\b(affiche|confirme|confirmer|valide|valider|confirm) {_CARD}\b|"
+    r"\bcarte\b.*\b((est|reste) (affichee|prete)|s'affiche)\b"
+)
+_AGREED: Final = re.compile(r"\bca te (va|convient) ?\?")
 
 # Ce que l'utilisateur ecrit : une question ne demande rien, meme avec « organiser » dedans.
 _QUESTION: Final = re.compile(
-    r"\b(quoi|qu'est-ce|qu'ai-je|quel(le)?s?|comment|pourquoi|combien|quand|où|"
-    r"what|which|how|why|when|where)\b",
-    re.IGNORECASE,
+    r"\b(quoi|qu'est-ce|qu'ai-je|quel(le)?s?|comment|pourquoi|combien|quand(?! tu (peux|veux))|"
+    r"what|which|how|why|when|where)\b"
 )
+# Une autre action : sa carte n'est pas celle de la journee.
+_OTHER: Final = re.compile(
+    r"\b(retiens|ajoute|rappelle|note|oublie|supprime|previens|enregistre|remember|add|remind)\b"
+)
+# Sans accents, « tu as organisé » se lit comme « organise » : ecarte par ce qui precede.
 _PLAN_IT: Final = re.compile(
-    r"\b(ré)?(organise|planifie|cale|prépare|propose|arrange)[rsz]?\b|\bprévoi[rs]\b|"
-    r"\bfai(s|re)\b.*\b(planning|plan|programme|emploi du temps)\b|"
+    r"(?<!\bas )(?<!\bai )(?<!\best )(?<!\ba )"
+    r"\b(re)?(organise|planifie|cale|prepare|propose|arrange)[rsz]?\b|"
+    r"\bprevoi[rs]\b|"
+    r"\b(re)?fai(s|re)\b.*\b(planning|plan|programme|emploi du temps)\b|"
     r"\b(montre|affiche)\b.*\bcarte\b|"
-    r"\b(organi[sz]e|plan|schedule) (my|the|this) (day|evening|afternoon|morning)\b",
-    re.IGNORECASE,
+    r"\b(organi[sz]e|plan|schedule) (my|the|this) (day|evening|afternoon|morning)\b"
 )
-# Il discute le plan : seulement hors d'une question (« j'ai quoi ce soir ? » n'en est pas une).
+# Il discute le plan. En debut de phrase, cela suffit (« Et pas avant 18 h ? ») ; ailleurs,
+# seulement hors d'une question (« j'ai quoi a partir de 18 h ? »).
+_HOUR: Final = r"\d{1,2} ?h?\w*"
 _DISCUSS: Final = re.compile(
-    r"\b(pas|rien) (avant|après)\b|\bà partir de\b|\bjusqu'à\b|\bplutôt\b|\bje préfère\b|"
-    r"\bplus (tôt|tard)\b|\b(moins|plus) (de travail|longtemps)\b|"
-    r"\b(travaill|boss|révis)\w* (moins|plus)\b|\bde \d+ ?h?\w* à \d+ ?h|"
-    r"\b(not before|not after|rather|instead|earlier|later)\b",
-    re.IGNORECASE,
+    r"pas (avant|apres)\b|plutot (a|vers|le|en|dans|apres|avant|ce|cet|cette|demain)\b|"
+    r"moins\b|trop (tot|tard|de travail|long|charge)\b|juste (une|deux|\d)|plus (tot|tard)\b|"
+    rf"(decale|commence|fini[rs]?|termine)\w* (a|vers|avant|apres|plus)\b|a partir de {_HOUR}|"
+    rf"jusqu'a {_HOUR}|(de|entre) {_HOUR} (a|et) {_HOUR}|\d{{1,2}} ?h\w* ?- ?\d{{1,2}} ?h|"
+    r"je prefere\b|(travaill|boss|revis)\w* (moins|plus)\b|"
+    r"(not before|not after|rather|instead|earlier|later)\b"
 )
+_LEAD: Final = re.compile(r"((non|oui|ok|et|mais|alors|bon|plutot|finalement)\b[ ,]*)+")
+
+
+def _sentences(text: str) -> list[str]:
+    """Phrases en minuscules, sans accents, avec leur ponctuation finale."""
+    folded = unicodedata.normalize("NFKD", text.replace("\u2019", "'").lower())
+    plain = "".join(c for c in folded if not unicodedata.combining(c))
+    return [found.group().strip() for found in _SENTENCE.finditer(plain)]
 
 
 def asks_for_a_plan(message: str) -> bool:
     """L'utilisateur demande d'organiser sa journee, ou discute le plan ; pas une question."""
-    for found in re.finditer(r"[^.!?\n]+[.!?]*", message.replace("\u2019", "'")):
-        sentence = found.group().strip()
-        if _PLAN_IT.match(sentence):  # « Propose-moi quand travailler »
-            return True
-        if _QUESTION.search(sentence):
+    for sentence in _sentences(message):
+        lead = _LEAD.match(sentence)
+        after = sentence[lead.end() :] if lead else sentence
+        if any(p.match(s) for p in (_PLAN_IT, _DISCUSS) for s in (sentence, after)):
+            return True  # « Propose-moi quand travailler », « Et pas avant 18 h ? »
+        if _QUESTION.search(sentence) or _OTHER.search(sentence):
             continue
-        if _PLAN_IT.search(sentence) or ("?" not in sentence and _DISCUSS.search(sentence)):
+        if _PLAN_IT.search(sentence):
+            return True
+        if "?" not in sentence and re.search(rf"\b({_DISCUSS.pattern})", sentence):
             return True
     return False
 
 
 def announces_card(text: str) -> bool:
     """Le texte dit qu'une carte est affichee (« confirme ci-dessous », « voici la carte »)."""
-    sentences = _SENTENCE.findall(text.replace("\u2019", "'"))
-    return any(_SHOWN.search(s) and not _NONE.search(s) for s in sentences)
+    return any(_SHOWN.search(s) and not _NOT_ONE.search(s) for s in _sentences(text))
 
 
 def asks_to_confirm_plan(text: str) -> bool:
     """Apres la lecture d'un plan propose : « Ça te va ? » attend aussi une carte a confirmer."""
-    return announces_card(text) or _AGREED.search(text) is not None
+    return announces_card(text) or any(_AGREED.search(s) for s in _sentences(text))
+
+
+def missing_card(
+    reply: str, asked: str, plan: dict[str, Any] | None, *, waiting: bool, failed: bool = False
+) -> dict[str, Any] | str | None:
+    """Ce qui manque a une reponse sans carte : les arguments de la carte du plan, ou une phrase.
+
+    asked : le message de l'utilisateur, seul. plan : lu pendant ce message. waiting : une carte
+    d'avant attend encore. failed : une carte demandee pendant ce message n'a pas pu etre faite.
+    La meme regle sert au chat et au banc du vrai modele.
+    """
+    if plan is not None and not failed and asks_for_a_plan(asked) and asks_to_confirm_plan(reply):
+        return plan
+    if not announces_card(reply):
+        return None
+    if not waiting:
+        return NO_CARD_SHOWN
+    # Il peut parler de l'ancienne carte ; pas s'il vient de calculer ou de tenter autre chose.
+    return NO_NEW_CARD if plan is not None or failed else None
 
 
 def plan_card(result: str) -> dict[str, Any] | None:

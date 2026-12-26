@@ -38,7 +38,7 @@ from lorakus.core.planning.service import (
     set_estimate,
 )
 from lorakus.db.database import Database
-from lorakus_modules.assistant.announced import NO_CARD_SHOWN, NO_CARD_YET
+from lorakus_modules.assistant.announced import NO_CARD_SHOWN, NO_CARD_YET, NO_NEW_CARD
 from lorakus_modules.assistant.prompts import SAFE_GT, SAFE_LT
 from lorakus_modules.assistant.service import PENDING_FOR_MODEL
 
@@ -657,7 +657,8 @@ def test_the_code_adds_no_card_when_none_is_announced_or_one_is_there(
     def cards(*replies: str | FakeReply) -> list[dict[str, Any]]:
         use_model(owner, *replies)
         events = send(owner, conversation, "Plutôt ce soir")
-        assert NO_CARD_SHOWN not in test_chat_tools.text_of(events)
+        said = test_chat_tools.text_of(events)
+        assert NO_CARD_SHOWN not in said and NO_NEW_CARD not in said
         return of(events, "card")
 
     # Le plan est lu, aucune carte n'est annoncee.
@@ -667,6 +668,10 @@ def test_the_code_adds_no_card_when_none_is_announced_or_one_is_there(
     assert len(cards(plan, FakeReply("", tool_calls=((SET_DAY, asked),)), ANNOUNCED)) == 1
     # La meme attend deja plus haut : ni seconde carte, ni dementi.
     assert cards(plan, ANNOUNCED) == []
+    # Le modele la redemande apres une simple question : elle existe, rien a dementir.
+    use_model(owner, plan, FakeReply("", tool_calls=((SET_DAY, asked),)), ANNOUNCED)
+    events = send(owner, conversation, "Et ce soir ?")
+    assert of(events, "card") == [] and test_chat_tools.text_of(events) == ANNOUNCED
     assert cards("Tu peux encore la confirmer ci-dessous.") == []
 
 
@@ -684,6 +689,40 @@ def test_a_simple_question_never_gets_a_card_from_the_code(
     assert of(events, "card") == []
     assert test_chat_tools.text_of(events).endswith(NO_CARD_SHOWN)
     assert rows() == []
+
+
+def test_an_older_waiting_card_never_passes_for_the_new_one(
+    owner: TestClient, conversation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une carte de 18 h attend ; un autre plan est annonce sans carte : le silence lui ferait
+    confirmer les anciennes heures."""
+    plan = evening_plan(owner)
+    use_model(owner, plan, ANNOUNCED)
+    [old] = of(send(owner, conversation, "Non, pas avant 18 h"), "card")
+    later = FakeReply("", tool_calls=((PLAN, {"not_before": "20:30"}),))
+    use_model(owner, later, ANNOUNCED)
+    events = send(owner, conversation, "Et si je sors avant ?")
+    assert of(events, "card") == []
+    assert test_chat_tools.text_of(events).endswith(NO_NEW_CARD)
+    # Il parle de l'ancienne sans rien recalculer : rien a dementir, meme hors de l'historique.
+    monkeypatch.setattr("lorakus_modules.assistant.service.HISTORY_TOKENS", 1)
+    use_model(owner, "Tu peux la confirmer plus bas.")
+    events = send(owner, conversation, "Elle est où ?")
+    assert test_chat_tools.text_of(events) == "Tu peux la confirmer plus bas."
+    # La demande de carte echoue : l'ancienne n'est pas la nouvelle.
+    wrong = FakeReply("", tool_calls=((SET_DAY, {"day": "aujourd_hui", "start": "99:00"}),))
+    use_model(owner, wrong, ANNOUNCED)
+    events = send(owner, conversation, "Je bosse à 20 h")
+    assert test_chat_tools.text_of(events).endswith(NO_NEW_CARD)
+    assert old["status"] == "pending" and rows() == []
+
+
+def test_the_card_of_another_action_is_enough(owner: TestClient, conversation: str) -> None:
+    plan = evening_plan(owner)
+    tea = FakeReply("", tool_calls=(("assistant__remember", {"content": "Aime le thé"}),))
+    use_model(owner, plan, tea, "Ça te va ?")
+    events = send(owner, conversation, "Organise ma journée, j'aime le thé")
+    assert [c["tool"] for c in of(events, "card")] == ["assistant.remember"]
 
 
 def test_an_older_request_never_counts_for_the_next_question(
