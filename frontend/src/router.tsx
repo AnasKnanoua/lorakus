@@ -81,7 +81,7 @@ const settingsRoute = createRoute({
   component: SettingsScreen,
 });
 
-// Discuter : une nouvelle conversation, et celles d'avant.
+// Discuter s'ouvre sur /nouvelle ; celles d'avant ont leur page.
 const conversationsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/discussions",

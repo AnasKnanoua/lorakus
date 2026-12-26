@@ -2,6 +2,7 @@ import { ArrowUp } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { DictationButton } from "@/features/speech/DictationButton";
+import { useDictation } from "@/features/speech/useDictation";
 import { cn } from "@/lib/cn";
 import { touchScreen } from "@/lib/touch";
 
@@ -12,13 +13,16 @@ export const MAX_MESSAGE_CHARS = 8000;
  * ligne de separation). Il porte le nom de transition « composer » : il reste a sa place quand une
  * nouvelle conversation devient une conversation.
  *
- * Micro (PR 63) : la dictee ajoute le texte entendu au champ, sans l'envoyer ; on le relit.
+ * Un seul bouton a droite, comme dans une messagerie : le micro quand le champ est vide, l'envoi des
+ * qu'il y a du texte. Le micro reste alors a cote, discret, pour ajouter une dictee. La dictee (PR 63)
+ * n'envoie rien : on relit d'abord.
  */
 export function Composer({
   onSend,
   disabled = false,
   busy = false,
   autoFocus = false,
+  aboveBar = false,
   footer,
 }: {
   onSend: (text: string) => void;
@@ -26,6 +30,8 @@ export function Composer({
   /** Une reponse s'ecrit : on peut preparer la suite, mais pas l'envoyer. */
   busy?: boolean;
   autoFocus?: boolean;
+  /** La barre du bas est dessous, et garde deja la place du bord de l'ecran. */
+  aboveBar?: boolean;
   footer?: ReactNode;
 }) {
   const [text, setText] = useState("");
@@ -58,6 +64,10 @@ export function Composer({
     setText((current) => (current.trim() === "" ? heard : `${current.trimEnd()} ${heard}`));
     area.current?.focus();
   }
+
+  const dictation = useDictation({ onText: dictated, onError: setDictationError });
+  // Pendant une dictee, rien ne vient sous le doigt qui va toucher « Arreter ».
+  const talking = dictation.available && (trimmed === "" || dictation.active);
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // Au doigt, Entree va a la ligne : on envoie avec le bouton.
@@ -94,20 +104,22 @@ export function Composer({
         onKeyDown={onKeyDown}
         className="max-h-56 min-h-12 flex-1 resize-none bg-transparent py-3 text-reading leading-6 text-ink outline-none placeholder:text-ink-muted disabled:opacity-60"
       />
-      <DictationButton onText={dictated} onError={setDictationError} disabled={disabled} />
-      <button
-        type="button"
-        aria-label="Envoyer"
-        onClick={send}
-        disabled={!canSend}
-        className={cn(
-          "grid size-12 shrink-0 place-items-center rounded-full transition-[background-color,color,scale]",
-          "active:scale-95 disabled:cursor-not-allowed",
-          canSend ? "bg-accent text-accent-ink hover:brightness-110" : "bg-soft text-ink-muted",
-        )}
-      >
-        <ArrowUp aria-hidden="true" className="size-6" />
-      </button>
+      <DictationButton dictation={dictation} main={talking} disabled={disabled} />
+      {!talking && (
+        <button
+          type="button"
+          aria-label="Envoyer"
+          onClick={send}
+          disabled={!canSend}
+          className={cn(
+            "grid size-12 shrink-0 place-items-center rounded-full transition-[background-color,color,scale]",
+            "active:scale-95 disabled:cursor-not-allowed",
+            canSend ? "bg-accent text-accent-ink hover:brightness-110" : "bg-soft text-ink-muted",
+          )}
+        >
+          <ArrowUp aria-hidden="true" className="size-6" />
+        </button>
+      )}
     </div>
   );
 
@@ -130,7 +142,12 @@ export function Composer({
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
       {/* Fondu : les messages s'effacent sous le champ au lieu d'etre coupes par une ligne. */}
       <div className="h-8 bg-gradient-to-t from-background to-transparent" />
-      <div className="pointer-events-auto bg-background px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+      <div
+        className={cn(
+          "pointer-events-auto bg-background px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6",
+          aboveBar && "max-lg:pb-3",
+        )}
+      >
         <div className="mx-auto max-w-3xl">
           {field}
           {error}

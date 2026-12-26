@@ -23,7 +23,7 @@ export function SettingsScreen() {
           <RowLink
             to="/memoire"
             badge={{ kind: "project", icon: Brain }}
-            detail={pending > 0 ? `${String(pending)} à confirmer` : undefined}
+            detail={pending > 0 ? `${String(pending)} à confirmer` : "ce que Lorakus sait de toi"}
           >
             Mémoire
           </RowLink>

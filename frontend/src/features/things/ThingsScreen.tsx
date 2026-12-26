@@ -8,11 +8,15 @@ import type { NextTask } from "@/api/planning";
 import { Button } from "@/components/ui/button";
 import { Badge, List, RowLink, type Kind } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
+import { Bars } from "@/components/ui/placeholder";
 import { TopBar } from "@/features/chat/layout";
 import { cn } from "@/lib/cn";
 import { duration, weekday } from "@/lib/format";
 import { assessmentsQuery, factsQuery, ideasQuery, morningQuery, nextQuery, projectsQuery, revisionQuery } from "@/lib/queries";
 import { useStartTask } from "@/lib/useStartTask";
+
+/** Garde la hauteur d'un détail pas encore lu. */
+const BLANK = "\u00a0";
 
 /** Ce qu'une tuile dit de ses choses : un état en mots, rouge seulement pour un retard. */
 interface Status {
@@ -26,10 +30,10 @@ function late(count: number): Status | undefined {
 
 /**
  * Mes choses (D-AC), l'accueil : la première chose à faire, une tuile par sorte de chose, puis le
- * reste. Chaque tuile ouvre sa page. Un état absent (lecture ratée) n'empêche pas d'y aller.
+ * reste. Chaque tuile ouvre sa page. Un état absent (lecture ratée) n'empêche pas d'y aller. Chaque
+ * chose a sa place dès l'ouverture : les réponses la remplissent, sans rien déplacer.
  */
 export function ThingsScreen() {
-  const next = useQuery(nextQuery);
   const homework = useQuery(assessmentsQuery("open"));
   const projects = useQuery(projectsQuery("active"));
   const ideas = useQuery(ideasQuery("inbox"));
@@ -37,7 +41,6 @@ export function ThingsScreen() {
   const facts = useQuery(factsQuery);
   const morning = useQuery(morningQuery);
 
-  const first = next.data?.[0];
   const summary = morning.data?.[0];
   const pending = facts.data?.filter((f) => f.status === "proposed").length ?? 0;
   /** L'état, ou « à activer » si le module est éteint ; rien pendant la lecture ou après un échec. */
@@ -50,7 +53,7 @@ export function ThingsScreen() {
     <>
       <TopBar />
       <Page title="Mes choses">
-        {first && <First key={first.id} task={first} />}
+        <First />
         <div className="grid grid-cols-2 gap-3">
           <Tile
             to="/academic"
@@ -98,18 +101,21 @@ export function ThingsScreen() {
           />
         </div>
         <List>
-          {summary && (
-            <RowLink to="/resume" badge={{ kind: "course", icon: Sunrise }} detail={weekday(summary.day)}>
-              Résumé du matin
-            </RowLink>
-          )}
+          {/* Toujours là, avec son détail : une ligne qui arrive ou qui grandit décalerait les autres. */}
+          <RowLink
+            to="/resume"
+            badge={{ kind: "course", icon: Sunrise }}
+            detail={summary ? weekday(summary.day) : morning.data ? "rien à lire" : BLANK}
+          >
+            Résumé du matin
+          </RowLink>
           <RowLink to="/calendriers" badge={{ kind: "accent", icon: CalendarDays }}>
             Calendriers
           </RowLink>
           <RowLink
             to="/reglages"
             badge={{ kind: "plain", icon: Settings }}
-            detail={pending > 0 ? `${String(pending)} à confirmer` : undefined}
+            detail={pending > 0 ? `${String(pending)} à confirmer` : "mémoire, notifications, données"}
           >
             Réglages
           </RowLink>
@@ -119,32 +125,74 @@ export function ThingsScreen() {
   );
 }
 
-/** La première chose à faire, la même que « Quoi faire » : on la commence d'ici, sans autre page. */
-function First({ task }: { task: NextTask }) {
+/**
+ * La première chose à faire, la même que « Quoi faire ». Le bloc a une seule taille, dès l'ouverture et
+ * quoi qu'il arrive : rien ne glisse sous le doigt quand la réponse vient, ni quand elle ne vient pas.
+ */
+function First() {
+  const next = useQuery(nextQuery);
+  const task = next.data?.[0];
+  if (task) return <Task key={task.id} task={task} />;
+  return (
+    <section aria-label="À faire en premier" aria-busy={next.isPending} className={FIRST}>
+      {next.isPending ? (
+        <>
+          <span className="sr-only">Chargement…</span>
+          <Bars />
+        </>
+      ) : next.isError ? (
+        <>
+          <p role="alert">Ta première chose à faire n'a pas pu être lue. Vérifie ta connexion.</p>
+          <Button
+            variant="secondary"
+            className="mt-auto w-full"
+            disabled={next.isFetching}
+            onClick={() => void next.refetch()}
+          >
+            Réessayer
+          </Button>
+        </>
+      ) : (
+        <p className="my-auto text-center text-ink-muted">Rien à faire pour l'instant.</p>
+      )}
+    </section>
+  );
+}
+
+const FIRST = "flex h-62 flex-col rounded-[1.75rem] bg-raised p-5";
+
+/** On la commence d'ici, sans autre page. Deux lignes au plus par texte : « Quoi faire » dit tout. */
+function Task({ task }: { task: NextTask }) {
   const id = useId();
   const start = useStartTask(task);
   return (
-    <section aria-labelledby={id} className="rounded-[1.75rem] bg-raised p-5">
-      <p className="font-semibold text-accent [overflow-wrap:anywhere]">
+    <section aria-labelledby={id} className={FIRST}>
+      <p className="truncate font-semibold text-accent">
         {/* L'heure du plan, écrite par le serveur, quand ce n'est pas pour maintenant. */}
         {start.isSuccess ? "C'est parti" : (task.planned?.replace(/\.$/, "") ?? "À faire en premier")}
       </p>
-      <h2 id={id} className="mt-1.5 text-xl font-bold text-balance [overflow-wrap:anywhere]">
+      <h2 id={id} className="mt-1.5 line-clamp-2 text-xl font-bold text-balance [overflow-wrap:anywhere]">
         {task.title}
       </h2>
-      <p className="mt-1 text-ink-muted [overflow-wrap:anywhere]">
-        {start.isSuccess ? (
-          <span role="status">{start.data && "Plus de notification pour ce rappel. "}Tu peux fermer Lorakus.</span>
-        ) : (
-          <>
-            <span className={cn(task.overdue && "text-danger")}>{task.reason}</span>
-            {task.estimate_minutes !== null && ` Environ ${duration(task.estimate_minutes)}.`}
-          </>
-        )}
-      </p>
+      {start.isError ? (
+        <p role="alert" className="mt-1 text-danger">
+          Ça n'a pas marché. Réessaie.
+        </p>
+      ) : (
+        <p className="mt-1 line-clamp-2 text-ink-muted [overflow-wrap:anywhere]">
+          {start.isSuccess ? (
+            <span role="status">{start.data && "Plus de notification pour ce rappel. "}Tu peux fermer Lorakus.</span>
+          ) : (
+            <>
+              <span className={cn(task.overdue && "text-danger")}>{task.reason}</span>
+              {task.estimate_minutes !== null && ` Environ ${duration(task.estimate_minutes)}.`}
+            </>
+          )}
+        </p>
+      )}
       {!start.isSuccess && (
         <Button
-          className="mt-4 w-full"
+          className="mt-auto w-full"
           disabled={start.isPending}
           onClick={() => {
             start.mutate();
@@ -152,11 +200,6 @@ function First({ task }: { task: NextTask }) {
         >
           Je commence
         </Button>
-      )}
-      {start.isError && (
-        <p role="alert" className="mt-3 text-sm text-danger">
-          Ça n'a pas marché. Réessaie.
-        </p>
       )}
     </section>
   );

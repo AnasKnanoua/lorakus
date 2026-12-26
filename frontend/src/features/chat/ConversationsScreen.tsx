@@ -1,12 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { SquarePen } from "lucide-react";
 import { useState } from "react";
 
-import { buttonVariants } from "@/components/ui/button";
 import { List, RowButton, RowLink } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
-import { cn } from "@/lib/cn";
 import { groupByRecency } from "@/lib/dates";
 import { conversationsQuery } from "@/lib/queries";
 import { displayTitle } from "@/lib/titles";
@@ -16,19 +12,15 @@ import { TopBar } from "./layout";
 /** Conversations affichées d'abord ; « Afficher plus » en ajoute autant. */
 const PAGE = 25;
 
-/** Discuter (D-AC) : une nouvelle conversation d'abord, puis celles d'avant, par ancienneté. */
+/** Les conversations d'avant, par ancienneté. « Discuter », en bas à droite, en ouvre une nouvelle. */
 export function ConversationsScreen() {
   const conversations = useQuery(conversationsQuery);
   const [shown, setShown] = useState(PAGE);
   const all = conversations.data ?? [];
   return (
     <>
-      <TopBar />
-      <Page title="Discuter">
-        <Link to="/nouvelle" className={cn(buttonVariants(), "w-full")}>
-          <SquarePen aria-hidden="true" />
-          Nouvelle conversation
-        </Link>
+      <TopBar back={false} />
+      <Page title="Conversations">
         {groupByRecency(all.slice(0, shown), (c) => c.updated_at).map((group) => (
           <section key={group.label} aria-label={group.label}>
             <h2 className="-mt-1.5 pb-1 text-sm font-semibold text-ink-muted">{group.label}</h2>

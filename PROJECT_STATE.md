@@ -129,7 +129,12 @@
   - `GET /planning/today` donne pour chaque tâche `group` (identifiant et nom du cours ou du projet ; une étape a celui de sa tâche) et `open_steps`. Le titre ne change pas.
   - Le Core ne connaît toujours aucun module : chacun déclare `task_groups` dans son manifeste (`academic`, `projects`), appelé sous la RLS et seulement s'il est actif.
   - Consommateur : la page Ma journée de la refonte.
-- Refonte « Listes » (`feat`, **déploiement** de l'API et de l'interface, D-AC), **finie le 2026-12-26, dix PR**, aucune migration, aucune clé ; détail dans `docs/frontend.md` et les PR. Toutes les pages y sont : elle peut être déployée, avec l'accord du propriétaire.
+- Premiers retours d'Anas sur « Listes », Discuter et Mes choses (`feat`, **déploiement** de l'interface, aucune migration, aucune clé), 2026-12-26 :
+  - Discuter ouvre « Je t'écoute », prêt à écrire ou à parler, avec les trois phrases prêtes ; les conversations d'avant sont à un appui. « Nouvelle conversation » passe du haut de l'écran au bout du fil, à droite, juste au-dessus du champ ; elle ne bouge pas quand une carte ou une liste de changements est validée.
+  - Micro et envoi : un seul bouton rond, tout à droite, dans le chat et dans « Noter ».
+  - Rien ne bouge pendant le chargement (Mes choses, Ma journée, Notifications, Cours) : mesuré dans Chrome avec des réponses lentes (`layout-shift`), de 0,2 à 0 sur Mes choses.
+  - **À confirmer sur le téléphone** : tout atteindre du pouce droit ; dicter puis envoyer au même endroit.
+- Refonte « Listes » (`feat`, D-AC), finie en dix PR, **en production depuis le 2026-12-26**, aucune migration, aucune clé ; détail dans `docs/frontend.md` et les PR.
   1. Bases : couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, composants communs. Mes données et Notifications sont à la nouvelle forme.
   2. Navigation : barre du bas (Ma journée, Quoi faire, Mes choses, Discuter), accueil Mes choses, pages Discuter, Réglages et Résumé du matin (qui ne sonne pas, ADR 0042).
   3. « Noter » : idée, devoir ou projet ; un appui long déplace le bouton. Un devoir sans cours reste impossible (65c).
@@ -140,7 +145,7 @@
   8. Calendriers, Révisions, Mémoire : une ligne par chose, le détail dans une feuille.
   9. Conversation : messages en bleu, réponses sur toute la largeur, trois phrases prêtes au départ.
   10. Ordinateur et nettoyage : une barre latérale à mots, « Réglages » comme sur le téléphone, les anciens styles supprimés.
-  - **À confirmer sur le téléphone** (rien n'y est essayé), dans Chrome et dans l'application installée : tirer une feuille vers le bas ; le geste « retour » ferme la feuille et elle seule, et pose la question s'il y a un texte ; aucune couleur ne reste après un appui du S Pen ; l'encoche et la barre de gestes ne cachent rien ; clavier ouvert, le bouton d'une feuille reste atteignable ; toucher un souvenir n'ouvre pas le clavier ; un appui long déplace « Noter » ; tirer la page ne la recharge pas ; la fluidité.
+  - **À confirmer sur le téléphone**, dans Chrome et dans l'application installée : tirer une feuille vers le bas ; le geste « retour » ferme la feuille et elle seule, et pose la question s'il y a un texte ; aucune couleur ne reste après un appui du S Pen ; l'encoche et la barre de gestes ne cachent rien ; clavier ouvert, le bouton d'une feuille reste atteignable ; toucher un souvenir n'ouvre pas le clavier ; un appui long déplace « Noter » ; tirer la page ne la recharge pas ; la fluidité.
   - **Pas fait**, faute de réponse du serveur : annuler une tâche terminée, modifier une étape, un projet ou une idée, relier un devoir à son rappel. Une tablette n'est pas vérifiée.
 - Consigne du chat, langue et cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-25, amendement de l'ADR 0040 :
   - **Mesure** (exécution 51843037474, sur `fa93fd4`) : objectifs atteints, mais deux vraies fautes du modèle, lues dans le journal : une réponse en français à une question en anglais (deux mesures de suite), et « C'est noté : tu travailles aujourd'hui de 15 h à 3 h » avant la confirmation de la carte (déjà vu le 2026-12-13).
@@ -443,7 +448,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), changer une échéance (64b, faite, à déployer), mises à jour groupées validées en une liste (64c).
-3. Affichage « Listes » (D-AC) : fini, à déployer puis à confirmer sur le téléphone (liste dans l'entrée « Refonte »). 65c (devoir sans cours, projet daté) reste à faire.
+3. Affichage « Listes » (D-AC) : en production, retours d'Anas en cours (Discuter et Mes choses faits ; puis noter un devoir, puis la page « Rappels »). Points à confirmer sur le téléphone dans l'entrée « Refonte ». 65c (devoir sans cours, projet daté) reste à faire.
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

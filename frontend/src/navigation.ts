@@ -18,7 +18,7 @@ import {
 /** Une entree de la barre du bas. `pages` : les adresses qui se trouvent « dans » cet endroit. */
 export interface Place {
   label: string;
-  to: "/today" | "/maintenant" | "/" | "/discussions";
+  to: "/today" | "/maintenant" | "/" | "/nouvelle";
   icon: LucideIcon;
   pages: readonly string[];
 }
@@ -44,7 +44,8 @@ export const PLACES: readonly Place[] = [
       "/donnees",
     ],
   },
-  { label: "Discuter", to: "/discussions", icon: MessageCircle, pages: ["/discussions"] },
+  // Droit sur le champ : c'est ce qui sert le plus. Les conversations d'avant sont a un appui de la.
+  { label: "Discuter", to: "/nouvelle", icon: MessageCircle, pages: ["/nouvelle", "/discussions"] },
 ];
 
 const ONE_PROJECT = "/projets/";
@@ -56,12 +57,17 @@ export function isAt(place: Place, path: string): boolean {
 
 /** Dans une conversation, la barre s'efface : la place est au champ, le retour est en haut. */
 export function inConversation(path: string): boolean {
-  return path === "/nouvelle" || path.startsWith("/c/");
+  return path.startsWith("/c/");
+}
+
+/** Là où l'on écrit déjà : « Noter » n'y est pas. */
+export function isWriting(path: string): boolean {
+  return path === "/nouvelle" || inConversation(path);
 }
 
 export interface Parent {
   label: string;
-  to: "/" | "/reglages" | "/discussions" | "/projets";
+  to: "/" | "/reglages" | "/nouvelle" | "/discussions" | "/projets";
 }
 
 const THINGS: Parent = { label: "Mes choses", to: "/" };
@@ -77,11 +83,12 @@ const PARENTS: Readonly<Record<string, Parent>> = {
   "/memoire": SETTINGS,
   "/notifications": SETTINGS,
   "/donnees": SETTINGS,
+  "/discussions": { label: "Discuter", to: "/nouvelle" },
 };
 
 /** La page au-dessus de celle-ci : toujours la meme, d'ou qu'on vienne. Absente pour les quatre endroits. */
 export function parentOf(path: string): Parent | undefined {
-  if (inConversation(path)) return { label: "Discuter", to: "/discussions" };
+  if (inConversation(path)) return { label: "Conversations", to: "/discussions" };
   if (path.startsWith(ONE_PROJECT)) return { label: "Projets", to: "/projets" };
   return PARENTS[path];
 }
