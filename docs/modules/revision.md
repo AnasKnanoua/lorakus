@@ -7,6 +7,7 @@ Un rappel par jour, à l'heure choisie, vers une page de révision **extérieure
 - **Réglages** (page `/revisions`) : activé ou non, heure, jours de la semaine, lien. Le lien est un réglage en base, saisi par l'utilisateur dans l'application ; il n'est jamais dans le dépôt, un test ou la documentation (dépôt public).
 - **Rappel** : chaque jour choisi, à l'heure choisie dans le fuseau du compte, le job `revision.remind` (chaque minute) émet le signal `revision.daily_session`. La politique du Core montre la carte dans Ma journée, puis envoie la notification dans le même passage (exception nommée, ADR 0044), même pendant un cours, sauf budget du jour ou plafond.
 - **« Session faite »** : retire la carte du jour et empêche toute notification ce jour-là, même avant l'heure.
+- **Page « Rappels » et chat** : le rappel quotidien y est cité avec ses jours, son heure et sa prochaine fois, en lecture seule (`recurring_reminders` du manifeste, D-AF). Il se règle toujours ici. Le lien n'en fait jamais partie.
 - **Ouvrir** : la carte a un bouton « Ouvrir » vers `/revisions` ; la page ouvre le lien dans un nouvel onglet, sans référent.
 
 ## Règles

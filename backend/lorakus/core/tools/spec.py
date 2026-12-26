@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.memory.service import MemoryService
+from lorakus.core.reminders.recurring import ReadRecurring, RecurringReminder
 
 Risk = Literal["read", "button", "write", "sensitive"]
 # Executes sans carte de confirmation.
@@ -40,15 +41,21 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+async def _no_recurring(_: AsyncSession, __: datetime) -> list[RecurringReminder]:
+    return []
+
+
 @dataclass(frozen=True)
 class ToolPorts:
     """Services du Core qu'un outil peut utiliser (les modules n'en construisent aucun).
 
     clock : l'instant present (UTC), remplace dans les tests pour fixer « aujourd'hui ».
+    recurring : les rappels reguliers des modules actifs, donnes par ToolRuntime.
     """
 
     memory: MemoryService | None = None
     clock: Callable[[], datetime] = _utc_now
+    recurring: ReadRecurring = _no_recurring
 
 
 @dataclass(frozen=True)

@@ -110,6 +110,9 @@ class ModuleManifest(BaseModel):
     # Cours ou projet de ses taches du planning : async (session, owner_refs) -> dict, voir
     # lorakus.core.planning.groups.
     task_groups: Any | None = None
+    # Ses rappels reguliers, en lecture : async (session, now) -> list, voir
+    # lorakus.core.reminders.recurring.
+    recurring_reminders: Any | None = None
     # Module indispensable (PR 59) : ce que l'utilisateur perd s'il est desactive, en une
     # phrase montree dans l'interface. Un module indispensable est active a la creation du
     # compte (ModuleService.enable_essentials) et l'interface avertit tant qu'il est desactive.

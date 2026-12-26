@@ -20,7 +20,7 @@ from lorakus.core.account.clock import local_today
 from lorakus.core.account.service import user_timezone
 from lorakus.core.identity.crypto import FieldCipher
 from lorakus.core.outbound.policy import InvalidUrlError, parse_public_url
-from lorakus.core.signals.service import emitted, live_keys, withdraw
+from lorakus.core.signals.service import comes_back_at, emitted, live_keys, withdraw
 from lorakus_modules.revision.models import RevisionSettings
 
 MODULE: Final = "revision"
@@ -113,22 +113,30 @@ async def locked_settings(session: AsyncSession) -> RevisionSettings | None:
     return await session.scalar(select(RevisionSettings).with_for_update())
 
 
-async def _view(
-    session: AsyncSession, row: RevisionSettings, vault: Vault, now: datetime
-) -> SettingsView:
+async def next_at(session: AsyncSession, row: RevisionSettings, now: datetime) -> datetime | None:
+    """Le prochain rappel prevu, celui du jour s'il est repousse ; None s'il n'y en a aucun."""
     tz = await user_timezone(session)
     today = local_today(now, tz)
+    if (back := await comes_back_at(session, MODULE, dedup_key(today), now)) is not None:
+        return back
     # Un rappel deja emis aujourd'hui (meme retire) n'aura pas de second. 8 jours : le meme
     # jour de la semaine suivante, si celui d'aujourd'hui est passe.
     first = 1 if await emitted(session, MODULE, dedup_key(today)) else 0
     upcoming = [due_at(row, today + timedelta(days=n), tz) for n in range(first, 8)]
+    return next((due for due in upcoming if due is not None and due > now), None)
+
+
+async def _view(
+    session: AsyncSession, row: RevisionSettings, vault: Vault, now: datetime
+) -> SettingsView:
+    today = local_today(now, await user_timezone(session))
     return SettingsView(
         enabled=row.enabled,
         remind_at=row.remind_at,
         days=sorted(row.days),
         url=_open_url(row, vault),
         done_today=row.last_done_on == today,
-        next_at=next((due for due in upcoming if due is not None and due > now), None),
+        next_at=await next_at(session, row, now),
     )
 
 

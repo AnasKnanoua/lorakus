@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Final, Literal
 
 from prometheus_client import Counter
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -182,6 +182,34 @@ async def emitted(session: AsyncSession, module: str, dedup_key: str) -> bool:
     return bool(
         await session.scalar(
             select(SignalRow.id).where(SignalRow.module == module, SignalRow.dedup_key == dedup_key)
+        )
+    )
+
+
+def silent_return(now: datetime) -> ColumnElement[bool]:
+    """Repousse sans notification promise (aucun appareil, plafond du jour) : plus rien a
+    decider, mais sa carte reviendra a `snoozed_until`."""
+    return and_(
+        SignalRow.status == "done",
+        SignalRow.snoozed_until > now,
+        SignalRow.snoozed_until < SignalRow.expires_at,
+    )
+
+
+async def comes_back_at(
+    session: AsyncSession, module: str, dedup_key: str, now: datetime
+) -> datetime | None:
+    """Quand revient un rappel repousse (« Plus tard ») ; None s'il ne revient pas."""
+    promised = and_(
+        SignalRow.status == "active", SignalRow.postponements > 0, SignalRow.next_check_at > now
+    )
+    return await session.scalar(
+        select(func.greatest(SignalRow.snoozed_until, SignalRow.next_check_at)).where(
+            SignalRow.module == module,
+            SignalRow.dedup_key == dedup_key,
+            SignalRow.closed_at.is_(None),
+            SignalRow.expires_at > now,
+            or_(promised, silent_return(now)),
         )
     )
 

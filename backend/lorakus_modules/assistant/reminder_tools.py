@@ -149,7 +149,8 @@ def _fitting(found: dict[str, Any], key: str, lines: list[dict[str, Any]]) -> li
 
 async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
     """Les rappels ouverts, puis ceux demandes encore a venir, le plus proche d'abord. Un rappel
-    demande puis repousse n'est montre que dans les seconds, a sa nouvelle heure."""
+    demande puis repousse n'est montre que dans les seconds, a sa nouvelle heure. Les reguliers
+    (la révision) n'ont pas d'identifiant : le chat ne les change pas."""
     now = call.ports.clock()
     pending = await upcoming(call.session, now)
     views = await answerable(call.session, now, {r.id for r in pending})
@@ -163,20 +164,35 @@ async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
         }
         for view in views
     ]
-    found: dict[str, Any] = {"rappels": _fitting({}, "rappels", cards)}
+    tz = await user_timezone(call.session)
+    regular = [
+        {
+            "texte": inert(r.text),
+            "quand": inert(r.when),
+            "prochain": "aucun" if r.next_at is None else spoken(r.next_at, now, tz),
+            "page": r.url,
+        }
+        for r in await call.ports.recurring(call.session, now)
+    ]
+    found: dict[str, Any] = {"réguliers": regular} if regular else {}
+    found["rappels"] = _fitting(found, "rappels", cards)
     remarks: list[str] = []
     if len(found["rappels"]) < len(cards):
         remarks.append(f"{len(cards)} ouverts, seuls les {len(found['rappels'])} premiers sont là.")
     if pending:
-        tz = await user_timezone(call.session)
         lines = [
-            {"id": str(r.id), "texte": inert(r.text), "quand": spoken(r.at, now, tz)}
+            {
+                "id": str(r.id),
+                "texte": inert(r.text),
+                "quand": spoken(r.at, now, tz),
+                **({"notification": f"aucune : {r.silent}"} if r.silent else {}),
+            }
             for r in pending[:MAX_UPCOMING]
         ]
         found["à venir"] = _fitting(found, "à venir", lines)
         if (shown := len(found["à venir"])) < len(pending):
             remarks.append(f"{len(pending)} à venir, seuls les {shown} premiers sont listés.")
-    elif not views:
+    elif not views and not regular:
         remarks.append("Aucun rappel ouvert.")
     return {**found, "remarque": " ".join(remarks)} if remarks else found
 
@@ -223,7 +239,8 @@ REMINDER_TOOLS: Final = [
         "assistant.list_reminders",
         "Lit les rappels ouverts (cartes « À noter » : échéances proches, retards), avec leur "
         "urgence calculée et l'heure limite pour commencer, et ceux qu'il a demandés et qui "
-        "viendront plus tard (« à venir »). Un rappel repoussé donne sa prochaine notification, "
+        "viendront plus tard (« à venir »). « réguliers » : ils se règlent dans leur `page`. "
+        "Un rappel repoussé donne sa prochaine notification, "
         "ou pourquoi il n'y en aura pas : dis-le. À lire avant de répondre quand l'utilisateur "
         "parle d'un rappel ou y répond, et avant d'en déplacer ou d'en annuler un.",
         "read",
