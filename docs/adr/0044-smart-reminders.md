@@ -291,7 +291,8 @@ Terminer une tâche retire son rappel. La remettre à faire doit le rendre, sino
 **Règle** : `emit` fait revivre un signal retiré **parce que sa cause avait disparu** (`no_longer_due`, `subject_gone`), et lui seul. Un signal annulé par l'utilisateur, expiré ou encore actif ne change pas.
 
 - **La ligne est la même, donc l'histoire aussi** : carte vue, fermée ou repoussée, notification déjà partie. La politique la relit : jamais deux notifications pour la même cause.
+- **Repoussé (« Plus tard »), il revient en carte seulement**, à l'heure dite. La notification annoncée tombe avec la cause : la rendre pourrait contredire « aucune notification ne suivra », ou dépasser les 3 du jour, car sa place a pu être prise. « Pourquoi ? » le dit.
 - **Quand** : tout de suite si la veille n'est pas passée entre-temps (la carte n'est jamais partie) ; sinon à son prochain passage.
 - Une tâche commencée puis laissée suit la même règle.
 
-**Limites** : une notification promise par « Plus tard » est annulée par « c'est fait » et peut ne pas revenir. Une carte de rappel déjà affichée garde l'ancien nom après une correction du titre.
+**Limites** : un rappel déjà créé garde l'ancien nom après une correction du titre, sur sa carte et dans sa notification : son texte est écrit une fois.

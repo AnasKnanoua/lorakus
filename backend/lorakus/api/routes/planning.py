@@ -338,7 +338,7 @@ async def finish_task(
     now: Now,
     body: TaskDoneIn | None = None,
 ) -> Response:
-    """Termine une tache et ses etapes ouvertes, pour de bon."""
+    """Termine une tache et ses etapes ouvertes."""
     try:
         async with database.transaction(user.id) as session:
             await complete_task(

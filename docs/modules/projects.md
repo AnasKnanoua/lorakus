@@ -17,7 +17,7 @@ Boîte d'idées, projets et tâches de projet. Chaque tâche de projet crée **s
   - **Rouvrir une tâche** : elle redevient à faire, ici et dans le planning. Si son projet était terminé, il redevient en cours, sans ses autres tâches. Rouverte dans le chat, `planning.task_reopened` le dit au module.
   - **Rouvrir un projet** : les tâches que sa fin avait terminées redeviennent à faire ; celles finies avant le restent.
   - **Corriger** le nom et la description d'un projet en cours, le titre, l'échéance et la durée d'une tâche ouverte, le texte d'une idée de la boîte. Le nouveau nom d'un projet passe aussi dans le titre de ses tâches du planning. Une nouvelle date retire les rappels de l'ancienne.
-  - Rouvrir compte comme une activité, corriger non. Les limites et les doublons sont vérifiés comme à la création. Seule exception : une tâche rouverte hors de la page rouvre son projet même s'il y en a déjà 20 en cours, car la tâche, elle, est déjà rouverte.
+  - Rouvrir compte comme une activité, corriger non. Sur la page, les limites et les doublons sont vérifiés comme à la création. Une tâche rouverte ailleurs (chat, Ma journée) est suivie sans ces contrôles, même au-delà de 20 projets en cours ou de 100 tâches : elle est déjà rouverte dans le planning.
 
 Non couvert pour l'instant (aucun consommateur) : désarchiver une idée, corriger par le chat, rappel proactif d'un projet qui dort (signaux, P5), découpage d'une tâche de projet par le Sergent depuis la page (il passe par le chat, `focus.split_task`).
 

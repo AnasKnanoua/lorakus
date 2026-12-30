@@ -6,7 +6,8 @@
 Un module ne notifie jamais lui-meme : il emet un signal (une cause, avec son texte et ses
 faits), et la politique d'intervention (policy.py, job `signals.dispatch`) decide seule si,
 quand et comment interrompre. Une cause n'existe qu'une fois (`dedup_key` unique) : emettre
-de nouveau le meme signal ne change rien, et un signal retire ne revient pas.
+de nouveau le meme signal ne change rien. Un signal retire ne revient que si sa cause avait
+disparu et revient (`CAUSE_GONE`).
 
 Tout ici s'execute dans la transaction de l'appelant, sous la RLS de l'utilisateur.
 """
@@ -19,7 +20,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Final, Literal
 
 from prometheus_client import Counter
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -151,9 +152,17 @@ async def emit(session: AsyncSession, user_id: uuid.UUID, module: str, draft: Si
     sinon, meme si le signal avait expire ou avait deja donne une notification.
 
     Une cause revenue garde sa ligne, donc son histoire : carte vue, fermee ou repoussee, et
-    notification deja partie. La politique la relit : jamais une seconde notification."""
+    notification deja partie. La politique la relit : jamais une seconde notification.
+    Repoussee, elle revient en carte seulement, a l'heure dite : la notification annoncee est
+    tombee avec la cause, et sa place dans le budget du jour a pu etre prise (postpone.py)."""
     values = _checked(module, draft)
-    returned = {**values, "status": "active", "outcome": None, "next_check_at": draft.not_before}
+    postponed = SignalRow.postponements > 0
+    returned = {
+        **values,
+        "status": case((postponed, "done"), else_="active"),
+        "outcome": case((postponed, "answered"), else_=None),
+        "next_check_at": case((postponed, None), else_=draft.not_before),
+    }
     inserted = await session.scalar(
         insert(SignalRow)
         .values(

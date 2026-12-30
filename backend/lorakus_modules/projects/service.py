@@ -915,10 +915,19 @@ async def delete_progress(
 
 
 async def _task_locked(session: AsyncSession, task_id: uuid.UUID) -> tuple[ProjectTask, Project]:
+    """Le projet d'abord, comme quand on termine ou rouvre un projet : deux gestes en meme temps
+    s'attendent, sans jamais se bloquer."""
+    project_id = await session.scalar(
+        select(ProjectTask.project_id).where(ProjectTask.id == task_id)
+    )
+    project = (
+        await session.get(Project, project_id, with_for_update=True)
+        if project_id is not None
+        else None
+    )
     row = await session.get(ProjectTask, task_id, with_for_update=True)
-    if row is None:
+    if row is None or project is None:
         raise ProjectTaskNotFoundError(task_id)
-    project = await _project_locked(session, row.project_id)
     return row, project
 
 
@@ -1026,13 +1035,15 @@ async def on_task_completed(session: AsyncSession, owner_ref: str) -> bool:
         return False
     # La tache de projet d'abord, puis celle du planning : une fin et un retour en arriere livres
     # en meme temps lisent chacun l'etat du moment, le dernier l'emporte.
-    row = await session.get(ProjectTask, task_id, with_for_update=True)
-    if row is None or row.status != "open":
+    try:
+        row, project = await _task_locked(session, task_id)
+    except ProjectTaskNotFoundError:
+        return False
+    if row.status != "open":
         return False
     task = await TASKS.get(session, str(task_id))
     if task is None or task.status != "done" or task.completed_at is None:
         return False
-    project = await _project_locked(session, row.project_id)
     row.status = "done"
     row.completed_at = task.completed_at
     project.last_activity_at = max(project.last_activity_at, task.completed_at)
@@ -1051,12 +1062,15 @@ async def on_task_reopened(session: AsyncSession, owner_ref: str) -> bool:
         task_id = uuid.UUID(owner_ref)
     except ValueError:
         return False
-    row = await session.get(ProjectTask, task_id, with_for_update=True)
-    if row is None or row.status != "done":
+    try:
+        row, project = await _task_locked(session, task_id)
+    except ProjectTaskNotFoundError:
+        return False
+    if row.status != "done":
         return False
     task = await TASKS.get(session, str(task_id))
     if task is None or task.status != "open":
         return False
-    _follow_reopened(row, await _project_locked(session, row.project_id), datetime.now(UTC))
+    _follow_reopened(row, project, datetime.now(UTC))
     await session.flush()
     return True

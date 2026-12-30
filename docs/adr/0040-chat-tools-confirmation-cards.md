@@ -316,7 +316,7 @@ Prompt système inchangé : les consignes sont dans les descriptions des outils.
 
 Ajouté à `CHAT_TOOLS` après revue : `assistant.reopen_task` (`write`, donc `groupable`). « En fait j'ai pas fini l'exposé » : sans cet outil, le modèle recréerait la tâche, sans ses étapes ni son devoir.
 
-- **La carte dit tout ce que le clic fait** : la tâche, le nombre d'étapes qui rouvrent avec elle, l'échéance en entier, et le projet s'il était terminé (« il redevient en cours »). Le nom du projet vient du module, par le port `groups` de `ToolPorts` : l'assistant n'importe aucun module.
+- **La carte dit tout ce que le clic fait** : la tâche, le nombre d'étapes qui rouvrent avec elle, l'échéance en entier, le temps passé qui sera effacé, et le projet s'il était terminé (« il redevient en cours »). Seule exception : si le module du projet est désactivé, la carte ne parle pas du projet, qui n'est alors visible nulle part. Le nom du projet vient du module, par le port `groups` de `ToolPorts` : l'assistant n'importe aucun module.
 - **Refusés avant la carte, et de nouveau au clic** : tâche déjà à faire, recréée entre-temps, étape d'une tâche terminée, limite atteinte.
 - **Pas d'outil pour corriger** un nom, une étape ou une idée : rare, plus simple sur la page, et chaque outil de plus coûte au modèle.
 

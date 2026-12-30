@@ -149,10 +149,11 @@ Règles du planificateur changées, pour toutes les plages :
 | La tâche, son échéance, sa durée estimée | Le temps passé saisi (redemandé à la vraie fin) |
 | Ses étapes terminées **au même instant** qu'elle, donc avec elle | Ses étapes finies avant : elles restent faites |
 | Le devoir ou l'étape de projet, et son projet s'il était terminé | L'ancienne date d'activité du projet |
-| Son rappel, s'il est encore dû (ADR 0044) | Une carte fermée, une notification promise par « Plus tard » |
+| Son rappel, s'il est encore dû (ADR 0044) | Une carte fermée ; la notification d'un rappel repoussé, si la veille est passée entre-temps |
 
 - **Refus**, avec une phrase montrée telle quelle : une étape dont la tâche est terminée ; la même tâche recréée entre-temps ; plus de tâches ouvertes que la limite, étapes comprises. Le contrôle est le même avant la carte et au clic.
 - **Module prévenu** par `planning.task_reopened`, dans la même transaction, comme pour la fin. Le module relit le planning : une fin et un retour livrés ensemble, dans n'importe quel ordre, donnent l'état du planning. Pour cela, le module verrouille sa ligne **avant** de lire la tâche (corrigé aussi pour `planning.task_completed`).
+- **Hors de la page du module** (chat, Ma journée), le module suit sans revérifier ses propres limites ni ses doublons : la tâche est déjà rouverte, la cacher serait pire.
 - **Verrous** : la tâche d'une étape avant l'étape. Sinon, terminer la tâche pendant qu'une étape rouvre laisserait une étape ouverte sous une tâche terminée.
 - **Journal** : `planning.task_reopen`, identifiant seulement. La fin et le retour y restent tous les deux.
 - `ModuleTasks.retitle` change le titre seul, tâche terminée comprise : le nom d'un projet est dans le titre de ses tâches.

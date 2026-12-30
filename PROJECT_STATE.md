@@ -120,7 +120,7 @@
 
 - Rouvrir et corriger, partie API (`feat`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-30, D-AH, amendements des ADR 0018, 0040 et 0044. Branche `feat/undo-and-edit-api` :
   - Une tâche, un devoir, une étape ou un projet terminé par erreur se remet à faire. Reviennent avec : les étapes terminées en même temps, l'échéance, la durée, le projet en cours, et le rappel s'il est encore dû. Il ne notifie pas une seconde fois.
-  - Ne reviennent pas : le temps passé saisi, une carte de rappel déjà fermée, une notification promise par « Plus tard ».
+  - Ne reviennent pas : le temps passé saisi (la carte du chat le dit), une carte de rappel déjà fermée, la notification d'un rappel repoussé (sa carte revient).
   - Un projet (nom, description), une étape (titre, date, durée) et une idée se corrigent. Ce qui est terminé se rouvre d'abord.
   - Dans le chat : « en fait j'ai pas fini l'exposé » propose une carte. Corriger un nom se fait sur la page seulement.
   - **L'écran est une autre PR** : cette PR seule ne montre rien de plus, sauf dans le chat.

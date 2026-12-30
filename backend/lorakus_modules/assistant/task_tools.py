@@ -353,7 +353,7 @@ async def _complete(call: ToolCall, args: CompleteIn) -> dict[str, Any]:
 
 # --------------------------------------------------------- remettre a faire
 async def _reopenable(call: ToolCall, args: TaskIn) -> TaskView:
-    """La tache terminee ; les memes refus avant la carte et au clic."""
+    """La tache terminee, si elle peut redevenir a faire."""
     task = await _task(call, args.task_id)
     if task.status != "done":
         raise ToolError("Cette tâche est déjà à faire.")
@@ -377,6 +377,8 @@ async def _reopen_summary(call: ToolCall, args: TaskIn) -> str:
     if task.due_on is not None:
         today = await _today(call)
         lines.append(f"Échéance : {french_date(task.due_on)} ({relative_day(task.due_on, today)})")
+    if task.actual_minutes is not None:
+        lines.append(f"Temps passé noté ({duration(task.actual_minutes)}) : effacé")
     # Une tache ouverte dans un projet termine ne se verrait nulle part : le module le rouvre.
     group = (await call.ports.groups(call.session, {str(task.id): task})).get(task.id)
     if group is not None and group.done:
@@ -385,12 +387,13 @@ async def _reopen_summary(call: ToolCall, args: TaskIn) -> str:
 
 
 async def _reopen(call: ToolCall, args: TaskIn) -> dict[str, Any]:
-    await _reopenable(call, args)
-    try:
+    try:  # reopen_task refait au clic les controles de la carte
         count = await reopen_task(call.session, call.user_id, args.task_id)
     except ReopenRefusedError as error:
         raise ToolError(str(error)) from None
-    except (TaskNotFoundError, TaskStateError) as error:
+    except TaskStateError:
+        raise ToolError("Cette tâche est déjà à faire.") from None
+    except TaskNotFoundError as error:
         raise _error(error) from None
     return {"message": "Tâche remise à faire.", "taches_rouvertes": count}
 

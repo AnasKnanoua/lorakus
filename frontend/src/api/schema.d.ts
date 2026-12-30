@@ -1078,7 +1078,7 @@ export interface paths {
         put?: never;
         /**
          * Finish Task
-         * @description Termine une tache et ses etapes ouvertes, pour de bon.
+         * @description Termine une tache et ses etapes ouvertes.
          */
         post: operations["finish_task_api_v1_planning_tasks__task_id__complete_post"];
         delete?: never;
