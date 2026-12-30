@@ -8,6 +8,7 @@ import { ApiError, ModuleDisabledError, api, type Schemas } from "./client";
 export type Idea = Schemas["IdeaOut"];
 export type Project = Schemas["ProjectOut"];
 export type ProjectTask = Schemas["ProjectTaskOut"];
+export type ProgressPoint = Schemas["ProgressOut"];
 
 /** Le module projects n'est pas activé pour cet utilisateur (l'API répond 404). */
 export class ProjectsDisabledError extends ModuleDisabledError {
@@ -114,6 +115,22 @@ export async function completeProjectTask(id: string, actualMinutes: number | nu
 export async function removeProjectTask(id: string): Promise<void> {
   const { response, error } = await api.DELETE("/api/v1/projects/tasks/{task_id}", {
     params: { path: { task_id: id } },
+  });
+  if (!response.ok) throw failure(response.status, error);
+}
+
+/** Un point d'avancement (D-AG) : un court texte, daté par le serveur. */
+export async function addProgress(projectId: string, text: string): Promise<void> {
+  const { response, error } = await api.POST("/api/v1/projects/projects/{project_id}/progress", {
+    params: { path: { project_id: projectId } },
+    body: { text },
+  });
+  if (!response.ok) throw failure(response.status, error);
+}
+
+export async function removeProgress(id: string): Promise<void> {
+  const { response, error } = await api.DELETE("/api/v1/projects/progress/{progress_id}", {
+    params: { path: { progress_id: id } },
   });
   if (!response.ok) throw failure(response.status, error);
 }

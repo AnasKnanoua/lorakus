@@ -6,7 +6,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { emptyToday, installFakeApi, type FakeIdea, type FakeProject } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
@@ -367,10 +367,177 @@ describe("un projet", () => {
   });
 });
 
+describe("où j'en suis", () => {
+  const point = (id: string, text: string, created_at: string) => ({ id, text, created_at });
+  const LAST = point("n3", "La connexion marche, il reste le paiement.", "2026-11-17T10:00:00Z");
+  const BEFORE = point("n2", "Le logo est choisi.", "2026-11-13T10:00:00Z");
+  const FIRST = point("n1", "Je commence.", "2026-10-02T10:00:00Z");
+  const titles = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  const say = () => screen.findByRole("button", { name: "Dire où j'en suis" });
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
+  it("montre le dernier point et sa date sous la prochaine étape, les autres repliés en bas", async () => {
+    installFakeApi({
+      loggedIn: true,
+      today: emptyToday(),
+      projects: [project({ tasks: [task(), task({ id: "t2", title: "Suite" })], progress: [LAST, BEFORE, FIRST] })],
+    });
+    renderApp("/projets/p1");
+
+    const block = await screen.findByRole("list", { name: "Où j'en suis" });
+    await waitFor(() => {
+      expect(texts(block)).toEqual([`${LAST.text} Hier`, "Dire où j'en suis"]);
+    });
+    expect(titles()).toEqual(["Prochaine étape", "Où j'en suis", "Ensuite"]);
+    const past = screen.getByRole("list", { name: "Où j'en étais", hidden: true });
+    expect(past).not.toBeVisible();
+    await userEvent.setup().click(screen.getByText("Où j'en étais"));
+    expect(past).toBeVisible();
+    expect(texts(past)).toEqual([`${BEFORE.text} Vendredi`, `${FIRST.text} 2 oct.`]);
+  });
+
+  it("date un point dans le fuseau du compte, pas dans celui de l'appareil", async () => {
+    installFakeApi({
+      loggedIn: true,
+      today: { ...emptyToday(), timezone: "Asia/Tokyo" },
+      projects: [project({ progress: [point("n1", "Tard le soir.", "2026-11-17T16:00:00Z")] })],
+    });
+    renderApp("/projets/p1");
+    expect(await screen.findByRole("button", { name: "Tard le soir. Aujourd'hui" })).toBeVisible();
+  });
+
+  it("tient en une ligne tant que rien n'est noté", async () => {
+    installFakeApi({ loggedIn: true, projects: [project({ tasks: [task()] })] });
+    renderApp("/projets/p1");
+    expect(await say()).toBeVisible();
+    expect(titles()).toEqual(["Prochaine étape"]);
+    expect(screen.queryByText("Où j'en étais")).toBeNull();
+  });
+
+  it("note un point écrit, et l'affiche", async () => {
+    const state = installFakeApi({ loggedIn: true, projects: [project({ progress: [BEFORE] })] });
+    renderApp("/projets/p1");
+    const user = userEvent.setup();
+
+    await user.click(await say());
+    const field = await screen.findByLabelText("Où en es-tu ?");
+    expect(field).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Noter" })).toBeDisabled();
+    await user.type(field, "  La galerie est en ligne. ");
+    await user.click(screen.getByRole("button", { name: "Noter" }));
+
+    await waitFor(() => {
+      expect(texts(screen.getByRole("list", { name: "Où j'en suis" }))[0]).toMatch(/^La galerie est en ligne\./);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(state.requests.filter((r) => r.path.endsWith("/progress")).map((r) => r.body)).toEqual([
+      { text: "La galerie est en ligne." },
+    ]);
+    // Le suivant part d'un champ vide.
+    await user.click(await say());
+    expect(await screen.findByLabelText("Où en es-tu ?")).toHaveValue("");
+  });
+
+  it("dit pourquoi un point est refusé, et garde le texte, feuille fermée comprise", async () => {
+    installFakeApi({ loggedIn: true, projects: [project({ progress: [LAST] })] });
+    renderApp("/projets/p1");
+    const user = userEvent.setup();
+    await user.click(await say());
+    await user.type(await screen.findByLabelText("Où en es-tu ?"), `${LAST.text}{Enter}`);
+    expect(await screen.findByRole("alert")).toHaveTextContent("C'est déjà noté pour ce projet.");
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await user.click(await say());
+    expect(await screen.findByLabelText("Où en es-tu ?")).toHaveValue(LAST.text);
+  });
+
+  it("dicte un point ; trop long, il attend d'être raccourci", async () => {
+    class Recorder {
+      static isTypeSupported = () => true;
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob([new Uint8Array(2000)]) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal("MediaRecorder", Recorder);
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [] }) },
+    });
+    const state = installFakeApi({ loggedIn: true, projects: [project()], transcripts: ["b".repeat(498)] });
+    renderApp("/projets/p1");
+    const user = userEvent.setup();
+
+    await user.click(await say());
+    await user.click(await screen.findByRole("button", { name: "Dicter" }));
+    const stop = await screen.findByRole("button", { name: /Arrêter la dictée/ });
+    // Écrit pendant qu'on parle : gardé.
+    const field = screen.getByLabelText("Où en es-tu ?");
+    await user.type(field, "Oui");
+    await user.click(stop);
+    await waitFor(() => {
+      expect(field).toHaveValue(`Oui ${"b".repeat(498)}`);
+    });
+    expect(screen.getByText(/^2 caractères de trop\./)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Noter" })).toBeDisabled();
+    await user.type(field, "{Enter}");
+    expect(state.requests.filter((r) => r.path.endsWith("/progress"))).toEqual([]);
+
+    await user.type(field, "{Backspace}{Backspace}");
+    expect(screen.queryByText(/de trop/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Noter" }));
+    await waitFor(() => {
+      expect(state.projects[0]?.progress[0]?.text).toBe(`Oui ${"b".repeat(496)}`);
+    });
+  });
+
+  it("supprime un point noté par erreur après confirmation ; le précédent redevient le dernier", async () => {
+    const state = installFakeApi({ loggedIn: true, projects: [project({ progress: [LAST, BEFORE] })] });
+    renderApp("/projets/p1");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: new RegExp(`^${LAST.text}`) }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Où j'en suis" }));
+    expect(sheet.getByText("Noté mardi 17 novembre.")).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Supprimer" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Supprimer ce point ?" });
+    expect(state.projects[0]?.progress).toHaveLength(2);
+    await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
+
+    await waitFor(() => {
+      expect(texts(screen.getByRole("list", { name: "Où j'en suis" }))[0]).toMatch(/^Le logo est choisi\./);
+    });
+    expect(screen.queryByText("Où j'en étais")).toBeNull();
+    expect(state.projects[0]?.progress).toEqual([BEFORE]);
+  });
+});
+
 describe("accessibilité", () => {
-  const PROJECT = project({ idle_days: 20, tasks: [DONE, task({ due_on: "2026-11-10", overdue: true }), task({ id: "t2", title: "Suite" })] });
+  const PROJECT = project({
+    idle_days: 20,
+    progress: [
+      { id: "n2", text: "La connexion marche.", created_at: "2026-11-01T10:00:00Z" },
+      { id: "n1", text: "Je commence.", created_at: "2026-10-02T10:00:00Z" },
+    ],
+    tasks: [DONE, task({ due_on: "2026-11-10", overdue: true }), task({ id: "t2", title: "Suite" })],
+  });
   it.each([
     ["/projets", null],
+    ["/projets/p1", "Dire où j'en suis"],
+    ["/projets/p1", /^La connexion marche/],
     ["/projets/p1", "Ajouter une étape"],
     ["/projets/p1", /^Suite/],
     ["/idees", idea().text],

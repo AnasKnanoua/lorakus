@@ -8,6 +8,7 @@ import {
   finishProject,
   removeProject,
   removeProjectTask,
+  type ProgressPoint,
   type Project,
   type ProjectTask,
 } from "@/api/projects";
@@ -24,12 +25,13 @@ import { hues } from "@/lib/hues";
 import { projectsQuery, todayQuery } from "@/lib/queries";
 
 import { AddStep } from "./AddStep";
+import { AboutPoint, PastProgress, ProgressBlock } from "./Progress";
 import { Loaded, openSteps, useRefresh } from "./shared";
 
 const LONG_LEAD = 140;
 
 /**
- * Un projet (D-AC) : sa prochaine étape à part, puis les suivantes. Chaque étape a sa tâche dans Ma
+ * Un projet (D-AC) : sa prochaine étape à part, où il en est (D-AG), puis les étapes suivantes. Chaque étape a sa tâche dans Ma
  * journée : la terminer ici la termine là-bas, et inversement.
  */
 export function ProjectScreen({ projectId }: { projectId: string }) {
@@ -81,6 +83,7 @@ interface OpenStep {
 
 function Steps({ project, kind }: { project: Project; kind: Kind }) {
   const [shown, setShown] = useState<OpenStep | null>(null);
+  const [point, setPoint] = useState<ProgressPoint | null>(null);
   const [adding, setAdding] = useState(false);
   // Le jour vient du serveur ; sans lui, les dates s'écrivent en entier.
   const today = useQuery(todayQuery).data?.day;
@@ -114,6 +117,7 @@ function Steps({ project, kind }: { project: Project; kind: Kind }) {
           <List label="Prochaine étape">{row(first)}</List>
         </Group>
       )}
+      <ProgressBlock project={project} onOpen={setPoint} />
       {others.length > 0 && (
         <Group title="Ensuite">
           <List label="Ensuite">{others.map(row)}</List>
@@ -134,6 +138,7 @@ function Steps({ project, kind }: { project: Project; kind: Kind }) {
           <Row key={step.id} title={step.title} />
         ))}
       </Fold>
+      <PastProgress points={project.progress.slice(1)} onOpen={setPoint} />
       <ProjectActions project={project} />
       <AddStep project={project} open={adding} onOpenChange={setAdding} />
       <SheetFor value={shown} onClose={close}>
@@ -148,6 +153,21 @@ function Steps({ project, kind }: { project: Project; kind: Kind }) {
             <AboutStep step={step} onShow={setShown} />
           )
         }
+      </SheetFor>
+      <SheetFor
+        value={point}
+        onClose={() => {
+          setPoint(null);
+        }}
+      >
+        {(said) => (
+          <AboutPoint
+            point={said}
+            onDone={() => {
+              setPoint(null);
+            }}
+          />
+        )}
       </SheetFor>
     </>
   );

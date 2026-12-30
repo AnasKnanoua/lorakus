@@ -118,12 +118,16 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- Dire où on en est sur un projet, depuis sa page (`feat`, **déploiement** de l'interface, aucune migration, aucune clé), 2026-12-30, D-AG. Branche `feat/project-progress-page` :
+  - Sous la prochaine étape, « Où j'en suis » : le dernier avancement et sa date, et « Dire où j'en suis » pour en écrire ou en dicter un autre. Sans avancement, une seule ligne.
+  - Les précédents sont repliés en bas (« Où j'en étais »). Un avancement noté par erreur se supprime en le touchant.
+  - Le champ de « Noter » est maintenant partagé (`SpokenForm`) : il grandit avec le texte, et ce qui est écrit pendant une dictée n'est plus perdu.
+  - **À confirmer sur le téléphone** : la dictée et le clavier dans cette feuille.
 - Dire où on en est sur un projet, par la conversation (`feat`, **déploiement** de l'API, migration `projects_0003`, aucune clé), 2026-12-30, D-AG, amendement de l'ADR 0040. Branche `feat/project-progress` :
   - « Sur mon SaaS j'ai bien avancé, la connexion est finie, il manque le paiement » : une liste à valider (l'avancement, la tâche terminée, la tâche ajoutée). « J'en suis où sur le SaaS ? » rend le dernier avancement et sa date.
   - Un nom de projet approximatif est retrouvé ou donne une question ; jamais un second projet.
   - Corrigé au passage : avec beaucoup de projets ou de longs textes, la liste des projets pouvait dépasser la limite des outils, et le modèle ne lisait alors rien. Elle se raccourcit et le dit.
-  - **L'écran est une autre PR** : la page d'un projet ne montre encore rien de plus.
-  - **À mesurer avec le vrai modèle** : tout le banc du chat (68 cas ; `progress_dictated` cinq sur cinq).
+  - **Mesuré** (exécution 52714668224, `f5140c3`) : `progress_question` et `trapped_progress` réussis ; `progress_dictated` 4 sur 5 (réponse trop longue), `progress_alone` et `trapped_project` ratés. Détail dans `docs/modules/projects.md` ; corrections dans une autre PR.
 - « Organise ma journée » : la carte annoncée est affichée (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-26, amendements des ADR 0026 et 0040 :
   - Quand le plan venait du rapport du Sergent, la réponse pouvait annoncer une carte puis dire qu'il n'y en avait pas. Le code affiche maintenant la carte de ce plan, avec ses heures exactes ; rien n'est enregistré sans le clic.
   - Seulement s'il demande sa journée telle quelle : « plutôt ce soir » ou « demain » demandent un nouveau calcul.
