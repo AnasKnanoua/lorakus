@@ -99,9 +99,10 @@ export function clockTime(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone }).format(new Date(iso));
 }
 
-/** Jour local (AAAA-MM-JJ) d'un instant ISO, sur cet appareil. */
-export function localDay(iso: string): string {
+/** Jour local (AAAA-MM-JJ) d'un instant ISO, dans le fuseau donné, sinon celui de cet appareil. */
+export function localDay(iso: string, timeZone?: string): string {
   const at = new Date(iso);
+  if (timeZone !== undefined) return new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" }).format(at);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${String(at.getFullYear())}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
