@@ -44,3 +44,6 @@ if (!("ResizeObserver" in window)) {
     },
   });
 }
+
+// Ni defilement.
+Element.prototype.scrollIntoView = () => undefined;

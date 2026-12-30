@@ -20,9 +20,10 @@ export function useRefreshTasks() {
 export function useFinished() {
   const say = useNotice();
   const refresh = useRefreshTasks();
-  return (what: { title: string; undo: () => Promise<unknown>; undone?: string; onUndone?: () => void }) => {
+  return (what: { title: string; along?: string; undo: () => Promise<unknown>; undone?: string; onUndone?: () => void }) => {
     say({
-      text: `Terminé : ${what.title}`,
+      // Un nom long se coupe à la fin : ce qui s'est terminé avec passe devant.
+      text: `Terminé${what.along ?? ""} : ${what.title}`,
       ...(what.undone && { undone: what.undone }),
       undo: async () => {
         try {

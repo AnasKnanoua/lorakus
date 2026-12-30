@@ -30,9 +30,21 @@ export function useNotice() {
 /** L'état du mot affiché, tenu par la mise en page : il survit au changement de page. */
 export function useNoticeHost() {
   const [shown, setShown] = useState<Shown | null>(null);
+  // Le dernier geste, pas le focus : un bouton désactivé pendant l'envoi l'a déjà perdu.
+  const byKeyboard = useRef(false);
+  useEffect(() => {
+    const note = (event: Event) => {
+      byKeyboard.current = event.type === "keydown";
+    };
+    window.addEventListener("keydown", note, true);
+    window.addEventListener("pointerdown", note, true);
+    return () => {
+      window.removeEventListener("keydown", note, true);
+      window.removeEventListener("pointerdown", note, true);
+    };
+  }, []);
   const say = useCallback((said: Said) => {
-    // Lu tout de suite : la feuille d'où vient le geste va emporter son bouton.
-    const keyboard = document.activeElement?.matches(":focus-visible") ?? false;
+    const keyboard = byKeyboard.current;
     setShown((now) => ({ ...said, keyboard, turn: (now?.turn ?? 0) + 1 }));
   }, []);
   const clear = useCallback(() => {

@@ -376,6 +376,7 @@
  * peut le reprendre en route, et il reste tant que le clavier ou la souris est dessus.
  */
 .toast {
+  view-transition-name: notice; /* il reste en place pendant que la page glisse */
   transition:
     transform 240ms var(--ease-enter),
     opacity 240ms var(--ease-enter);

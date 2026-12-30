@@ -6,9 +6,14 @@ import { ProjectsDisabledError, enableProjects, type Project, type ProjectTask }
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/list";
 
+/** Clavier ouvert sur un petit téléphone, l'erreur serait sous le bord de la feuille. */
+const reveal = (line: HTMLElement | null) => {
+  line?.scrollIntoView({ block: "nearest" });
+};
+
 export function Alert({ error }: { error: unknown }) {
   return error ? (
-    <p role="alert" className="text-sm text-danger">
+    <p ref={reveal} role="alert" className="text-sm text-danger">
       {failureText(error)}
     </p>
   ) : null;

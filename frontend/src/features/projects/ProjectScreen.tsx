@@ -266,7 +266,8 @@ function ProjectActions({ project }: { project: Project }) {
     onSuccess: async () => {
       await navigate({ to: "/projets" });
       await finished({
-        title: `${project.name}${withSteps(project.open_tasks)}`,
+        title: project.name,
+        along: withSteps(project.open_tasks),
         undo: () => reopenProject(project.id),
         undone: "Le projet est de nouveau en cours.",
       });
@@ -324,5 +325,5 @@ function ProjectActions({ project }: { project: Project }) {
 /** Terminer le projet a terminé aussi ses étapes ouvertes : le dire. */
 function withSteps(open: number): string {
   if (open === 0) return "";
-  return open === 1 ? ", avec sa dernière étape" : `, avec ses ${String(open)} étapes`;
+  return open === 1 ? " avec sa dernière étape" : ` avec ses ${String(open)} étapes`;
 }

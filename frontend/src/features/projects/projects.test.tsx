@@ -443,8 +443,8 @@ describe("un projet", () => {
 
   it.each([
     [[DONE], "Terminé : Portfolio"],
-    [[DONE, task()], "Terminé : Portfolio, avec sa dernière étape"],
-    [[DONE, task(), task({ id: "t2", title: "Suite" })], "Terminé : Portfolio, avec ses 2 étapes"],
+    [[DONE, task()], "Terminé avec sa dernière étape : Portfolio"],
+    [[DONE, task(), task({ id: "t2", title: "Suite" })], "Terminé avec ses 2 étapes : Portfolio"],
   ])("termine le projet, le dit, et « Annuler » rend ce qui s'est terminé avec lui (%#)", async (tasks, said) => {
     const before = tasks.map((t) => t.status);
     const state = installFakeApi({ loggedIn: true, projects: [project({ tasks: tasks.map((t) => ({ ...t })) })] });

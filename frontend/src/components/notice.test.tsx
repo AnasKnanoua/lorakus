@@ -104,8 +104,8 @@ describe("le mot bref", () => {
     byKeyboard();
     render(<Host said={{ text: "Terminé : Rapport", undo: () => Promise.resolve() }} />);
     const end = screen.getByRole("button", { name: "Terminer" });
-    end.focus();
-    fireEvent.click(end);
+    fireEvent.keyDown(end, { key: "Enter" });
+    fireEvent.click(end); // sans focus : « Terminer » était désactivé pendant l'envoi
     expect(undoButton()).toHaveFocus();
     await wait(20_000);
     expect(undoButton()).toBeVisible();
