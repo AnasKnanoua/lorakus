@@ -1,19 +1,18 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState, type KeyboardEvent } from "react";
+import { useState } from "react";
 
 import { AcademicRefusedError, addAssessment } from "@/api/academic";
 import { CaptureRefusedError, captureText } from "@/api/capture";
 import { ApiError, ModuleDisabledError } from "@/api/client";
 import { ProjectsRefusedError, addProject } from "@/api/projects";
 import { DateSheet } from "@/components/DateSheet";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Choice, Choices } from "@/components/ui/choice";
 import { Input } from "@/components/ui/input";
 import { CourseSheet } from "@/features/academic/CourseSheet";
-import { DictationButton } from "@/features/speech/DictationButton";
-import { useDictation } from "@/features/speech/useDictation";
+import { SpokenForm } from "@/features/speech/SpokenForm";
 import { cn } from "@/lib/cn";
 import { longDate } from "@/lib/format";
 import { coursesQuery, todayQuery } from "@/lib/queries";
@@ -98,10 +97,8 @@ export function CaptureForm({
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const errorId = useId();
   const { kind, text, about } = draft;
-  const { ask, hint = ask, max, done, again } = KINDS[kind];
-  const ready = text.trim() !== "";
+  const { ask, hint, max, done, again } = KINDS[kind];
 
   const graded = kind === "homework" || kind === "exam";
   const courses = useQuery({ ...coursesQuery, enabled: graded }).data ?? [];
@@ -125,17 +122,7 @@ export function CaptureForm({
     });
   }
 
-  const dictation = useDictation({
-    onText: (heard) => {
-      write(text.trim() === "" ? heard : `${text.trimEnd()} ${heard}`);
-    },
-    onError: setError,
-  });
-  // Comme dans une conversation : le micro tant que rien n'est écrit, puis « Noter » à sa place.
-  const talking = dictation.available && (text.trim() === "" || dictation.active);
-
   async function submit() {
-    if (busy || !ready) return;
     if (missing) {
       setNoting(true);
       setOpened(missing);
@@ -159,38 +146,20 @@ export function CaptureForm({
     }
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    // Une phrase tient sur une ligne : Entrée note, même au clavier du téléphone.
-    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      void submit();
-    }
-  }
-
   return (
-    <form
-      className="mt-1 flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
+    <SpokenForm
+      label={ask}
+      hint={hint}
+      max={max}
+      text={text}
+      onText={write}
+      error={error}
+      onError={setError}
+      busy={busy}
+      onSubmit={() => {
         void submit();
       }}
     >
-      <textarea
-        autoFocus
-        rows={2}
-        maxLength={max}
-        enterKeyHint="done"
-        aria-label={ask}
-        placeholder={hint}
-        value={text}
-        aria-invalid={error !== null}
-        aria-describedby={error ? errorId : undefined}
-        onChange={(event) => {
-          write(event.target.value);
-        }}
-        onKeyDown={onKeyDown}
-        className="w-full resize-none rounded-field bg-soft px-4 py-3 text-lg leading-7 text-ink outline-none placeholder:text-ink-muted focus:shadow-[inset_0_0_0_2px_var(--accent)]"
-      />
       {kinds.length > 1 && (
         <div
           role="group"
@@ -244,20 +213,7 @@ export function CaptureForm({
           }}
         />
       )}
-      {error && (
-        <p id={errorId} role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
-      <div className="flex min-h-14 items-center justify-end gap-2">
-        <DictationButton dictation={dictation} main={talking} disabled={busy} className="size-14" />
-        {!talking && (
-          <Button type="submit" className="min-w-38" disabled={busy || !ready}>
-            Noter
-          </Button>
-        )}
-      </div>
-    </form>
+    </SpokenForm>
   );
 }
 
