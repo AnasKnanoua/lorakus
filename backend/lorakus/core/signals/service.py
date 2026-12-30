@@ -6,7 +6,8 @@
 Un module ne notifie jamais lui-meme : il emet un signal (une cause, avec son texte et ses
 faits), et la politique d'intervention (policy.py, job `signals.dispatch`) decide seule si,
 quand et comment interrompre. Une cause n'existe qu'une fois (`dedup_key` unique) : emettre
-de nouveau le meme signal ne change rien, et un signal retire ne revient pas.
+de nouveau le meme signal ne change rien. Un signal retire ne revient que si sa cause avait
+disparu et revient (`CAUSE_GONE`).
 
 Tout ici s'execute dans la transaction de l'appelant, sous la RLS de l'utilisateur.
 """
@@ -19,7 +20,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Final, Literal
 
 from prometheus_client import Counter
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -141,10 +142,27 @@ def _checked(module: str, draft: SignalDraft) -> dict[str, Any]:
         raise InvalidSignalError(str(error)) from None
 
 
+# Retire parce que sa cause avait disparu (tache terminee, commencee...), pas par un choix de
+# l'utilisateur : si la cause revient (tache remise a faire), le meme rappel revient.
+CAUSE_GONE: Final = frozenset({"no_longer_due", "subject_gone"})
+
+
 async def emit(session: AsyncSession, user_id: uuid.UUID, module: str, draft: SignalDraft) -> bool:
-    """Enregistre la cause si elle est nouvelle ; True si elle l'est. Aucun effet sinon,
-    meme si le signal avait ete retire, avait expire ou avait deja donne une notification."""
+    """Enregistre la cause si elle est nouvelle ou revenue ; True si elle l'est. Aucun effet
+    sinon, meme si le signal avait expire ou avait deja donne une notification.
+
+    Une cause revenue garde sa ligne, donc son histoire : carte vue, fermee ou repoussee, et
+    notification deja partie. La politique la relit : jamais une seconde notification.
+    Repoussee, elle revient en carte seulement, a l'heure dite : la notification annoncee est
+    tombee avec la cause, et sa place dans le budget du jour a pu etre prise (postpone.py)."""
     values = _checked(module, draft)
+    postponed = SignalRow.postponements > 0
+    returned = {
+        **values,
+        "status": case((postponed, "done"), else_="active"),
+        "outcome": case((postponed, "answered"), else_=None),
+        "next_check_at": case((postponed, None), else_=draft.not_before),
+    }
     inserted = await session.scalar(
         insert(SignalRow)
         .values(
@@ -154,7 +172,11 @@ async def emit(session: AsyncSession, user_id: uuid.UUID, module: str, draft: Si
             next_check_at=draft.not_before,
             **values,
         )
-        .on_conflict_do_nothing(constraint="uq_core_signals_user_id_dedup_key")
+        .on_conflict_do_update(
+            constraint="uq_core_signals_user_id_dedup_key",
+            set_=returned,
+            where=(SignalRow.status == "withdrawn") & SignalRow.outcome.in_(CAUSE_GONE),
+        )
         .returning(SignalRow.id)
     )
     EMITTED.labels(name=draft.name, outcome="new" if inserted else "known").inc()
@@ -178,7 +200,7 @@ async def withdraw(session: AsyncSession, module: str, dedup_key: str, reason: s
 
 
 async def emitted(session: AsyncSession, module: str, dedup_key: str) -> bool:
-    """Cette cause a-t-elle deja existe (meme retiree ou expiree) ? Elle ne reviendra pas."""
+    """Cette cause a-t-elle deja existe (meme retiree ou expiree) ?"""
     return bool(
         await session.scalar(
             select(SignalRow.id).where(SignalRow.module == module, SignalRow.dedup_key == dedup_key)

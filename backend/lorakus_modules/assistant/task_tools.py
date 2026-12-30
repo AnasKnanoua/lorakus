@@ -1,7 +1,8 @@
 """Outils du chat sur les taches (PR 44, ADR 0018 et 0040) : lister, ajouter, decaler (PR 64b),
-terminer, supprimer.
+terminer, remettre a faire (D-AH), supprimer.
 
-Lister (read) s'execute tout de suite. Ajouter, decaler et terminer (write), supprimer (sensitive)
+Lister (read) s'execute tout de suite. Ajouter, decaler, terminer et remettre a faire (write),
+supprimer (sensitive)
 affichent une carte dont le texte est ecrit ici, a partir des arguments valides et des
 donnees de l'utilisateur. La carte donne l'echeance en date ABSOLUE, calculee dans le fuseau
 de l'utilisateur : si le modele a mal compris « vendredi », l'utilisateur le voit avant de
@@ -24,13 +25,16 @@ from lorakus.core.planning.service import (
     InvalidTaskError,
     MoveRefusedError,
     NewTask,
+    ReopenRefusedError,
     TaskLimitError,
     TaskNotFoundError,
     TaskStateError,
     TaskView,
     add_task,
     check_move,
+    check_reopen,
     clean_line,
+    closed_with,
     complete_task,
     delete_task,
     find_open_duplicate,
@@ -38,6 +42,7 @@ from lorakus.core.planning.service import (
     list_tasks,
     move_task,
     open_steps,
+    reopen_task,
 )
 from lorakus.core.signals.deadline import shown_task_reminders
 from lorakus.core.signals.postpone import standing
@@ -346,6 +351,53 @@ async def _complete(call: ToolCall, args: CompleteIn) -> dict[str, Any]:
     return {"message": "Tâche terminée.", "taches_closes": closed}
 
 
+# --------------------------------------------------------- remettre a faire
+async def _reopenable(call: ToolCall, args: TaskIn) -> TaskView:
+    """La tache terminee, si elle peut redevenir a faire."""
+    task = await _task(call, args.task_id)
+    if task.status != "done":
+        raise ToolError("Cette tâche est déjà à faire.")
+    try:
+        await check_reopen(call.session, task)
+    except ReopenRefusedError as error:
+        raise ToolError(str(error)) from None
+    return task
+
+
+async def _reopen_summary(call: ToolCall, args: TaskIn) -> str:
+    task = await _reopenable(call, args)
+    lines = [f"Remettre à faire : « {task.title} »"]
+    steps = await closed_with(call.session, task)
+    if steps:
+        lines.append(
+            "(et son étape terminée avec elle)"
+            if steps == 1
+            else f"(et ses {steps} étapes terminées avec elle)"
+        )
+    if task.due_on is not None:
+        today = await _today(call)
+        lines.append(f"Échéance : {french_date(task.due_on)} ({relative_day(task.due_on, today)})")
+    if task.actual_minutes is not None:
+        lines.append(f"Temps passé noté ({duration(task.actual_minutes)}) : effacé")
+    # Une tache ouverte dans un projet termine ne se verrait nulle part : le module le rouvre.
+    group = (await call.ports.groups(call.session, {str(task.id): task})).get(task.id)
+    if group is not None and group.done:
+        lines.append(f"« {group.name} » était terminé : il redevient en cours")
+    return "\n".join(lines)
+
+
+async def _reopen(call: ToolCall, args: TaskIn) -> dict[str, Any]:
+    try:  # reopen_task refait au clic les controles de la carte
+        count = await reopen_task(call.session, call.user_id, args.task_id)
+    except ReopenRefusedError as error:
+        raise ToolError(str(error)) from None
+    except TaskStateError:
+        raise ToolError("Cette tâche est déjà à faire.") from None
+    except TaskNotFoundError as error:
+        raise _error(error) from None
+    return {"message": "Tâche remise à faire.", "taches_rouvertes": count}
+
+
 # --------------------------------------------------------------- supprimer
 async def _delete_summary(call: ToolCall, args: TaskIn) -> str:
     task = await _task(call, args.task_id)
@@ -406,6 +458,17 @@ TASK_TOOLS: Final = [
         CompleteIn,
         _complete,
         summary=_complete_summary,
+    ),
+    ToolSpec(
+        "assistant.reopen_task",
+        "Propose de remettre à faire une tâche, un devoir ou une étape marqués terminés à tort "
+        "(« en fait j'ai pas fini l'exposé », « remets le TP à faire »). Identifiant donné par la "
+        "liste des tâches terminées. Ne recrée jamais une tâche à la place. Une carte s'affiche : "
+        "rien ne change tant que l'utilisateur ne l'a pas confirmée.",
+        "write",
+        TaskIn,
+        _reopen,
+        summary=_reopen_summary,
     ),
     ToolSpec(
         "assistant.delete_task",

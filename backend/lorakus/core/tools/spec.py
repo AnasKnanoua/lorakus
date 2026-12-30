@@ -18,7 +18,7 @@ par l'API, ou un modele dans le chat) ne choisit jamais ce que la carte affiche.
 
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final, Literal
@@ -27,6 +27,8 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.memory.service import MemoryService
+from lorakus.core.planning.groups import TaskGroup
+from lorakus.core.planning.service import TaskView
 from lorakus.core.reminders.recurring import ReadRecurring, RecurringReminder
 
 Risk = Literal["read", "button", "write", "sensitive"]
@@ -41,6 +43,15 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+ReadGroups = Callable[
+    [AsyncSession, Mapping[str, TaskView]], Awaitable[Mapping[uuid.UUID, TaskGroup]]
+]
+
+
+async def _no_groups(_: AsyncSession, __: Mapping[str, TaskView]) -> dict[uuid.UUID, TaskGroup]:
+    return {}
+
+
 async def _no_recurring(_: AsyncSession, __: datetime) -> list[RecurringReminder]:
     return []
 
@@ -51,11 +62,13 @@ class ToolPorts:
 
     clock : l'instant present (UTC), remplace dans les tests pour fixer « aujourd'hui ».
     recurring : les rappels reguliers des modules actifs, donnes par ToolRuntime.
+    groups : le cours ou le projet de chaque tache (modules actifs), donnes par ToolRuntime.
     """
 
     memory: MemoryService | None = None
     clock: Callable[[], datetime] = _utc_now
     recurring: ReadRecurring = _no_recurring
+    groups: ReadGroups = _no_groups
 
 
 @dataclass(frozen=True)

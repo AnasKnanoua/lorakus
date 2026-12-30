@@ -10,8 +10,13 @@ Chaque tache de projet a SA tache dans le planning du Core, par le port `ModuleT
 voit. Les deux restent d'accord dans les deux sens, comme pour academic :
 
 - terminer ou supprimer ici met la tache du planning a jour dans la meme transaction ;
-- terminer la tache ailleurs (chat) publie `planning.task_completed`, et `on_task_completed`
-  termine la tache du projet (events.py).
+- terminer ou rouvrir la tache ailleurs (chat, Ma journee) publie `planning.task_completed` ou
+  `planning.task_reopened`, et le module suit (events.py).
+
+Se tromper se repare : une tache ou un projet termine se rouvre, un nom, une date ou une idee se
+corrige. Ce qui est termine ne se modifie pas : on le rouvre d'abord. Une tache ouverte dans un
+projet termine ne se verrait nulle part : la rouvrir remet le projet en cours, sans ses autres
+taches ; rouvrir le projet rend celles que sa fin avait terminees.
 
 Un point d'avancement (D-AG) dit ou en est un projet, dans les mots de l'utilisateur : le
 dernier est l'etat du projet, les precedents restent. C'est une activite : le projet ne dort plus.
@@ -37,6 +42,7 @@ from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
     InvalidTaskError,
     ModuleTasks,
+    ReopenRefusedError,
     TaskLimitError,
     clean_line,
 )
@@ -307,6 +313,35 @@ async def _idea_locked(session: AsyncSession, idea_id: uuid.UUID) -> Idea:
     return row
 
 
+async def update_idea(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    idea_id: uuid.UUID,
+    text: str,
+    ip: str | None = None,
+) -> IdeaView:
+    """Corrige le texte d'une idee de la boite."""
+    clean = clean_idea(text)
+    row = await _idea_locked(session, idea_id)
+    if row.status != "inbox":
+        raise ProjectsError("Cette idée est archivée : elle ne se modifie plus.")
+    twin = await session.scalar(
+        select(Idea.id)
+        .where(
+            Idea.id != row.id,
+            Idea.status == "inbox",
+            func.lower(Idea.text) == func.lower(clean),
+        )
+        .limit(1)
+    )
+    if twin is not None:
+        raise ProjectsError("Cette idée est déjà dans ta boîte.")
+    row.text = clean
+    await session.flush()
+    await audit(session, user_id, "projects.idea_update", "success", ip, {"idea_id": str(row.id)})
+    return _idea(row)
+
+
 async def archive_idea(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -485,15 +520,18 @@ async def check_new_project(session: AsyncSession, name: str) -> str:
     clean = clean_name(name)
     if await session.scalar(select(Project.id).where(Project.name_key == name_key(clean))):
         raise ProjectsError("Tu as déjà un projet de ce nom.")
+    await _check_room(session, "d'en commencer un autre")
+    return clean
+
+
+async def _check_room(session: AsyncSession, before: str) -> None:
     active = await session.scalar(
         select(func.count()).select_from(Project).where(Project.status == "active")
     )
     if (active or 0) >= MAX_ACTIVE_PROJECTS:
         raise ProjectsError(
-            f"{MAX_ACTIVE_PROJECTS} projets actifs au plus : termines-en un avant d'en commencer "
-            "un autre."
+            f"{MAX_ACTIVE_PROJECTS} projets actifs au plus : termines-en un avant {before}."
         )
-    return clean
 
 
 async def add_project(
@@ -554,6 +592,85 @@ async def _project_locked(session: AsyncSession, project_id: uuid.UUID) -> Proje
     if row is None:
         raise ProjectNotFoundError(project_id)
     return row
+
+
+async def update_project(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID,
+    name: str,
+    description: str | None,
+    ip: str | None = None,
+) -> ProjectView:
+    """Corrige le nom et la description d'un projet en cours. Ses taches du planning portent son
+    nom (« Lorakus : README ») : elles changent avec lui. Ce n'est pas une activite."""
+    clean, text = clean_name(name), clean_description(description)
+    row = await _project_locked(session, project_id)
+    if row.status != "active":
+        raise ProjectsError("Ce projet est terminé : rouvre-le d'abord.")
+    key = name_key(clean)
+    if await session.scalar(
+        select(Project.id).where(Project.name_key == key, Project.id != row.id)
+    ):
+        raise ProjectsError("Tu as déjà un projet de ce nom.")
+    if clean != row.name:
+        # Les terminees aussi : le chat les liste, et l'une d'elles peut etre rouverte.
+        tasks = await session.execute(
+            select(ProjectTask.id, ProjectTask.title).where(ProjectTask.project_id == row.id)
+        )
+        for task_id, title in tasks.all():
+            await TASKS.retitle(session, str(task_id), task_title(clean, title))
+    row.name, row.name_key, row.description = clean, key, text
+    await session.flush()
+    await audit(
+        session, user_id, "projects.project_update", "success", ip, {"project_id": str(row.id)}
+    )
+    return await get_project(session, row.id)
+
+
+async def reopen_project(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID,
+    now: datetime,
+    ip: str | None = None,
+) -> ProjectView:
+    """Remet en cours un projet termine par erreur, avec les taches que sa fin avait terminees.
+    Celles qui etaient finies avant le restent."""
+    row = await _project_locked(session, project_id)
+    if row.status != "done":
+        raise ProjectsError("Ce projet est déjà en cours.")
+    await _check_room(session, "de rouvrir celui-ci")
+    tasks = list(await session.scalars(select(ProjectTask).where(ProjectTask.project_id == row.id)))
+    planned = await TASKS.many(session, [str(task.id) for task in tasks])
+    reopened = 0
+    for task in tasks:
+        # Le planning fait foi : une tache finie dans le chat juste avant la fin du projet, et
+        # pas encore livree ici, a son heure a elle.
+        known = planned.get(str(task.id))
+        if known is None or known.completed_at != row.finished_at:
+            continue
+        await _reopen_planned(session, task)
+        task.status, task.completed_at = "open", None
+        reopened += 1
+    row.status, row.finished_at, row.last_activity_at = "active", None, now
+    await session.flush()
+    await audit(
+        session,
+        user_id,
+        "projects.project_reopen",
+        "success",
+        ip,
+        {"project_id": str(row.id), "reopened_tasks": reopened},
+    )
+    return await get_project(session, row.id)
+
+
+async def _reopen_planned(session: AsyncSession, task: ProjectTask) -> None:
+    try:
+        await TASKS.reopen(session, str(task.id))
+    except ReopenRefusedError as error:
+        raise ProjectsError(str(error)) from None
 
 
 async def finish_project(
@@ -620,11 +737,13 @@ async def project_groups(session: AsyncSession, refs: Sequence[str]) -> dict[str
     """Le projet de chaque tache du planning (manifeste : `task_groups`)."""
     ref = cast(ProjectTask.id, Text)
     rows = await session.execute(
-        select(ref, Project.id, Project.name)
+        select(ref, Project.id, Project.name, Project.status)
         .join(Project, Project.id == ProjectTask.project_id)
         .where(ref.in_(refs))
     )
-    return {found: TaskGroup(ident, name) for found, ident, name in rows}
+    return {
+        found: TaskGroup(ident, name, done=status == "done") for found, ident, name, status in rows
+    }
 
 
 async def _add_task(
@@ -664,18 +783,29 @@ async def _add_task(
     return row
 
 
-async def check_new_task(session: AsyncSession, project_id: uuid.UUID, title: str) -> str:
-    """Titre nettoye d'une nouvelle tache ; refuse un doublon ouvert ou une tache de trop."""
+async def _check_title(
+    session: AsyncSession, project_id: uuid.UUID, title: str, but: uuid.UUID | None = None
+) -> str:
+    """Titre nettoye ; refuse celui d'une autre tache ouverte du projet que `but`."""
     clean = clean_task_title(title)
     duplicate = await session.scalar(
-        select(ProjectTask.id).where(
+        select(ProjectTask.id)
+        .where(
             ProjectTask.project_id == project_id,
             ProjectTask.status == "open",
+            ProjectTask.id.is_distinct_from(but),
             func.lower(ProjectTask.title) == func.lower(clean),
         )
+        .limit(1)
     )
     if duplicate is not None:
         raise ProjectsError("Cette tâche est déjà ouverte dans ce projet.")
+    return clean
+
+
+async def check_new_task(session: AsyncSession, project_id: uuid.UUID, title: str) -> str:
+    """Titre nettoye d'une nouvelle tache ; refuse un doublon ouvert ou une tache de trop."""
+    clean = await _check_title(session, project_id, title)
     opened = await session.scalar(
         select(func.count())
         .select_from(ProjectTask)
@@ -785,10 +915,19 @@ async def delete_progress(
 
 
 async def _task_locked(session: AsyncSession, task_id: uuid.UUID) -> tuple[ProjectTask, Project]:
+    """Le projet d'abord, comme quand on termine ou rouvre un projet : deux gestes en meme temps
+    s'attendent, sans jamais se bloquer."""
+    project_id = await session.scalar(
+        select(ProjectTask.project_id).where(ProjectTask.id == task_id)
+    )
+    project = (
+        await session.get(Project, project_id, with_for_update=True)
+        if project_id is not None
+        else None
+    )
     row = await session.get(ProjectTask, task_id, with_for_update=True)
-    if row is None:
+    if row is None or project is None:
         raise ProjectTaskNotFoundError(task_id)
-    project = await _project_locked(session, row.project_id)
     return row, project
 
 
@@ -815,6 +954,65 @@ async def complete_project_task(
     return await get_project(session, project.id)
 
 
+async def reopen_project_task(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    task_id: uuid.UUID,
+    now: datetime,
+    ip: str | None = None,
+) -> ProjectView:
+    """Remet a faire une tache terminee. Son projet, s'il est termine, redevient en cours : elle
+    seule est rouverte."""
+    row, project = await _task_locked(session, task_id)
+    if row.status != "done":
+        raise ProjectsError("Cette tâche est déjà à faire.")
+    await check_new_task(session, project.id, row.title)  # recreee entre-temps, ou une de trop
+    if project.status != "active":
+        await _check_room(session, "de rouvrir celui de cette tâche")
+    await _reopen_planned(session, row)
+    _follow_reopened(row, project, now)
+    await session.flush()
+    await audit(session, user_id, "projects.task_reopen", "success", ip, {"task_id": str(row.id)})
+    return await get_project(session, project.id)
+
+
+def _follow_reopened(row: ProjectTask, project: Project, now: datetime) -> None:
+    row.status, row.completed_at = "open", None
+    project.status, project.finished_at, project.last_activity_at = "active", None, now
+
+
+async def update_project_task(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    task_id: uuid.UUID,
+    title: str,
+    *,
+    due_on: date | None,
+    estimate_minutes: int | None,
+    ip: str | None = None,
+) -> ProjectView:
+    """Corrige une tache ouverte, et la sienne dans le planning : une nouvelle date retire les
+    rappels de l'ancienne. Ce n'est pas une activite."""
+    row, project = await _task_locked(session, task_id)
+    if row.status != "open":
+        raise ProjectsError("Cette tâche est terminée : remets-la d'abord à faire.")
+    row.title = await _check_title(session, project.id, title, but=row.id)
+    await session.flush()
+    try:
+        await TASKS.upsert(
+            session,
+            user_id,
+            str(row.id),
+            task_title(project.name, row.title),
+            due_on=due_on,
+            estimate_minutes=estimate_minutes,
+        )
+    except InvalidTaskError as error:
+        raise ProjectsError(f"Tâche refusée par le planning : {error}.") from None
+    await audit(session, user_id, "projects.task_update", "success", ip, {"task_id": str(row.id)})
+    return await get_project(session, project.id)
+
+
 async def delete_project_task(
     session: AsyncSession, user_id: uuid.UUID, task_id: uuid.UUID, ip: str | None = None
 ) -> None:
@@ -835,15 +1033,44 @@ async def on_task_completed(session: AsyncSession, owner_ref: str) -> bool:
         task_id = uuid.UUID(owner_ref)
     except ValueError:
         return False
+    # La tache de projet d'abord, puis celle du planning : une fin et un retour en arriere livres
+    # en meme temps lisent chacun l'etat du moment, le dernier l'emporte.
+    try:
+        row, project = await _task_locked(session, task_id)
+    except ProjectTaskNotFoundError:
+        return False
+    if row.status != "open":
+        return False
     task = await TASKS.get(session, str(task_id))
     if task is None or task.status != "done" or task.completed_at is None:
         return False
-    row = await session.get(ProjectTask, task_id, with_for_update=True)
-    if row is None or row.status != "open":
-        return False
-    project = await _project_locked(session, row.project_id)
     row.status = "done"
     row.completed_at = task.completed_at
     project.last_activity_at = max(project.last_activity_at, task.completed_at)
+    await session.flush()
+    return True
+
+
+async def on_task_reopened(session: AsyncSession, owner_ref: str) -> bool:
+    """L'utilisateur a remis a faire, ailleurs, la tache du planning d'une tache de projet : elle
+    l'est aussi ici, et son projet redevient en cours s'il etait termine (meme au-dela de la
+    limite des projets actifs : le geste est deja fait, le cacher serait pire).
+
+    Memes regles que `on_task_completed` : etat relu dans le planning, rejouable sans effet.
+    """
+    try:
+        task_id = uuid.UUID(owner_ref)
+    except ValueError:
+        return False
+    try:
+        row, project = await _task_locked(session, task_id)
+    except ProjectTaskNotFoundError:
+        return False
+    if row.status != "done":
+        return False
+    task = await TASKS.get(session, str(task_id))
+    if task is None or task.status != "open":
+        return False
+    _follow_reopened(row, project, datetime.now(UTC))
     await session.flush()
     return True

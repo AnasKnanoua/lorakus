@@ -55,6 +55,9 @@ TASK_ESTIMATED: Final = "planning.task_estimated"
 # Evenement : l'UTILISATEUR a change l'echeance d'une tache d'un module (PR 64b), pour que le
 # module garde la meme. Charge utile : task_id, owner_module, owner_ref.
 TASK_MOVED: Final = "planning.task_moved"
+# Evenement : l'UTILISATEUR a remis a faire une tache terminee d'un module, pour que son devoir
+# ou son projet suive. Charge utile : task_id, owner_module, owner_ref.
+TASK_REOPENED: Final = "planning.task_reopened"
 
 
 class InvalidTaskError(ValueError):
@@ -80,6 +83,11 @@ class DuplicateTaskError(Exception):
 class MoveRefusedError(Exception):
     """Echeance refusee (la meme, un doublon, une etape apres sa tache) : message en francais,
     montre tel quel a l'utilisateur."""
+
+
+class ReopenRefusedError(Exception):
+    """Tache terminee qui ne peut pas redevenir a faire (la meme est deja ouverte, sa tache est
+    terminee, trop de taches ouvertes) : message en francais, montre tel quel a l'utilisateur."""
 
 
 class InvalidAgendaEntryError(ValueError):
@@ -373,6 +381,101 @@ async def complete_task(
     return closed
 
 
+async def closed_with(session: AsyncSession, task: Task | TaskView) -> int:
+    """Ses etapes terminees au meme instant qu'elle, donc avec elle : la rouvrir les rouvre.
+    Une etape finie avant, elle, reste faite."""
+    count = await session.scalar(
+        select(func.count()).select_from(Task).where(*_closed_with(task.id, task.completed_at))
+    )
+    return count or 0
+
+
+def _closed_with(task_id: uuid.UUID, moment: datetime | None) -> list[ColumnElement[bool]]:
+    return [Task.parent_id == task_id, Task.status == "done", Task.completed_at == moment]
+
+
+async def check_reopen(session: AsyncSession, task: Task | TaskView) -> None:
+    """Refuse de rouvrir ce qui rendrait le planning faux ; le meme controle avant la carte et
+    au clic."""
+    if task.parent_id is not None:
+        parent = await session.scalar(select(Task.status).where(Task.id == task.parent_id))
+        if parent != "open":
+            raise ReopenRefusedError(
+                "C'est une étape d'une tâche terminée : remets d'abord la tâche à faire."
+            )
+    # Recreee entre-temps : jamais deux taches ouvertes identiques (comme a l'ajout).
+    twin = await session.scalar(
+        select(Task.id)
+        .where(
+            Task.id != task.id,
+            Task.status == "open",
+            Task.owner_module.is_not_distinct_from(task.owner_module),
+            Task.parent_id.is_not_distinct_from(task.parent_id),
+            Task.due_on.is_not_distinct_from(task.due_on),
+            func.lower(Task.title) == func.lower(task.title),
+        )
+        .limit(1)
+    )
+    if twin is not None:
+        raise ReopenRefusedError("La même tâche est déjà à faire.")
+    opened = await session.scalar(
+        select(func.count()).select_from(Task).where(Task.status == "open")
+    )
+    if (opened or 0) + 1 + await closed_with(session, task) > MAX_OPEN_TASKS:
+        raise ReopenRefusedError(
+            f"{MAX_OPEN_TASKS} tâches ouvertes au plus : termines-en d'abord une autre."
+        )
+
+
+async def _reopen(session: AsyncSession, task: Task) -> int:
+    """Rouvre une tache deja verrouillee, et les etapes terminees avec elle ; rend leur nombre,
+    elle comprise. Le temps passe est efface : il sera redemande a la vraie fin. Aucun rappel
+    n'est touche ici : la veille du Sergent rend le sien s'il est encore du (`emit`)."""
+    await check_reopen(session, task)
+    reopened = await session.execute(
+        update(Task)
+        .where(or_(Task.id == task.id, and_(*_closed_with(task.id, task.completed_at))))
+        .values(status="open", completed_at=None, actual_minutes=None, updated_at=func.now())
+        .returning(Task.id)
+    )
+    count = len(reopened.all())
+    await session.flush()
+    return count
+
+
+async def reopen_task(
+    session: AsyncSession, user_id: uuid.UUID, task_id: uuid.UUID, ip: str | None = None
+) -> int:
+    """Remet a faire une tache terminee, avec les etapes terminees en meme temps qu'elle ; rend
+    le nombre de taches rouvertes.
+
+    Le module de la tache est prevenu par `planning.task_reopened` (outbox), comme a la fin.
+    """
+    # La tache d'une etape d'abord : la terminer pendant ce temps la laisserait ouverte, seule.
+    parent_id = await session.scalar(select(Task.parent_id).where(Task.id == task_id))
+    if parent_id is not None:
+        await session.scalar(select(Task.id).where(Task.id == parent_id).with_for_update())
+    task = await session.get(Task, task_id, with_for_update=True)
+    if task is None:
+        raise TaskNotFoundError(task_id)
+    if task.status != "done":
+        raise TaskStateError("tache deja a faire")
+    count = await _reopen(session, task)
+    if task.owner_module is not None:
+        await publish(
+            session,
+            TASK_REOPENED,
+            {
+                "task_id": str(task_id),
+                "owner_module": task.owner_module,
+                "owner_ref": task.owner_ref,
+            },
+            user_id=user_id,
+        )
+    await audit(session, user_id, "planning.task_reopen", "success", ip, {"task_id": str(task_id)})
+    return count
+
+
 def _check_actual(actual_minutes: int | None) -> None:
     if actual_minutes is not None and not 1 <= actual_minutes <= MAX_ESTIMATE_MINUTES:
         raise InvalidTaskError(f"temps passe : de 1 a {MAX_ESTIMATE_MINUTES} minutes")
@@ -645,6 +748,25 @@ class ModuleTasks:
             .values(status="done", completed_at=now, updated_at=func.now())
         )
         return True
+
+    async def reopen(self, session: AsyncSession, ref: str) -> bool:
+        """Remet a faire la tache de `ref`, comme reopen_task, sans evenement (le module le
+        sait) ; False si elle n'existe pas ou n'est pas terminee. ReopenRefusedError sinon."""
+        task = await session.scalar(select(Task).where(*self._mine(ref)).with_for_update())
+        if task is None or task.status != "done":
+            return False
+        await _reopen(session, task)
+        return True
+
+    async def retitle(self, session: AsyncSession, ref: str, title: str) -> bool:
+        """Change le titre seul, tache terminee comprise ; ni la date ni les rappels ne bougent."""
+        result = await session.execute(
+            update(Task)
+            .where(*self._mine(ref))
+            .values(title=clean_line(title, MAX_TITLE_CHARS), updated_at=func.now())
+            .returning(Task.id)
+        )
+        return result.first() is not None
 
     async def delete(self, session: AsyncSession, ref: str) -> bool:
         result = await session.execute(delete(Task).where(*self._mine(ref)).returning(Task.id))

@@ -241,6 +241,212 @@ def test_deleting_removes_the_planning_tasks_too(owner: TestClient) -> None:
     assert owner.delete(f"{BASE}/projects/{lorakus['id']}").status_code == 404
 
 
+# ------------------------------------------------------ se tromper se repare (D-AH)
+def edit_task(client: TestClient, task_id: str, title: str, **more: Any) -> Any:
+    body = {"title": title, "due_on": None, "estimate_minutes": None, **more}
+    return client.put(f"{BASE}/tasks/{task_id}", json=body)
+
+
+def rename(client: TestClient, project_id: str, name: str, description: str | None = None) -> Any:
+    body = {"name": name, "description": description}
+    return client.put(f"{BASE}/projects/{project_id}", json=body)
+
+
+def test_a_finished_task_is_to_do_again_here_and_in_the_planning(owner: TestClient) -> None:
+    lorakus = project(owner, "Lorakus")
+    body = add_task(owner, lorakus["id"], "README", due_on="2026-11-20", estimate_minutes=90)
+    task = body.json()["tasks"][0]
+    assert owner.post(f"{BASE}/tasks/{task['id']}/reopen").status_code == 422  # deja a faire
+    owner.post(f"{BASE}/tasks/{task['id']}/complete", json={"actual_minutes": 50})
+    later = NOW + timedelta(days=20)
+    at(owner, later)
+    back = owner.post(f"{BASE}/tasks/{task['id']}/reopen")
+    assert back.status_code == 200
+    [line] = back.json()["tasks"]
+    assert (line["status"], line["completed_at"]) == ("open", None)
+    assert (line["due_on"], line["estimate_minutes"]) == ("2026-11-20", 90)  # rien n'est perdu
+    assert back.json()["idle_days"] is None  # il s'en occupe : le projet ne dort pas
+    assert planning_rows() == [
+        ("Lorakus : README", "open", datetime(2026, 11, 20).date(), 90, task["id"])
+    ]
+    assert deliver_events() == (0, 0)  # le module le sait deja
+
+
+def test_a_task_created_again_or_one_too_many_is_not_reopened(
+    owner: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lorakus = project(owner, "Lorakus")
+    first = add_task(owner, lorakus["id"], "README").json()["tasks"][0]["id"]
+    owner.post(f"{BASE}/tasks/{first}/complete")
+    add_task(owner, lorakus["id"], "readme", due_on="2026-11-25")
+    refused = owner.post(f"{BASE}/tasks/{first}/reopen")
+    assert refused.status_code == 422 and "déjà ouverte" in refused.json()["detail"]
+    monkeypatch.setattr(projects_service, "MAX_OPEN_TASKS", 1)
+    done = add_task(owner, project(owner, "Autre")["id"], "Un").json()["tasks"][0]["id"]
+    owner.post(f"{BASE}/tasks/{done}/complete")
+    other = next(p for p in projects(owner) if p["name"] == "Autre")
+    add_task(owner, other["id"], "Deux")
+    full = owner.post(f"{BASE}/tasks/{done}/reopen")
+    assert full.status_code == 422 and "1 tâches ouvertes au plus" in full.json()["detail"]
+
+
+def test_a_finished_project_comes_back_with_what_its_end_closed(owner: TestClient) -> None:
+    lorakus = project(owner, "Lorakus")
+    assert owner.post(f"{BASE}/projects/{lorakus['id']}/reopen").status_code == 422
+    readme = add_task(owner, lorakus["id"], "README").json()["tasks"][0]
+    add_task(owner, lorakus["id"], "Déployer")
+    owner.post(f"{BASE}/tasks/{readme['id']}/complete")
+    at(owner, NOW + timedelta(hours=1))
+    owner.post(f"{BASE}/projects/{lorakus['id']}/finish")
+    at(owner, NOW + timedelta(days=60))
+    back = owner.post(f"{BASE}/projects/{lorakus['id']}/reopen")
+    assert back.status_code == 200
+    body = back.json()
+    assert (body["status"], body["finished_at"], body["idle_days"]) == ("active", None, None)
+    assert {t["title"]: t["status"] for t in body["tasks"]} == {
+        "Déployer": "open",
+        "README": "done",  # vraiment finie, avant la fin du projet
+    }
+    assert [(title, state) for title, state, *_ in planning_rows()] == [
+        ("Lorakus : Déployer", "open"),
+        ("Lorakus : README", "done"),
+    ]
+
+
+def test_a_task_finished_in_the_chat_just_before_its_project_stays_done(owner: TestClient) -> None:
+    """L'evenement n'est pas encore livre : c'est l'heure du planning qui compte."""
+    lorakus = project(owner, "Lorakus")
+    task = add_task(owner, lorakus["id"], "README").json()["tasks"][0]
+
+    async def _finish(session: Any, user: uuid.UUID) -> None:
+        planned = await ModuleTasks("projects").get(session, task["id"])
+        assert planned is not None
+        await complete_task(session, user, planned.id, NOW - timedelta(minutes=1))
+
+    seed(_finish)
+    owner.post(f"{BASE}/projects/{lorakus['id']}/finish")
+    deliver_events()
+    assert owner.post(f"{BASE}/projects/{lorakus['id']}/reopen").json()["done_tasks"] == 1
+
+
+def test_one_task_brings_its_finished_project_back_alone(owner: TestClient) -> None:
+    lorakus = project(owner, "Lorakus")
+    readme = add_task(owner, lorakus["id"], "README").json()["tasks"][0]
+    add_task(owner, lorakus["id"], "Déployer")
+    owner.post(f"{BASE}/projects/{lorakus['id']}/finish")
+    body = owner.post(f"{BASE}/tasks/{readme['id']}/reopen").json()
+    assert (body["status"], body["open_tasks"], body["done_tasks"]) == ("active", 1, 1)
+    assert [p["id"] for p in projects(owner)] == [lorakus["id"]]
+
+
+def test_no_twenty_first_active_project_by_reopening(owner: TestClient) -> None:
+    lorakus = project(owner, "Lorakus")
+    readme = add_task(owner, lorakus["id"], "README").json()["tasks"][0]
+    owner.post(f"{BASE}/projects/{lorakus['id']}/finish")
+    for n in range(MAX_ACTIVE_PROJECTS):
+        project(owner, f"Projet {n}")
+    for url in (f"projects/{lorakus['id']}/reopen", f"tasks/{readme['id']}/reopen"):
+        full = owner.post(f"{BASE}/{url}")
+        assert full.status_code == 422 and "termines-en un avant" in full.json()["detail"]
+    assert {state for title, state, *_ in planning_rows() if "README" in title} == {"done"}
+
+
+def test_a_project_is_renamed_everywhere(owner: TestClient) -> None:
+    lorakus = project(owner, "Lorakus", description="But")
+    project(owner, "Autre")
+    done = add_task(owner, lorakus["id"], "README", estimate_minutes=30).json()["tasks"][0]
+    owner.post(f"{BASE}/tasks/{done['id']}/complete")
+    add_task(owner, lorakus["id"], "Déployer", due_on="2026-11-20", estimate_minutes=90)
+    at(owner, NOW + timedelta(days=IDLE_DAYS))
+    body = rename(owner, lorakus["id"], "  Lorakus 2 ", "Mieux dit")
+    assert body.status_code == 200
+    assert (body.json()["name"], body.json()["description"]) == ("Lorakus 2", "Mieux dit")
+    assert body.json()["idle_days"] == IDLE_DAYS  # corriger un nom n'est pas avancer
+    assert [row[:4] for row in planning_rows()] == [
+        ("Lorakus 2 : Déployer", "open", datetime(2026, 11, 20).date(), 90),
+        ("Lorakus 2 : README", "done", None, 30),
+    ]
+    assert rename(owner, lorakus["id"], "LORAKUS 2").json()["description"] is None
+    for name in ("autre", "\u200b", "x" * 81):
+        assert rename(owner, lorakus["id"], name).status_code == 422, name
+    # Un champ oublie est refuse : il ne s'efface pas en silence.
+    assert owner.put(f"{BASE}/projects/{lorakus['id']}", json={"name": "X"}).status_code == 422
+    owner.post(f"{BASE}/projects/{lorakus['id']}/finish")
+    assert "rouvre-le" in rename(owner, lorakus["id"], "Encore").json()["detail"]
+
+
+def test_a_task_is_corrected_here_and_in_the_planning(owner: TestClient) -> None:
+    lorakus = project(owner, "Lorakus")
+    task = add_task(owner, lorakus["id"], "REDME", due_on="2026-11-20").json()["tasks"][0]
+    add_task(owner, lorakus["id"], "Déployer")
+    body = edit_task(owner, task["id"], "README", due_on="2026-11-25", estimate_minutes=60)
+    assert body.status_code == 200
+    [line] = [t for t in body.json()["tasks"] if t["id"] == task["id"]]
+    assert (line["title"], line["due_on"], line["estimate_minutes"]) == (
+        "README",
+        "2026-11-25",
+        60,
+    )
+    assert ("Lorakus : README", "open", datetime(2026, 11, 25).date(), 60, task["id"]) in (
+        planning_rows()
+    )
+    assert edit_task(owner, task["id"], "readme").status_code == 200  # la casse seule
+    [line] = [t for t in projects(owner)[0]["tasks"] if t["id"] == task["id"]]
+    assert (line["due_on"], line["estimate_minutes"]) == (None, None)
+    for wrong in (
+        {"title": "déployer"},  # une autre tache ouverte
+        {"title": "\u200b"},
+        {"title": "x", "due_on": "2040-01-01"},
+        {"title": "x", "estimate_minutes": 0},
+    ):
+        assert edit_task(owner, task["id"], **wrong).status_code == 422, wrong
+    assert owner.put(f"{BASE}/tasks/{task['id']}", json={"title": "X"}).status_code == 422
+    owner.post(f"{BASE}/tasks/{task['id']}/complete")
+    assert "remets-la d'abord" in edit_task(owner, task["id"], "X").json()["detail"]
+
+
+def test_an_idea_is_corrected_in_the_box(owner: TestClient) -> None:
+    noted, other = idea(owner, "Une apli"), idea(owner, "Bot Discord")
+    url = f"{BASE}/ideas/{noted['id']}"
+    assert owner.put(url, json={"text": " Une  appli "}).json()["text"] == "Une appli"
+    assert owner.put(url, json={"text": "UNE appli"}).status_code == 200
+    for text in ("bot discord", "\u200b", "x" * 501):
+        assert owner.put(url, json={"text": text}).status_code == 422, text
+    assert sorted(i["text"] for i in owner.get(f"{BASE}/ideas").json()) == [
+        "Bot Discord",
+        "UNE appli",
+    ]
+    owner.post(f"{BASE}/ideas/{other['id']}/archive")
+    archived = owner.put(f"{BASE}/ideas/{other['id']}", json={"text": "X"})
+    assert archived.status_code == 422 and "archivée" in archived.json()["detail"]
+
+
+def test_corrections_are_audited_without_the_words(owner: TestClient) -> None:
+    lorakus = project(owner, "Lorakus")
+    task = add_task(owner, lorakus["id"], "README").json()["tasks"][0]["id"]
+    owner.put(f"{BASE}/ideas/{idea(owner)['id']}", json={"text": "Mot secret"})
+    edit_task(owner, task, "Mot secret")
+    rename(owner, lorakus["id"], "Mot secret")
+    owner.post(f"{BASE}/tasks/{task}/complete")
+    owner.post(f"{BASE}/tasks/{task}/reopen")
+    owner.post(f"{BASE}/projects/{lorakus['id']}/finish")
+    owner.post(f"{BASE}/projects/{lorakus['id']}/reopen")
+    rows = asyncio.run(
+        migrator_sql(
+            "SELECT action, details::text FROM lorakus.core_audit_events "
+            "WHERE action ~ '^projects.*(update|reopen)$' ORDER BY action"
+        )
+    )
+    assert [action for action, _ in rows] == [
+        "projects.idea_update",
+        "projects.project_reopen",
+        "projects.project_update",
+        "projects.task_reopen",
+        "projects.task_update",
+    ]
+    assert not any("secret" in str(detail) for _, detail in rows)
+
+
 def test_a_project_without_activity_for_two_weeks_is_sleeping(owner: TestClient) -> None:
     lorakus = project(owner, "Lorakus")
     at(owner, NOW + timedelta(days=IDLE_DAYS - 1))
@@ -333,6 +539,11 @@ def test_another_user_sees_and_touches_nothing(owner: TestClient) -> None:
         lambda: other.delete(f"{BASE}/projects/{mine['id']}"),
         lambda: other.post(f"{BASE}/tasks/{task['id']}/complete"),
         lambda: other.delete(f"{BASE}/tasks/{task['id']}"),
+        lambda: other.post(f"{BASE}/tasks/{task['id']}/reopen"),
+        lambda: edit_task(other, task["id"], "Volée"),
+        lambda: other.post(f"{BASE}/projects/{mine['id']}/reopen"),
+        lambda: rename(other, mine["id"], "Volé"),
+        lambda: other.put(f"{BASE}/ideas/{noted['id']}", json={"text": "Volée"}),
         lambda: other.post(f"{BASE}/ideas/{noted['id']}/archive"),
         lambda: other.delete(f"{BASE}/ideas/{noted['id']}"),
         lambda: other.post(f"{BASE}/projects", json={"name": "X", "idea_id": noted["id"]}),

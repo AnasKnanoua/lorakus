@@ -103,6 +103,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/academic/assessments/{assessment_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Finish Assessment */
+        post: operations["undo_finish_assessment_api_v1_academic_assessments__assessment_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/academic/courses": {
         parameters: {
             query?: never;
@@ -1061,9 +1078,29 @@ export interface paths {
         put?: never;
         /**
          * Finish Task
-         * @description Termine une tache et ses etapes ouvertes, pour de bon.
+         * @description Termine une tache et ses etapes ouvertes.
          */
         post: operations["finish_task_api_v1_planning_tasks__task_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/planning/tasks/{task_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Finish
+         * @description Remet a faire une tache terminee par erreur.
+         */
+        post: operations["undo_finish_api_v1_planning_tasks__task_id__reopen_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1147,7 +1184,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** Change Idea */
+        put: operations["change_idea_api_v1_projects_ideas__idea_id__put"];
         post?: never;
         /** Remove Idea */
         delete: operations["remove_idea_api_v1_projects_ideas__idea_id__delete"];
@@ -1216,7 +1254,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** Change Project */
+        put: operations["change_project_api_v1_projects_projects__project_id__put"];
         post?: never;
         /** Remove Project */
         delete: operations["remove_project_api_v1_projects_projects__project_id__delete"];
@@ -1259,6 +1298,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/projects/{project_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen */
+        post: operations["reopen_api_v1_projects_projects__project_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/projects/{project_id}/tasks": {
         parameters: {
             query?: never;
@@ -1284,7 +1340,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** Change Task */
+        put: operations["change_task_api_v1_projects_tasks__task_id__put"];
         post?: never;
         /** Remove Task */
         delete: operations["remove_task_api_v1_projects_tasks__task_id__delete"];
@@ -1304,6 +1361,23 @@ export interface paths {
         put?: never;
         /** Finish Task */
         post: operations["finish_task_api_v1_projects_tasks__task_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/tasks/{task_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Finish Task */
+        post: operations["undo_finish_task_api_v1_projects_tasks__task_id__reopen_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2327,6 +2401,16 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * ProjectEdit
+         * @description Le projet tel qu'il doit etre : un champ oublie est refuse, jamais efface en silence.
+         */
+        ProjectEdit: {
+            /** Description */
+            description: string | null;
+            /** Name */
+            name: string;
+        };
         /** ProjectIn */
         ProjectIn: {
             /** Description */
@@ -2776,6 +2860,18 @@ export interface components {
         TaskDoneIn: {
             /** Actual Minutes */
             actual_minutes?: number | null;
+        };
+        /**
+         * TaskEdit
+         * @description La tache telle qu'elle doit etre : un champ oublie est refuse, jamais efface en silence.
+         */
+        TaskEdit: {
+            /** Due On */
+            due_on: string | null;
+            /** Estimate Minutes */
+            estimate_minutes: number | null;
+            /** Title */
+            title: string;
         };
         /**
          * TaskGroupOut
@@ -3307,6 +3403,37 @@ export interface operations {
                 "application/json": components["schemas"]["lorakus_modules__academic__router__CompleteIn"] | null;
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_finish_assessment_api_v1_academic_assessments__assessment_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -4929,6 +5056,35 @@ export interface operations {
             };
         };
     };
+    undo_finish_api_v1_planning_tasks__task_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     today_api_v1_planning_today_get: {
         parameters: {
             query?: never;
@@ -5044,6 +5200,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdeaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_idea_api_v1_projects_ideas__idea_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                idea_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdeaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5215,6 +5406,41 @@ export interface operations {
             };
         };
     };
+    change_project_api_v1_projects_projects__project_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     remove_project_api_v1_projects_projects__project_id__delete: {
         parameters: {
             query?: never;
@@ -5310,6 +5536,37 @@ export interface operations {
             };
         };
     };
+    reopen_api_v1_projects_projects__project_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_task_api_v1_projects_projects__project_id__tasks_post: {
         parameters: {
             query?: never;
@@ -5327,6 +5584,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_task_api_v1_projects_tasks__task_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5388,6 +5680,37 @@ export interface operations {
                 "application/json": components["schemas"]["lorakus_modules__projects__router__CompleteIn"] | null;
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_finish_task_api_v1_projects_tasks__task_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

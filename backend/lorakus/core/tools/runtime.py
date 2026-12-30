@@ -41,6 +41,7 @@ from sqlalchemy import func, insert, select, update
 
 from lorakus.core.identity.service import audit
 from lorakus.core.modules.service import ModuleService
+from lorakus.core.planning.groups import groups_of
 from lorakus.core.reminders.recurring import recurring
 from lorakus.core.tools.models import ToolConfirmation
 from lorakus.core.tools.spec import (
@@ -152,7 +153,11 @@ class ToolRuntime:
     ) -> None:
         self._db = database
         self._modules = modules
-        self._ports = replace(ports or ToolPorts(), recurring=partial(recurring, modules.registry))
+        self._ports = replace(
+            ports or ToolPorts(),
+            recurring=partial(recurring, modules.registry),
+            groups=partial(groups_of, registry=modules.registry),
+        )
         self._tools: dict[str, tuple[str, ToolSpec]] = {
             tool.name: (manifest.id, tool)
             for manifest in modules.registry
