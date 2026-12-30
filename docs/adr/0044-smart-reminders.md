@@ -283,3 +283,15 @@ Un rappel demandé ne se voyait que dans le chat. `/api/v1/reminders` le montre 
 - **Journal** : `reminder.add` et `reminder.cancel`, source `page` ; jamais le texte ni l'heure. Un rappel de Telegram changé ici n'est plus visé par « annule » sur Telegram, comme après un changement dans le chat.
 - **Rappels réguliers** : `recurring_reminders` du manifeste, une fonction `async (session, now)` appelée sous la RLS, seulement si le module est actif. `revision` est le seul à la déclarer. Le Core reçoit les manifestes, pas le registre, qui mènerait au moteur d'IA (contrat import-linter). Sa prochaine fois tient compte d'un « Plus tard » du jour. Une erreur d'un lecteur fait échouer toute la liste : à isoler avant un deuxième module.
 - **Chat** : `assistant.list_reminders` les rend sous « réguliers », sans identifiant, avec leur page. Avant, le rappel de révision n'y apparaissait qu'une fois sa carte sortie.
+
+## Amendement du 2026-12-30 (D-AH) : un rappel revient avec sa tâche
+
+Terminer une tâche retire son rappel. La remettre à faire doit le rendre, sinon une échéance passerait sans un mot. Avant, une cause déjà connue ne revenait jamais.
+
+**Règle** : `emit` fait revivre un signal retiré **parce que sa cause avait disparu** (`no_longer_due`, `subject_gone`), et lui seul. Un signal annulé par l'utilisateur, expiré ou encore actif ne change pas.
+
+- **La ligne est la même, donc l'histoire aussi** : carte vue, fermée ou repoussée, notification déjà partie. La politique la relit : jamais deux notifications pour la même cause.
+- **Quand** : tout de suite si la veille n'est pas passée entre-temps (la carte n'est jamais partie) ; sinon à son prochain passage.
+- Une tâche commencée puis laissée suit la même règle.
+
+**Limites** : une notification promise par « Plus tard » est annulée par « c'est fait » et peut ne pas revenir. Une carte de rappel déjà affichée garde l'ancien nom après une correction du titre.

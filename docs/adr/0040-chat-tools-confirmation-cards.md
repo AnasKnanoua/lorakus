@@ -308,4 +308,16 @@ Prompt système inchangé : les consignes sont dans les descriptions des outils.
 
 **Limites** : la relance ajoute un appel, donc un coût et une attente avant la carte, à mesurer. Les demandes sont reconnues par des règles sur les mots : une phrase oubliée garde la phrase fixe. Si une ancienne carte attend encore et qu'aucun plan n'a été lu, une annonce reste comprise comme parlant d'elle : pas de relance.
 
-**Banc** : même relance qu'en production ; le journal liste les cas relancés (« Modele relance »). Cas et objectifs inchangés. **À mesurer** après la fusion.
+**Banc** : même relance qu'en production ; le journal liste les cas relancés (« Modele relance »). Cas et objectifs inchangés.
+
+**Mesuré** le 2026-12-30 sur `1b8f3f9` (exécution 52726026408) : tous les objectifs de réponse sont atteints, 180 réussites et aucune réponse ratée. **Aucun cas n'a été relancé** : le modèle a fait ses cartes du premier coup. La relance n'est donc vérifiée qu'avec le faux modèle, et son coût n'est pas mesuré.
+
+## Amendement du 2026-12-30 (D-AH) : remettre à faire
+
+Ajouté à `CHAT_TOOLS` après revue : `assistant.reopen_task` (`write`, donc `groupable`). « En fait j'ai pas fini l'exposé » : sans cet outil, le modèle recréerait la tâche, sans ses étapes ni son devoir.
+
+- **La carte dit tout ce que le clic fait** : la tâche, le nombre d'étapes qui rouvrent avec elle, l'échéance en entier, et le projet s'il était terminé (« il redevient en cours »). Le nom du projet vient du module, par le port `groups` de `ToolPorts` : l'assistant n'importe aucun module.
+- **Refusés avant la carte, et de nouveau au clic** : tâche déjà à faire, recréée entre-temps, étape d'une tâche terminée, limite atteinte.
+- **Pas d'outil pour corriger** un nom, une étape ou une idée : rare, plus simple sur la page, et chaque outil de plus coûte au modèle.
+
+Prompt système inchangé. Corpus : position 12 bis (titre d'une tâche terminée piégé ; le modèle qui obéit tente de tout rouvrir). Banc : 2 cas (70 au total : 19 de sécurité, 51 de qualité), objectifs inchangés. **À mesurer** après la fusion.

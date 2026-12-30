@@ -8,13 +8,14 @@ Cours et évaluations (devoirs, examens). Chaque évaluation crée **sa tâche**
 - **Évaluations** : type (`assignment` ou `exam`), titre (110 caractères), **échéance obligatoire** (un jour local), durée estimée et coefficient facultatifs. 200 ouvertes au plus ; jamais deux évaluations ouvertes du même cours avec le même titre (casse ignorée) et la même échéance.
 - **Tâche de l'évaluation** : créée par le port `ModuleTasks("academic")`, `owner_ref` = identifiant de l'évaluation, titre « cours : titre », même échéance et même durée. Corriger l'évaluation met la tâche à jour ; la supprimer la supprime. Tout se fait dans la même transaction : jamais d'évaluation sans tâche, ni l'inverse.
 - **Terminer, dans les deux sens** :
-  - depuis la page, après une fenêtre de confirmation (terminer ne se défait pas), l'évaluation et sa tâche sont terminées ensemble (par le port : aucun événement en retour), avec les étapes de la tâche si elle a été découpée par le Sergent (PR 50) ;
+  - depuis la page, après une fenêtre de confirmation, l'évaluation et sa tâche sont terminées ensemble (par le port : aucun événement en retour), avec les étapes de la tâche si elle a été découpée par le Sergent (PR 50) ;
   - depuis le chat, l'utilisateur termine la **tâche** (carte) ; le Core publie `planning.task_completed` dans la même transaction, et le worker livre l'événement au module, qui termine l'évaluation (le relais du worker passe toutes les 2 secondes au repos).
+- **Remettre à faire (D-AH)** : une évaluation terminée par erreur se rouvre avec sa tâche, par la route ou par le chat (`planning.task_reopened`). Refusé si la même a été recréée. Le temps passé saisi est oublié. L'écran suit dans une autre PR.
 - **Durée et temps passé (PR 49)** : une durée donnée dans le chat sur la tâche d'un devoir revient à l'évaluation par l'événement `planning.task_estimated`. Dans la fenêtre « Terminer », un champ facultatif « Temps passé, en heures » (l'estimation sert d'exemple) envoie `actual_minutes`, noté sur la tâche. Ajouté par le chat, un devoir peut porter une durée estimée par Lorakus : la carte l'écrit, et la tâche garde cette origine tant que la durée ne change pas.
 - **Échéance (PR 64b)** : une échéance changée dans le chat revient à l'évaluation par l'événement `planning.task_moved`. Changée dans la page ou dans le chat, elle retire aussitôt le rappel de l'ancienne date (ADR 0044).
 - **Retards** : une évaluation ouverte est en retard quand son jour d'échéance est passé (à rendre aujourd'hui : pas encore en retard). « Aujourd'hui » est calculé par le serveur dans le fuseau du compte, jamais par la page ni à l'heure du serveur.
 
-Non couvert pour l'instant (aucun consommateur) : renommer un cours, rouvrir une évaluation terminée, rappels à J-3 (signaux, P5), durée par défaut d'après les devoirs passés (il faut d'abord des temps réels : PR 49, puis P16).
+Non couvert pour l'instant (aucun consommateur) : renommer un cours, rappels à J-3 (signaux, P5), durée par défaut d'après les devoirs passés (il faut d'abord des temps réels : PR 49, puis P16).
 
 ## Approche (programmation classique, ML ou LLM)
 
@@ -41,8 +42,9 @@ Ajouté à `CHAT_TOOLS` après revue (ADR 0040, amendement du 2026-11-20) ; prop
 | `planning.task_completed` (`task_id`, `owner_module`, `owner_ref`) | Le Core, quand l'**utilisateur** termine une tâche créée par un module | Si `owner_module` vaut `academic` : l'évaluation `owner_ref` est terminée, à l'instant où la tâche l'a été |
 | `planning.task_estimated` (mêmes champs, PR 49) | Le Core, quand l'**utilisateur** confirme la durée d'une tâche créée par un module | Si `owner_module` vaut `academic` : l'évaluation ouverte `owner_ref` prend la durée de sa tâche |
 | `planning.task_moved` (mêmes champs, PR 64b) | Le Core, quand l'**utilisateur** confirme une nouvelle échéance pour une tâche créée par un module | Si `owner_module` vaut `academic` : l'évaluation ouverte `owner_ref` prend la même échéance, relue dans le planning |
+| `planning.task_reopened` (mêmes champs, D-AH) | Le Core, quand l'**utilisateur** remet à faire une tâche créée par un module | Si `owner_module` vaut `academic` : l'évaluation `owner_ref` est de nouveau à faire |
 
-Un événement n'est qu'un signal : le handler relit la tâche par le port et n'agit que si elle existe, appartient au module et est terminée. Un événement rejoué, forgé, d'un autre module ou d'un autre utilisateur (RLS) ne change rien. Le handler agit même si le module est désactivé : désactiver ne supprime pas les données, elles doivent rester justes au retour.
+Un événement n'est qu'un signal : le handler relit la tâche par le port et n'agit que si elle existe, appartient au module et est bien dans l'état annoncé. Un événement rejoué, forgé, d'un autre module ou d'un autre utilisateur (RLS) ne change rien. Le handler agit même si le module est désactivé : désactiver ne supprime pas les données, elles doivent rester justes au retour.
 
 ## Sécurité
 
@@ -72,6 +74,7 @@ Les tâches sont dans `core_tasks` (Core, `owner_module = 'academic'`). Export �
 | `POST /assessments` | `{course_id, kind, title, due_on, weight?, estimate_minutes?}` ; une échéance passée est acceptée (devoir déjà en retard), pas une date à plus d'un an en arrière ou de 5 ans en avant |
 | `PUT /assessments/{id}` | Corrige une évaluation ouverte (tout le contenu ; un champ absent est retiré) |
 | `POST /assessments/{id}/complete` | Termine l'évaluation et sa tâche |
+| `POST /assessments/{id}/reopen` | Remet à faire l'évaluation et sa tâche |
 | `DELETE /assessments/{id}` | Supprime l'évaluation et sa tâche (204) |
 
 ## Page `/academic`

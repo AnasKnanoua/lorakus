@@ -96,6 +96,8 @@ CHAT_TOOLS: Final = (
     # Decaler (PR 64b), revu : la carte dit l'ancienne date, la nouvelle, et ce qui la suit.
     "assistant.move_task",
     "assistant.complete_task",
+    # Remettre a faire (D-AH), revu : la carte dit ce qui rouvre avec la tache, rien sans clic.
+    "assistant.reopen_task",
     "assistant.delete_task",
     "assistant.list_agenda",
     # Journee (PR 49), revus : plan calcule par le code ; cadre du jour et duree d'une tache

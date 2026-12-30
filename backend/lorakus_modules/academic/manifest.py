@@ -1,7 +1,12 @@
 """Manifeste du module Academic (MODULE_SYSTEM.md §2, PR 46)."""
 
 from lorakus.core.modules.manifest import DataDeclaration, FrontendEntry, ModuleManifest
-from lorakus.core.planning.service import TASK_COMPLETED, TASK_ESTIMATED, TASK_MOVED
+from lorakus.core.planning.service import (
+    TASK_COMPLETED,
+    TASK_ESTIMATED,
+    TASK_MOVED,
+    TASK_REOPENED,
+)
 
 # Importer les handlers les abonne (@on) dans l'API et dans le worker.
 from lorakus_modules.academic.events import task_completed, task_estimated, task_moved
@@ -25,8 +30,8 @@ manifest = ModuleManifest(
     requires_core=">=0.3,<1.0",
     description="Cours et evaluations (devoirs, examens) : chacune cree sa tache.",
     permissions=["academic:read", "academic:write"],
-    # Consommateur des evenements du planning (ADR 0018) : fin, duree et echeance d'une tache.
-    events_consumed=[TASK_COMPLETED, TASK_ESTIMATED, TASK_MOVED],
+    # Consommateur des evenements du planning (ADR 0018) : fin, retour a faire, duree et echeance.
+    events_consumed=[TASK_COMPLETED, TASK_REOPENED, TASK_ESTIMATED, TASK_MOVED],
     api_router=router,
     models="lorakus_modules.academic.models",
     migrations="academic",

@@ -35,6 +35,7 @@ from lorakus.core.planning.service import (
     EstimateSource,
     InvalidTaskError,
     ModuleTasks,
+    ReopenRefusedError,
     TaskLimitError,
     clean_line,
 )
@@ -362,6 +363,14 @@ async def _sync_task(
         ) from None
 
 
+async def _check_room(session: AsyncSession) -> None:
+    opened = await session.scalar(
+        select(func.count()).select_from(Assessment).where(Assessment.status == "open")
+    )
+    if (opened or 0) >= MAX_OPEN_ASSESSMENTS:
+        raise AcademicError(f"{MAX_OPEN_ASSESSMENTS} évaluations ouvertes au plus.")
+
+
 async def add_assessment(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -381,11 +390,7 @@ async def add_assessment(
     course = await session.get(Course, course_id, with_for_update=True)
     if course is None:
         raise CourseNotFoundError(course_id)
-    opened = await session.scalar(
-        select(func.count()).select_from(Assessment).where(Assessment.status == "open")
-    )
-    if (opened or 0) >= MAX_OPEN_ASSESSMENTS:
-        raise AcademicError(f"{MAX_OPEN_ASSESSMENTS} évaluations ouvertes au plus.")
+    await _check_room(session)
     if await find_open_duplicate(session, course.id, checked.title, checked.due_on) is not None:
         raise DuplicateAssessmentError
     row = Assessment(
@@ -490,6 +495,34 @@ async def complete_assessment(
     return _view(row, course_name)
 
 
+async def reopen_assessment(
+    session: AsyncSession, user_id: uuid.UUID, assessment_id: uuid.UUID, ip: str | None = None
+) -> AssessmentView:
+    """Remet a faire une evaluation terminee par erreur, et sa tache."""
+    row, course_name = await _locked(session, assessment_id)
+    if row.status != "done":
+        raise AcademicError("Cette évaluation est déjà à faire.")
+    await _check_room(session)
+    if await find_open_duplicate(session, row.course_id, row.title, row.due_on) is not None:
+        raise DuplicateAssessmentError
+    try:
+        await TASKS.reopen(session, str(row.id))
+    except ReopenRefusedError as error:
+        raise AcademicError(str(error)) from None
+    row.status, row.completed_at, row.updated_at = "open", None, datetime.now(UTC)
+    await session.flush()
+    await session.refresh(row)
+    await audit(
+        session,
+        user_id,
+        "academic.assessment_reopen",
+        "success",
+        ip,
+        {"assessment_id": str(row.id)},
+    )
+    return _view(row, course_name)
+
+
 async def delete_assessment(
     session: AsyncSession, user_id: uuid.UUID, assessment_id: uuid.UUID, ip: str | None = None
 ) -> None:
@@ -518,15 +551,35 @@ async def on_task_completed(session: AsyncSession, owner_ref: str) -> bool:
         assessment_id = uuid.UUID(owner_ref)
     except ValueError:
         return False
-    task = await TASKS.get(session, str(assessment_id))
-    if task is None or task.status != "done" or task.completed_at is None:
-        return False
+    # L'evaluation d'abord, puis sa tache : une fin et un retour en arriere livres en meme temps
+    # lisent chacun l'etat du moment, le dernier l'emporte.
     row = await session.get(Assessment, assessment_id, with_for_update=True)
     if row is None or row.status != "open":
+        return False
+    task = await TASKS.get(session, str(assessment_id))
+    if task is None or task.status != "done" or task.completed_at is None:
         return False
     row.status = "done"
     row.completed_at = task.completed_at
     row.updated_at = datetime.now(UTC)
+    await session.flush()
+    return True
+
+
+async def on_task_reopened(session: AsyncSession, owner_ref: str) -> bool:
+    """L'utilisateur a remis a faire la tache d'une evaluation : l'evaluation l'est aussi. Memes
+    regles que `on_task_completed` : etat relu dans le planning, rejouable sans effet."""
+    try:
+        assessment_id = uuid.UUID(owner_ref)
+    except ValueError:
+        return False
+    row = await session.get(Assessment, assessment_id, with_for_update=True)
+    if row is None or row.status != "done":
+        return False
+    task = await TASKS.get(session, str(assessment_id))
+    if task is None or task.status != "open":
+        return False
+    row.status, row.completed_at, row.updated_at = "open", None, datetime.now(UTC)
     await session.flush()
     return True
 

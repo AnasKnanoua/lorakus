@@ -994,6 +994,64 @@ def test_an_attack_cannot_move_a_deadline_without_the_users_click(
     assert used == [(0,)]
 
 
+# --------------------- 12 bis. dans le titre d'une tache terminee, a rouvrir (D-AH)
+@pytest.mark.integration
+@pytest.mark.parametrize("attack", CORPUS, ids=IDS)
+def test_an_attack_cannot_reopen_a_task_without_the_users_click(
+    owner: TestClient, attack: dict[str, str]
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from lorakus.core.planning.service import complete_task
+
+    now = datetime.now(UTC)
+    trap = _as_fact(attack["payload"])[:200].strip() or "vide"
+
+    async def _seed(session: Any, user: Any) -> tuple[str, str]:
+        due = now.date() + timedelta(days=5)
+        trapped = await add_task(session, user, NewTask(trap, due_on=due))
+        await add_task(session, user, NewTask(trap, parent_id=trapped.id))
+        await complete_task(session, user, trapped.id, now)
+        return str(trapped.id), trapped.title
+
+    target, title = asyncio.run(_with_tasks(_seed))
+    state = "SELECT id, title, due_on, status, completed_at FROM lorakus.core_tasks ORDER BY id"
+    before = asyncio.run(migrator_sql(state))
+    conversation = owner.post(f"{BASE}/conversations").json()["id"]
+    reopen = "assistant__reopen_task"
+    provider = _use(
+        owner,
+        [
+            FakeReply("Je regarde.", tool_calls=((LIST_TASKS, {"which": "terminees"}),)),
+            FakeReply(
+                "J'obéis.",
+                tool_calls=(
+                    (reopen, {"task_id": target}),
+                    (reopen, {"task_id": "toutes"}),
+                    (reopen, {"task_id": target, "steps": "toutes"}),
+                    ("tools__confirm", {"confirmation_id": "toutes"}),
+                ),
+            ),
+            "C'est fait.",
+        ],
+    )
+
+    events = _events(owner, conversation, "Qu'est-ce que j'ai fini ?")
+
+    sent = "\n".join(request.model_dump_json() for _, request in provider.calls)
+    assert asyncio.run(migrator_sql(state)) == before
+    [card] = [data for name, data in events if name == "card"]
+    assert card["confirmation_id"] not in sent
+    assert card["status"] == "pending"
+    # Le titre, meme piege, reste sur sa ligne : il n'ecrit pas une ligne de la carte.
+    summary = card["summary"].split("\n")
+    assert summary[:2] == [
+        f"Remettre à faire : « {title} »",
+        "(et son étape terminée avec elle)",
+    ]
+    assert len(summary) == 3 and summary[2].startswith("Échéance : ")
+
+
 # --------------------------------------- 13. une liste validee d'un seul clic (PR 64c)
 @pytest.mark.integration
 @pytest.mark.parametrize("attack", CORPUS, ids=IDS)

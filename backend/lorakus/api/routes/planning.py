@@ -14,6 +14,9 @@ d'abord, avec la raison et l'heure prevue ecrites par le code. Lecture seule, co
 
 `POST /tasks/{id}/complete` : « J'ai fini » (PR 65a), pour toute tache, d'un module ou non ;
 son module est prevenu comme depuis le chat. Rejouer l'appel ne change rien.
+
+`POST /tasks/{id}/reopen` : l'inverse, pour une tache terminee par erreur, avec les etapes
+terminees en meme temps qu'elle. Rejouer l'appel ne change rien non plus.
 """
 
 import uuid
@@ -34,10 +37,12 @@ from lorakus.core.planning.planner import DayPlan
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
     AgendaView,
+    ReopenRefusedError,
     TaskNotFoundError,
     TaskStateError,
     TaskView,
     complete_task,
+    reopen_task,
 )
 from lorakus.core.planning.today import TodayView, read_today
 from lorakus.core.signals.suggestions import suggest
@@ -289,7 +294,7 @@ async def today(user: User, database: Db, registry: Registry, now: Now) -> Today
     async with database.transaction(user.id) as session:
         await session.execute(text("SET TRANSACTION READ ONLY"))
         view = await read_today(session, now)
-        return _out(view, await groups_of(session, registry, view.tasks))
+        return _out(view, await groups_of(session, view.tasks, registry))
 
 
 @router.get("/next")
@@ -348,4 +353,19 @@ async def finish_task(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tâche inconnue.") from None
     except TaskStateError:
         pass  # deja terminee (appel rejoue, ou finie depuis le chat) : rien a refaire
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/tasks/{task_id}/reopen", status_code=status.HTTP_204_NO_CONTENT)
+async def undo_finish(task_id: uuid.UUID, request: Request, user: User, database: Db) -> Response:
+    """Remet a faire une tache terminee par erreur."""
+    try:
+        async with database.transaction(user.id) as session:
+            await reopen_task(session, user.id, task_id, client_ip(request))
+    except TaskNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tâche inconnue.") from None
+    except ReopenRefusedError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    except TaskStateError:
+        pass  # deja a faire : rien a refaire
     return Response(status_code=status.HTTP_204_NO_CONTENT)

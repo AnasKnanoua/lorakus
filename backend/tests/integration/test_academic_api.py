@@ -236,6 +236,7 @@ def test_another_user_sees_and_touches_nothing(owner: TestClient) -> None:
         lambda: other.post(f"{BASE}/assessments", json={**body, "course_id": ml}),
         lambda: other.put(f"{BASE}/assessments/{mine['id']}", json=body),
         lambda: other.post(f"{BASE}/assessments/{mine['id']}/complete"),
+        lambda: other.post(f"{BASE}/assessments/{mine['id']}/reopen"),
         lambda: other.delete(f"{BASE}/assessments/{mine['id']}"),
         lambda: other.delete(f"{BASE}/courses/{ml}"),
     ):
@@ -526,6 +527,33 @@ def test_completing_the_task_from_the_chat_completes_the_assessment(
     assert datetime.fromisoformat(finished["completed_at"]) == NOW  # l'instant de la tache
     assert [c["open_assessments"] for c in owner.get(f"{BASE}/courses").json()] == [1]
     assert deliver_events() == (0, 0)  # livre une seule fois
+
+
+# ------------------------------------------------- remettre a faire (D-AH)
+def test_a_finished_assessment_is_to_do_again_with_its_task(owner: TestClient) -> None:
+    ml = course(owner)
+    mine = assessment(owner, ml, weight=2.5, estimate_minutes=90)
+    url = f"{BASE}/assessments/{mine['id']}"
+    assert owner.post(f"{url}/reopen").status_code == 422  # deja a faire
+    owner.post(f"{url}/complete", json={"actual_minutes": 30})
+    back = owner.post(f"{url}/reopen")
+    assert back.status_code == 200 and back.json() == mine  # exactement comme avant
+    assert opened(owner) == [mine] and done(owner) == []
+    assert [t["title"] for t in tasks(owner)] == ["Machine Learning : TP 2"]
+    assert deliver_events() == (0, 0)
+    owner.post(f"{url}/complete")
+    assessment(owner, ml)  # recreee entre-temps
+    refused = owner.post(f"{url}/reopen")
+    assert refused.status_code == 422 and "existe déjà" in refused.json()["detail"]
+
+
+def test_reopening_the_task_elsewhere_reopens_the_assessment(owner: TestClient) -> None:
+    mine = assessment(owner, course(owner))
+    owner.post(f"{BASE}/assessments/{mine['id']}/complete")
+    [(planned,)] = asyncio.run(migrator_sql("SELECT id FROM lorakus.core_tasks"))
+    assert owner.post(f"/api/v1/planning/tasks/{planned}/reopen").status_code == 204
+    assert deliver_events() == (1, 0)
+    assert [a["id"] for a in opened(owner)] == [mine["id"]] and done(owner) == []
 
 
 # ------------------------------------------- duree et temps passe (PR 49)

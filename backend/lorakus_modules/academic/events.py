@@ -6,6 +6,8 @@ le worker, dans une transaction liee a l'utilisateur de l'evenement (RLS), et la
 reussite est ecrite dans la meme transaction : il n'est pas rejoue apres une reussite, et le
 rejouer serait sans effet.
 
+`planning.task_reopened` : l'inverse, pour une tache terminee par erreur.
+
 `planning.task_estimated` (PR 49) : l'utilisateur a donne, depuis le chat, la duree de la
 tache d'une evaluation. L'evaluation prend la meme : sa page et sa tache ne divergent pas.
 
@@ -19,12 +21,18 @@ terminee serait fausse au retour.
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.events.bus import Event, on
-from lorakus.core.planning.service import TASK_COMPLETED, TASK_ESTIMATED, TASK_MOVED
+from lorakus.core.planning.service import (
+    TASK_COMPLETED,
+    TASK_ESTIMATED,
+    TASK_MOVED,
+    TASK_REOPENED,
+)
 from lorakus_modules.academic.service import (
     MODULE_ID,
     on_task_completed,
     on_task_estimated,
     on_task_moved,
+    on_task_reopened,
 )
 
 
@@ -34,6 +42,14 @@ async def task_completed(event: Event, session: AsyncSession) -> None:
     if event.payload.get("owner_module") != MODULE_ID or not isinstance(ref, str):
         return  # tache d'un autre module : rien a faire ici
     await on_task_completed(session, ref)
+
+
+@on(TASK_REOPENED, name="academic.task_reopened")
+async def task_reopened(event: Event, session: AsyncSession) -> None:
+    ref = event.payload.get("owner_ref")
+    if event.payload.get("owner_module") != MODULE_ID or not isinstance(ref, str):
+        return
+    await on_task_reopened(session, ref)
 
 
 @on(TASK_ESTIMATED, name="academic.task_estimated")

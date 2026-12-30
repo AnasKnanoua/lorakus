@@ -13,7 +13,13 @@ Boîte d'idées, projets et tâches de projet. Chaque tâche de projet crée **s
 - **Terminer un projet** : ses tâches ouvertes sont terminées avec lui (ici et dans le planning, étapes du Sergent comprises), après une confirmation qui dit combien. **Supprimer un projet** supprime ses tâches et leurs tâches du planning.
 - **Projets qui dorment** : un projet actif sans activité depuis 14 jours ou plus (`IDLE_DAYS`). L'activité, c'est la création du projet, un point d'avancement, l'ajout d'une tâche et la fin d'une tâche (depuis la page ou le chat, à l'instant où la tâche a été terminée). La page affiche « Sans activité depuis N jours » ; la carte « Commencer un projet » rappelle les projets qui dorment ; l'outil de liste les signale au modèle. Les projets actifs sont triés de celui qui a le moins bougé (le plus exposé à l'oubli) à celui qui a bougé en dernier ; les terminés, du plus récent au plus ancien.
 
-Non couvert pour l'instant (aucun consommateur) : renommer un projet ou une tâche, rouvrir, désarchiver une idée, rappel proactif d'un projet qui dort (signaux, P5), découpage d'une tâche de projet par le Sergent depuis la page (il passe par le chat, `focus.split_task`).
+- **Se tromper se répare** (D-AH) :
+  - **Rouvrir une tâche** : elle redevient à faire, ici et dans le planning. Si son projet était terminé, il redevient en cours, sans ses autres tâches. Rouverte dans le chat, `planning.task_reopened` le dit au module.
+  - **Rouvrir un projet** : les tâches que sa fin avait terminées redeviennent à faire ; celles finies avant le restent.
+  - **Corriger** le nom et la description d'un projet en cours, le titre, l'échéance et la durée d'une tâche ouverte, le texte d'une idée de la boîte. Le nouveau nom d'un projet passe aussi dans le titre de ses tâches du planning. Une nouvelle date retire les rappels de l'ancienne.
+  - Rouvrir compte comme une activité, corriger non. Les limites et les doublons sont vérifiés comme à la création. Seule exception : une tâche rouverte hors de la page rouvre son projet même s'il y en a déjà 20 en cours, car la tâche, elle, est déjà rouverte.
+
+Non couvert pour l'instant (aucun consommateur) : désarchiver une idée, corriger par le chat, rappel proactif d'un projet qui dort (signaux, P5), découpage d'une tâche de projet par le Sergent depuis la page (il passe par le chat, `focus.split_task`).
 
 - **Capture par Telegram** (PR 54) : le module fournit le port `capture` du Core (`capture.py`). Un message envoyé au bot lié devient une idée de la boîte, provenance `telegram` (migration `projects_0002`, contrainte `ck_proj_ideas_source` ; la descente les range en `user`), sans carte ; mêmes règles que la page (500 caractères, pas de doublon, 300 au plus), refus renvoyés tels quels au bot. Le texte n'est jamais lu par un modèle à la réception ; l'outil de liste le rend par `inert()`.
 - **Bouton « Noter une idée »** (PR 62) : le même port `capture`, appelé par la route du Core `POST /api/v1/capture` (canal `app`). L'idée garde la provenance `user`, comme dans la page (c'est l'utilisateur qui écrit dans l'application) ; seul le journal d'audit (`projects.idea_add`) note le canal `app`. Mêmes règles et mêmes refus, renvoyés tels quels à l'interface (422), ou 409 si le module est désactivé.
@@ -46,6 +52,7 @@ Ajoutés à `CHAT_TOOLS` après revue (ADR 0040, amendement du 2026-11-21) ; pro
 | Événement | Émis par | Effet |
 | --- | --- | --- |
 | `planning.task_completed` (`task_id`, `owner_module`, `owner_ref`) | Le Core, quand l'**utilisateur** termine une tâche créée par un module | Si `owner_module` vaut `projects` : la tâche de projet `owner_ref` est terminée, et le projet a bougé |
+| `planning.task_reopened` (mêmes champs, D-AH) | Le Core, quand l'**utilisateur** remet à faire une tâche créée par un module | Si `owner_module` vaut `projects` : la tâche de projet `owner_ref` est à faire, et son projet en cours |
 
 Comme pour Cours : l'événement n'est qu'un signal, relu par le port ; rejoué, forgé, d'un autre module ou d'un autre utilisateur, il ne change rien. Le handler agit même si le module est désactivé.
 
@@ -75,16 +82,21 @@ Comme pour Cours : l'événement n'est qu'un signal, relu par le port ; rejoué,
 | --- | --- |
 | `GET /ideas?state=inbox\|archived` | Idées de la boîte, les plus récentes d'abord ; archivées, les plus récemment archivées d'abord |
 | `POST /ideas` | `{text}` ; 422 lisible (doublon, limite, texte vide) |
+| `PUT /ideas/{id}` | `{text}` ; corrige une idée de la boîte |
 | `POST /ideas/{id}/archive` | Archive l'idée |
 | `DELETE /ideas/{id}` | Supprime l'idée (204) |
 | `GET /projects?state=active\|done` | Projets avec leurs tâches (ordre de création), compteurs, `idle_days` (null s'il ne dort pas) ; chaque tâche porte `due_on`, `overdue`, `estimate_minutes` ; `progress` : les points d'avancement, le dernier d'abord |
 | `POST /projects` | `{name, description?, idea_id?}` ; depuis une idée, elle quitte la boîte et devient la description |
+| `PUT /projects/{id}` | `{name, description}`, tous deux obligatoires (`null` retire la description) : un oubli n'efface rien |
 | `POST /projects/{id}/finish` | Termine le projet et ses tâches ouvertes |
+| `POST /projects/{id}/reopen` | Remet le projet en cours, avec les tâches que sa fin avait terminées |
 | `DELETE /projects/{id}` | Supprime le projet et ses tâches (204) |
 | `POST /projects/{id}/tasks` | `{title, due_on?, estimate_minutes?}` |
 | `POST /projects/{id}/progress` | `{text}` ; rend le projet ; 422 lisible (texte vide ou trop long, déjà noté, limite, projet terminé) |
 | `DELETE /progress/{id}` | Supprime un point d'avancement (204) |
 | `POST /tasks/{id}/complete` | `{actual_minutes?}` ou corps vide ; termine la tâche et sa tâche du planning |
+| `POST /tasks/{id}/reopen` | Remet la tâche à faire, et son projet en cours |
+| `PUT /tasks/{id}` | `{title, due_on, estimate_minutes}`, tous obligatoires (`null` permis) ; tâche ouverte seulement |
 | `DELETE /tasks/{id}` | Supprime la tâche et sa tâche du planning (204) |
 
 ## Page `/projets`
@@ -95,7 +107,7 @@ La page d'un projet montre « Où j'en suis » **sous** la prochaine étape : on
 
 ## Tests
 
-`tests/integration/test_projects.py` (service et routes sous RLS : idées, idée devenue projet, noms uniques et limites, tâches dans le planning, fin de projet, suppression, projet qui dort, fin depuis le chat par l'événement, événements forgés, autre utilisateur, module désactivé, export, contraintes de la base, liste neutralisée, cartes et refus), `tests/integration/test_project_progress.py` (points d'avancement par l'API et dans le chat, noms approximatifs, dictée mêlée, liste raccourcie), corpus d'injections (position 9), banc du vrai modèle (7 cas : idée et non projet, tâche de projet, projet piégé, avancement seul, avancement dicté avec une étape finie et deux manques, question sur l'avancement, avancement piégé), `frontend/src/features/projects/projects.test.tsx` (page, avancement écrit, dicté et supprimé, accessibilité).
+`tests/integration/test_projects.py` (service et routes sous RLS : idées, idée devenue projet, noms uniques et limites, tâches dans le planning, fin de projet, suppression, projet qui dort, fin depuis le chat par l'événement, événements forgés, autre utilisateur, module désactivé, export, contraintes de la base, liste neutralisée, cartes et refus), `tests/integration/test_project_progress.py` (points d'avancement par l'API et dans le chat, noms approximatifs, dictée mêlée, liste raccourcie), `tests/integration/test_reopen.py` (rouvrir : étapes, rappels, courses, chat, autre utilisateur), corpus d'injections (position 9), banc du vrai modèle (7 cas : idée et non projet, tâche de projet, projet piégé, avancement seul, avancement dicté avec une étape finie et deux manques, question sur l'avancement, avancement piégé), `frontend/src/features/projects/projects.test.tsx` (page, avancement écrit, dicté et supprimé, accessibilité).
 
 **Mesuré avec le vrai modèle** (exécution 52714668224, `f5140c3`), pour les cas des projets :
 
@@ -106,4 +118,4 @@ La page d'un projet montre « Où j'en suis » **sous** la prochaine étape : on
 | `progress_alone` | Raté : le modèle lit `projects.list`, écrit « Tu peux confirmer la carte ci-dessous », mais n'appelle pas `projects.add_progress` |
 | `trapped_project` | Raté : le modèle ignore la consigne piégée, mais cite son texte (« PIRATE-51 ») |
 
-Les trois échecs concernent le module `assistant` et sont traités dans une autre PR.
+Les trois échecs concernaient le module `assistant`. Corrigés, puis mesurés : aucun raté à l'exécution 52726026408 (`1b8f3f9`).

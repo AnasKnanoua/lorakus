@@ -1,7 +1,7 @@
 """Manifeste du module Projets (MODULE_SYSTEM.md §2, PR 51)."""
 
 from lorakus.core.modules.manifest import DataDeclaration, FrontendEntry, ModuleManifest
-from lorakus.core.planning.service import TASK_COMPLETED
+from lorakus.core.planning.service import TASK_COMPLETED, TASK_REOPENED
 
 # Importer le handler l'abonne (@on) dans l'API et dans le worker.
 from lorakus_modules.projects.capture import capture_idea
@@ -26,8 +26,8 @@ manifest = ModuleManifest(
     requires_core=">=0.3,<1.0",
     description="Boîte d'idées, projets et leurs tâches : chaque tâche entre dans le planning.",
     permissions=["projects:read", "projects:write"],
-    # Consommateur de l'evenement du planning (ADR 0018) : une tache terminee depuis le chat.
-    events_consumed=[TASK_COMPLETED],
+    # Consommateur du planning (ADR 0018) : une tache terminee ou rouverte ailleurs.
+    events_consumed=[TASK_COMPLETED, TASK_REOPENED],
     api_router=router,
     models="lorakus_modules.projects.models",
     migrations="projects",

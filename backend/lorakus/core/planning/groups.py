@@ -21,6 +21,7 @@ from lorakus.core.planning.service import TaskView
 class TaskGroup:
     id: uuid.UUID
     name: str
+    done: bool = False  # termine : rouvrir une de ses taches le remet en cours
 
 
 # Signature attendue de ModuleManifest.task_groups (type libre dans le manifeste) : pour des
@@ -29,7 +30,7 @@ TaskGroups = Callable[[AsyncSession, Sequence[str]], Awaitable[Mapping[str, Task
 
 
 async def groups_of(
-    session: AsyncSession, registry: ModuleRegistry, tasks: Mapping[str, TaskView]
+    session: AsyncSession, tasks: Mapping[str, TaskView], registry: ModuleRegistry
 ) -> dict[uuid.UUID, TaskGroup]:
     """Le groupe de chaque tache qui en a un ; une etape a celui de sa tache, si elle est dans
     `tasks` (MAX_LIST en laisse de cote au-dela de 200)."""

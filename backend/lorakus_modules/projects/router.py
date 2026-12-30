@@ -47,6 +47,11 @@ from lorakus_modules.projects.service import (
     finish_project,
     list_ideas,
     list_projects,
+    reopen_project,
+    reopen_project_task,
+    update_idea,
+    update_project,
+    update_project_task,
 )
 
 router = APIRouter()
@@ -94,6 +99,25 @@ class ProjectIn(BaseModel):
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION_CHARS)
     # Depuis une idee de la boite : elle disparait, son texte devient la description.
     idea_id: uuid.UUID | None = None
+
+
+class ProjectEdit(BaseModel):
+    """Le projet tel qu'il doit etre : un champ oublie est refuse, jamais efface en silence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=MAX_NAME_CHARS)
+    description: str | None = Field(max_length=MAX_DESCRIPTION_CHARS)
+
+
+class TaskEdit(BaseModel):
+    """La tache telle qu'elle doit etre : un champ oublie est refuse, jamais efface en silence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=MAX_TASK_CHARS)
+    due_on: date | None
+    estimate_minutes: int | None = Field(ge=1, le=MAX_ESTIMATE_MINUTES)
 
 
 class TaskIn(BaseModel):
@@ -208,6 +232,19 @@ async def create_idea(body: IdeaIn, request: Request, user: User) -> IdeaOut:
         raise _refused(error) from None
 
 
+@router.put("/ideas/{idea_id}")
+async def change_idea(idea_id: uuid.UUID, body: IdeaIn, request: Request, user: User) -> IdeaOut:
+    try:
+        async with _database(request).transaction(user.id) as session:
+            return _idea(
+                await update_idea(session, user.id, idea_id, body.text, client_ip(request))
+            )
+    except ProjectsError as error:
+        raise _refused(error) from None
+    except IdeaNotFoundError:
+        raise IDEA_NOT_FOUND from None
+
+
 @router.post("/ideas/{idea_id}/archive")
 async def archive(idea_id: uuid.UUID, request: Request, user: User, now: Now) -> IdeaOut:
     try:
@@ -258,6 +295,36 @@ async def create_project(body: ProjectIn, request: Request, user: User, now: Now
         raise _refused(error) from None
     except IdeaNotFoundError:
         raise IDEA_NOT_FOUND from None
+
+
+@router.put("/projects/{project_id}")
+async def change_project(
+    project_id: uuid.UUID, body: ProjectEdit, request: Request, user: User, now: Now
+) -> ProjectOut:
+    try:
+        async with _database(request).transaction(user.id) as session:
+            today = local_today(now, await user_timezone(session))
+            view = await update_project(
+                session, user.id, project_id, body.name, body.description, client_ip(request)
+            )
+            return _project(view, now, today)
+    except ProjectsError as error:
+        raise _refused(error) from None
+    except ProjectNotFoundError:
+        raise PROJECT_NOT_FOUND from None
+
+
+@router.post("/projects/{project_id}/reopen")
+async def reopen(project_id: uuid.UUID, request: Request, user: User, now: Now) -> ProjectOut:
+    try:
+        async with _database(request).transaction(user.id) as session:
+            today = local_today(now, await user_timezone(session))
+            view = await reopen_project(session, user.id, project_id, now, client_ip(request))
+            return _project(view, now, today)
+    except ProjectsError as error:
+        raise _refused(error) from None
+    except ProjectNotFoundError:
+        raise PROJECT_NOT_FOUND from None
 
 
 @router.post("/projects/{project_id}/finish")
@@ -352,6 +419,46 @@ async def finish_task(
                 now,
                 client_ip(request),
                 actual_minutes=None if body is None else body.actual_minutes,
+            )
+            return _project(view, now, today)
+    except ProjectsError as error:
+        raise _refused(error) from None
+    except ProjectTaskNotFoundError:
+        raise TASK_NOT_FOUND from None
+
+
+@router.post("/tasks/{task_id}/reopen")
+async def undo_finish_task(
+    task_id: uuid.UUID, request: Request, user: User, now: Now
+) -> ProjectOut:
+    try:
+        async with _database(request).transaction(user.id) as session:
+            today = local_today(now, await user_timezone(session))
+            view = await reopen_project_task(session, user.id, task_id, now, client_ip(request))
+            return _project(view, now, today)
+    except ProjectsError as error:
+        raise _refused(error) from None
+    except ProjectTaskNotFoundError:
+        raise TASK_NOT_FOUND from None
+
+
+@router.put("/tasks/{task_id}")
+async def change_task(
+    task_id: uuid.UUID, body: TaskEdit, request: Request, user: User, now: Now
+) -> ProjectOut:
+    try:
+        async with _database(request).transaction(user.id) as session:
+            today = local_today(now, await user_timezone(session))
+            if body.due_on is not None:
+                check_due(body.due_on, today, allow_past=True)
+            view = await update_project_task(
+                session,
+                user.id,
+                task_id,
+                body.title,
+                due_on=body.due_on,
+                estimate_minutes=body.estimate_minutes,
+                ip=client_ip(request),
             )
             return _project(view, now, today)
     except ProjectsError as error:

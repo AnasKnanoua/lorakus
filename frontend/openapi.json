@@ -1949,6 +1949,36 @@
         "title": "ProgressOut",
         "type": "object"
       },
+      "ProjectEdit": {
+        "additionalProperties": false,
+        "description": "Le projet tel qu'il doit etre : un champ oublie est refuse, jamais efface en silence.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "ProjectEdit",
+        "type": "object"
+      },
       "ProjectIn": {
         "additionalProperties": false,
         "properties": {
@@ -3167,6 +3197,50 @@
           }
         },
         "title": "TaskDoneIn",
+        "type": "object"
+      },
+      "TaskEdit": {
+        "additionalProperties": false,
+        "description": "La tache telle qu'elle doit etre : un champ oublie est refuse, jamais efface en silence.",
+        "properties": {
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "estimate_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate Minutes"
+          },
+          "title": {
+            "maxLength": 110,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "due_on",
+          "estimate_minutes"
+        ],
+        "title": "TaskEdit",
         "type": "object"
       },
       "TaskGroupOut": {
@@ -4426,6 +4500,49 @@
           }
         },
         "summary": "Finish Assessment",
+        "tags": [
+          "Cours"
+        ]
+      }
+    },
+    "/api/v1/academic/assessments/{assessment_id}/reopen": {
+      "post": {
+        "operationId": "undo_finish_assessment_api_v1_academic_assessments__assessment_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assessment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assessment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Finish Assessment",
         "tags": [
           "Cours"
         ]
@@ -6469,6 +6586,43 @@
         ]
       }
     },
+    "/api/v1/planning/tasks/{task_id}/reopen": {
+      "post": {
+        "description": "Remet a faire une tache terminee par erreur.",
+        "operationId": "undo_finish_api_v1_planning_tasks__task_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Finish",
+        "tags": [
+          "planning"
+        ]
+      }
+    },
     "/api/v1/planning/today": {
       "get": {
         "operationId": "today_api_v1_planning_today_get",
@@ -6672,6 +6826,57 @@
           }
         },
         "summary": "Remove Idea",
+        "tags": [
+          "Projets"
+        ]
+      },
+      "put": {
+        "operationId": "change_idea_api_v1_projects_ideas__idea_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "idea_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Idea Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdeaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Idea",
         "tags": [
           "Projets"
         ]
@@ -6880,6 +7085,57 @@
         "tags": [
           "Projets"
         ]
+      },
+      "put": {
+        "operationId": "change_project_api_v1_projects_projects__project_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Project",
+        "tags": [
+          "Projets"
+        ]
       }
     },
     "/api/v1/projects/projects/{project_id}/finish": {
@@ -6978,6 +7234,49 @@
         ]
       }
     },
+    "/api/v1/projects/projects/{project_id}/reopen": {
+      "post": {
+        "operationId": "reopen_api_v1_projects_projects__project_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen",
+        "tags": [
+          "Projets"
+        ]
+      }
+    },
     "/api/v1/projects/projects/{project_id}/tasks": {
       "post": {
         "operationId": "create_task_api_v1_projects_projects__project_id__tasks_post",
@@ -7065,6 +7364,57 @@
         "tags": [
           "Projets"
         ]
+      },
+      "put": {
+        "operationId": "change_task_api_v1_projects_tasks__task_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Task",
+        "tags": [
+          "Projets"
+        ]
       }
     },
     "/api/v1/projects/tasks/{task_id}/complete": {
@@ -7122,6 +7472,49 @@
           }
         },
         "summary": "Finish Task",
+        "tags": [
+          "Projets"
+        ]
+      }
+    },
+    "/api/v1/projects/tasks/{task_id}/reopen": {
+      "post": {
+        "operationId": "undo_finish_task_api_v1_projects_tasks__task_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Finish Task",
         "tags": [
           "Projets"
         ]

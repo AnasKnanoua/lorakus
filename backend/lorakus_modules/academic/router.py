@@ -36,6 +36,7 @@ from lorakus_modules.academic.service import (
     delete_course,
     list_assessments,
     list_courses,
+    reopen_assessment,
     update_assessment,
 )
 
@@ -216,6 +217,21 @@ async def finish_assessment(
                 client_ip(request),
                 actual_minutes=None if body is None else body.actual_minutes,
             )
+            return _assessment(view, today)
+    except AcademicError as error:
+        raise _refused(error) from None
+    except AssessmentNotFoundError:
+        raise ASSESSMENT_NOT_FOUND from None
+
+
+@router.post("/assessments/{assessment_id}/reopen")
+async def undo_finish_assessment(
+    assessment_id: uuid.UUID, request: Request, user: User
+) -> AssessmentOut:
+    try:
+        async with _database(request).transaction(user.id) as session:
+            today = local_today(datetime.now(UTC), await user_timezone(session))
+            view = await reopen_assessment(session, user.id, assessment_id, client_ip(request))
             return _assessment(view, today)
     except AcademicError as error:
         raise _refused(error) from None
