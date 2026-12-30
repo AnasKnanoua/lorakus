@@ -13,10 +13,14 @@ voit. Les deux restent d'accord dans les deux sens, comme pour academic :
 - terminer la tache ailleurs (chat) publie `planning.task_completed`, et `on_task_completed`
   termine la tache du projet (events.py).
 
+Un point d'avancement (D-AG) dit ou en est un projet, dans les mots de l'utilisateur : le
+dernier est l'etat du projet, les precedents restent. C'est une activite : le projet ne dort plus.
+
 Toutes les fonctions recoivent une session deja liee a l'utilisateur (RLS) et s'executent
 dans la transaction de l'appelant. Aucun LLM, aucun appel reseau.
 """
 
+import re
 import unicodedata
 import uuid
 from collections.abc import Sequence
@@ -36,7 +40,7 @@ from lorakus.core.planning.service import (
     TaskLimitError,
     clean_line,
 )
-from lorakus_modules.projects.models import Idea, Project, ProjectTask
+from lorakus_modules.projects.models import Idea, Project, ProjectProgress, ProjectTask
 
 MODULE_ID: Final = "projects"
 TASKS: Final = ModuleTasks(MODULE_ID)
@@ -52,6 +56,10 @@ MAX_DESCRIPTION_CHARS: Final = 500
 MAX_TASK_CHARS: Final = 110
 MAX_ACTIVE_PROJECTS: Final = 20
 MAX_OPEN_TASKS: Final = 100  # par projet
+MAX_PROGRESS_CHARS: Final = 500
+MAX_PROGRESS: Final = 100  # par projet
+# Le meme texte redit dans ce delai est un double envoi ; plus tard, c'est un nouveau point.
+SAME_PROGRESS: Final = timedelta(days=1)
 MAX_LIST: Final = 200
 # Au-dela, un projet actif « dort » : la page et le chat le disent.
 IDLE_DAYS: Final = 14
@@ -73,6 +81,10 @@ class ProjectNotFoundError(Exception):
 
 class ProjectTaskNotFoundError(Exception):
     """Tache de projet absente ou d'un autre utilisateur."""
+
+
+class ProgressNotFoundError(Exception):
+    """Point d'avancement absent ou d'un autre utilisateur."""
 
 
 @dataclass(frozen=True)
@@ -98,6 +110,15 @@ class TaskLine:
 
 
 @dataclass(frozen=True)
+class ProgressLine:
+    """Un point d'avancement : ce que l'utilisateur a dit de son projet, et quand."""
+
+    id: uuid.UUID
+    text: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
 class ProjectView:
     id: uuid.UUID
     name: str
@@ -107,6 +128,7 @@ class ProjectView:
     last_activity_at: datetime
     finished_at: datetime | None
     tasks: tuple[TaskLine, ...]  # ouvertes d'abord (par echeance), puis terminees
+    progress: tuple[ProgressLine, ...]  # le dernier d'abord
 
     @property
     def open_tasks(self) -> int:
@@ -171,6 +193,15 @@ def clean_task_title(title: str) -> str:
         MAX_TASK_CHARS,
         "Donne un titre à cette tâche.",
         f"Titre trop long ({MAX_TASK_CHARS} caractères au plus).",
+    )
+
+
+def clean_progress(text: str) -> str:
+    return _line(
+        text,
+        MAX_PROGRESS_CHARS,
+        "Écris où tu en es.",
+        f"Texte trop long ({MAX_PROGRESS_CHARS} caractères au plus).",
     )
 
 
@@ -342,7 +373,26 @@ async def _lines(
     return lines
 
 
-def _project(row: Project, tasks: Sequence[TaskLine]) -> ProjectView:
+async def _progress(
+    session: AsyncSession, project_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[ProgressLine]]:
+    """Les points d'avancement de chaque projet, le dernier d'abord."""
+    lines: dict[uuid.UUID, list[ProgressLine]] = {pid: [] for pid in project_ids}
+    if not project_ids:
+        return lines
+    rows = await session.scalars(
+        select(ProjectProgress)
+        .where(ProjectProgress.project_id.in_(project_ids))
+        .order_by(ProjectProgress.created_at.desc(), ProjectProgress.id)
+    )
+    for row in rows:
+        lines[row.project_id].append(ProgressLine(row.id, row.text, row.created_at))
+    return lines
+
+
+def _project(
+    row: Project, tasks: Sequence[TaskLine], progress: Sequence[ProgressLine]
+) -> ProjectView:
     return ProjectView(
         id=row.id,
         name=row.name,
@@ -352,6 +402,7 @@ def _project(row: Project, tasks: Sequence[TaskLine]) -> ProjectView:
         last_activity_at=row.last_activity_at,
         finished_at=row.finished_at,
         tasks=tuple(tasks),
+        progress=tuple(progress),
     )
 
 
@@ -370,15 +421,17 @@ async def list_projects(
             select(Project).where(Project.status == status).order_by(*order).limit(MAX_LIST)
         )
     )
-    lines = await _lines(session, [row.id for row in rows])
-    return [_project(row, lines[row.id]) for row in rows]
+    ids = [row.id for row in rows]
+    lines, progress = await _lines(session, ids), await _progress(session, ids)
+    return [_project(row, lines[row.id], progress[row.id]) for row in rows]
 
 
 async def get_project(session: AsyncSession, project_id: uuid.UUID) -> ProjectView:
     row = await session.get(Project, project_id)
     if row is None:
         raise ProjectNotFoundError(project_id)
-    return _project(row, (await _lines(session, [row.id]))[row.id])
+    lines, progress = await _lines(session, [row.id]), await _progress(session, [row.id])
+    return _project(row, lines[row.id], progress[row.id])
 
 
 async def find_project(session: AsyncSession, name: str) -> ProjectView | None:
@@ -387,6 +440,44 @@ async def find_project(session: AsyncSession, name: str) -> ProjectView | None:
         select(Project).where(Project.name_key == name_key(clean_name(name)))
     )
     return None if row is None else await get_project(session, row.id)
+
+
+# Mots qui ne designent aucun projet : « mon projet SaaS » se cherche avec « saas ».
+_EMPTY_WORDS: Final = frozenset(
+    {"mon", "ma", "mes", "ce", "cette", "le", "la", "les", "l", "un", "une", "de", "du", "des"}
+    | {"d", "et", "sur", "pour", "projet", "projets"}
+)
+
+
+# « c# », « c++ » et « 2.1 » sont des mots entiers : « c » ou « 2 » designeraient autre chose.
+_WORD: Final = re.compile(r"\w+(?:\.\w+)*[+#]*")
+
+
+def _words(name: str) -> frozenset[str]:
+    """Les mots qui designent un projet ; aucun s'il ne reste que des nombres (« projet 2 »)."""
+    words = frozenset(_WORD.findall(name_key(name))) - _EMPTY_WORDS
+    return words if any(re.search(r"[^\W\d_]", word) for word in words) else frozenset()
+
+
+async def matching_projects(session: AsyncSession, said: str) -> list[tuple[str, str]]:
+    """(nom, statut) des projets qu'un nom dit approximativement peut designer.
+
+    Le nom exact (sans casse ni accents) l'emporte, termine compris. Sinon, les projets actifs
+    qui contiennent tous les mots dits : « mon SaaS » trouve « SaaS vidéo ». Jamais une
+    ressemblance de lettres : « projet 2 » n'est pas « projet 3 ».
+    """
+    rows = await session.execute(
+        select(Project.name, Project.status, Project.name_key).order_by(Project.name_key)
+    )
+    found = [(name, status, key) for name, status, key in rows]
+    wanted = name_key(clean_name(said))
+    exact = [(name, status) for name, status, key in found if key == wanted]
+    words = _words(said)
+    if exact or not words:
+        return exact
+    return [
+        (name, status) for name, status, _ in found if status == "active" and words <= _words(name)
+    ]
 
 
 async def check_new_project(session: AsyncSession, name: str) -> str:
@@ -626,6 +717,71 @@ async def add_project_task(
     await session.flush()
     await audit(session, user_id, "projects.task_add", "success", ip, {"task_id": str(row.id)})
     return await get_project(session, project.id)
+
+
+# ------------------------------------------------- points d'avancement (D-AG)
+async def check_new_progress(
+    session: AsyncSession, project_id: uuid.UUID, text: str, now: datetime
+) -> str:
+    """Texte nettoye d'un nouveau point ; refuse un double envoi ou un point de trop."""
+    clean = clean_progress(text)
+    known = (await _progress(session, [project_id]))[project_id]
+    same = bool(known) and known[0].text.casefold() == clean.casefold()
+    if same and now - known[0].created_at < SAME_PROGRESS:
+        raise ProjectsError("C'est déjà noté pour ce projet.")
+    if len(known) >= MAX_PROGRESS:
+        raise ProjectsError(
+            f"{MAX_PROGRESS} points d'avancement au plus par projet : supprimes-en un ancien."
+        )
+    return clean
+
+
+async def add_progress(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID,
+    text: str,
+    *,
+    now: datetime,
+    source_ref: str | None = None,
+    ip: str | None = None,
+) -> ProjectView:
+    """Note ou en est un projet actif. C'est une activite : il ne dort plus."""
+    project = await _project_locked(session, project_id)
+    if project.status != "active":
+        raise ProjectsError("Ce projet est terminé.")
+    clean = await check_new_progress(session, project.id, text, now)
+    row = ProjectProgress(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        project_id=project.id,
+        text=clean,
+        created_at=now,
+        **_source(source_ref),
+    )
+    session.add(row)
+    project.last_activity_at = now
+    await session.flush()
+    await audit(
+        session, user_id, "projects.progress_add", "success", ip, {"progress_id": str(row.id)}
+    )
+    return await get_project(session, project.id)
+
+
+async def delete_progress(
+    session: AsyncSession, user_id: uuid.UUID, progress_id: uuid.UUID, ip: str | None = None
+) -> None:
+    """Retire un point ; le precedent redevient l'etat du projet."""
+    deleted = await session.scalar(
+        delete(ProjectProgress)
+        .where(ProjectProgress.id == progress_id)
+        .returning(ProjectProgress.id)
+    )
+    if deleted is None:
+        raise ProgressNotFoundError(progress_id)
+    await audit(
+        session, user_id, "projects.progress_delete", "success", ip, {"progress_id": str(deleted)}
+    )
 
 
 async def _task_locked(session: AsyncSession, task_id: uuid.UUID) -> tuple[ProjectTask, Project]:

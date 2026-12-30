@@ -44,7 +44,7 @@ from lorakus.core.telegram.bot import TelegramError, Update, Voice
 from lorakus.core.telegram.inbox import PollState, poll_round
 from lorakus.core.tools.spec import ToolCall
 from lorakus.settings import get_settings
-from lorakus_modules.projects.tools import NoArgs, _list  # pyright: ignore[reportPrivateUsage]
+from lorakus_modules.projects.tools import ListIn, _list  # pyright: ignore[reportPrivateUsage]
 
 pytestmark = pytest.mark.integration
 __all__ = ["owner", "sergent"]
@@ -395,7 +395,7 @@ def test_an_attack_sent_to_the_bot_is_only_ever_an_inert_idea(
         [(raw,)] = await migrator_sql("SELECT user_id FROM lorakus.core_telegram_links")
         user = cast(uuid.UUID, raw)
         async with db.transaction(user) as session:
-            return await _list(ToolCall(user, session), NoArgs())
+            return await _list(ToolCall(user, session), ListIn())
 
     shown = run(read)["dernieres_idees"]
     assert len(shown) == len(stored)

@@ -26,7 +26,7 @@ Le Majordome de l'ADR 0025 : une conversation avec l'assistant, réponse affich�
 | `assistant.set_reminder` | `write` | Carte « Te rappeler : « Appeler le dentiste » / Quand : demain, samedi 26 décembre 2026, à 15:00 » (PR 64a) ; date calculée par le code et figée avant la carte ; sans heure, aucune carte : une question |
 | `assistant.move_reminder`, `assistant.cancel_reminder` | `write` | Cartes « Avant / Après » et « Annuler le rappel » ; seulement pour un rappel encore à venir |
 | `academic.add_assessment` | `write` | Outil du module `academic` (PR 46), proposé seulement si ce module est activé : carte « Ajouter un devoir » ou « un examen », avec le cours et la date exacte ; voir `docs/modules/academic.md` |
-| `projects.list`, `projects.add_idea`, `projects.add_project`, `projects.add_task` | `read`, `write` | Outils du module `projects` (PR 51), proposés seulement si ce module est activé : liste neutralisée, cartes « Noter une idée », « Commencer le projet », « Ajouter au projet » ; voir `docs/modules/projects.md` |
+| `projects.list`, `projects.add_idea`, `projects.add_project`, `projects.add_task`, `projects.add_progress` | `read`, `write` | Outils du module `projects` (PR 51, D-AG), proposés seulement si ce module est activé : liste neutralisée, cartes « Noter une idée », « Commencer le projet », « Ajouter au projet », « Noter où en est » ; voir `docs/modules/projects.md` |
 
 ## Approche (programmation classique, ML ou LLM)
 

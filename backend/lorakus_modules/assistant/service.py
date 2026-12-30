@@ -120,6 +120,9 @@ CHAT_TOOLS: Final = (
     "projects.add_idea",
     "projects.add_project",
     "projects.add_task",
+    # Avancement d'un projet (D-AG), revu : texte de l'utilisateur, projet retrouve et fige
+    # avant la carte, rien sans clic.
+    "projects.add_progress",
 )
 # Une liste de MAX_CARDS changements, raisonnement compris (meme valeur dans routing.toml).
 MAX_OUTPUT_TOKENS: Final = 8192
@@ -424,7 +427,7 @@ def refusal_line(arguments: dict[str, Any], error: str) -> str:
 
 def card_note(summary: str, status: str, limit: int = NOTE_CHARS) -> str:
     """Rappel, pour le modele, d'une carte d'un message precedent et de son issue."""
-    line = " ".join(summary.split())
+    line = inert(summary)
     if len(line) > limit:  # l'historique envoye reste court ; l'ecran, lui, montre tout
         line = line[: limit - 1] + "…"
     return f"[Carte proposée : {line} ; {CARD_STATUS_FOR_MODEL.get(status, status)}]"

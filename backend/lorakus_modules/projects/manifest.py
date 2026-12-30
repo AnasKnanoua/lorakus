@@ -33,13 +33,18 @@ manifest = ModuleManifest(
     migrations="projects",
     data=DataDeclaration(
         table_prefix="proj_",
-        tables=["proj_ideas", "proj_projects", "proj_tasks"],
-        classes={"proj_ideas": "personal", "proj_projects": "personal", "proj_tasks": "personal"},
+        tables=["proj_ideas", "proj_projects", "proj_tasks", "proj_progress"],
+        classes={
+            "proj_ideas": "personal",
+            "proj_projects": "personal",
+            "proj_tasks": "personal",
+            "proj_progress": "personal",
+        },
     ),
     frontend=FrontendEntry(route="/projets", label="Projets", icon="folder-kanban"),
     # Outils du chat (cartes de confirmation), proposes au modele par CHAT_TOOLS (ADR 0040).
     tools=TOOLS,
-    # « Mes donnees » : idees, projets et taches, meme module desactive.
+    # « Mes donnees » : idees, projets, taches et avancement, meme module desactive.
     data_exporter=export_projects,
     # Capture rapide (P5, scenario 5) : un texte envoye au bot Telegram devient une idee.
     capture=capture_idea,

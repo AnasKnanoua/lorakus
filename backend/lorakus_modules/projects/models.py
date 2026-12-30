@@ -8,6 +8,8 @@
 - `proj_tasks` : les taches d'un projet. Chacune a SA tache dans le planning du Core
   (`owner_module = projects`, `owner_ref` = identifiant de la ligne), creee par le port
   `ModuleTasks` dans la meme transaction : c'est elle que voient le planificateur et le chat.
+- `proj_progress` : les points d'avancement d'un projet (« ou j'en suis », D-AG, migration
+  projects_0003). Un court texte date ; le dernier est l'etat du projet, les autres restent.
 """
 
 import uuid
@@ -64,7 +66,7 @@ class Project(Base):
     source_kind: Mapped[str] = mapped_column(Text)
     source_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    # Creation, tache ajoutee ou terminee : ce qui montre que le projet avance.
+    # Creation, tache ajoutee ou terminee, point d'avancement : ce qui montre que le projet avance.
     last_activity_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -94,3 +96,26 @@ class ProjectTask(Base):
     source_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ProjectProgress(Base):
+    __tablename__ = "proj_progress"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "user_id"],
+            ["proj_projects.id", "proj_projects.user_id"],
+            name="fk_proj_progress_project_id_proj_projects",
+            ondelete="CASCADE",
+        ),
+        Index("ix_proj_progress_project_id_created_at", "project_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("core_users.id", ondelete="CASCADE")
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    text: Mapped[str] = mapped_column(Text)
+    source_kind: Mapped[str] = mapped_column(Text)
+    source_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

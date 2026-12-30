@@ -22,21 +22,26 @@ from lorakus_modules.projects.service import (
     MAX_DESCRIPTION_CHARS,
     MAX_IDEA_CHARS,
     MAX_NAME_CHARS,
+    MAX_PROGRESS_CHARS,
     MAX_TASK_CHARS,
     IdeaNotFoundError,
     IdeaView,
+    ProgressLine,
+    ProgressNotFoundError,
     ProjectNotFoundError,
     ProjectsError,
     ProjectTaskNotFoundError,
     ProjectView,
     TaskLine,
     add_idea,
+    add_progress,
     add_project,
     add_project_task,
     archive_idea,
     check_due,
     complete_project_task,
     delete_idea,
+    delete_progress,
     delete_project,
     delete_project_task,
     finish_project,
@@ -49,6 +54,7 @@ User = Annotated[CurrentUser, Depends(current_user)]
 IDEA_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, "Idée introuvable.")
 PROJECT_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, "Projet introuvable.")
 TASK_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, "Tâche introuvable.")
+PROGRESS_NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, "Point d'avancement introuvable.")
 
 
 def get_now() -> datetime:
@@ -98,6 +104,12 @@ class TaskIn(BaseModel):
     estimate_minutes: int | None = Field(default=None, ge=1, le=MAX_ESTIMATE_MINUTES)
 
 
+class ProgressIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=MAX_PROGRESS_CHARS)
+
+
 class CompleteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -114,8 +126,15 @@ class ProjectTaskOut(BaseModel):
     completed_at: datetime | None
 
 
+class ProgressOut(BaseModel):
+    id: uuid.UUID
+    text: str
+    created_at: datetime
+
+
 class ProjectOut(BaseModel):
-    """Un projet. `idle_days` : jours sans activite d'un projet actif qui dort (14 ou plus)."""
+    """Un projet. `idle_days` : jours sans activite d'un projet actif qui dort (14 ou plus).
+    `progress` : ses points d'avancement, le dernier (« ou j'en suis ») d'abord."""
 
     id: uuid.UUID
     name: str
@@ -127,6 +146,7 @@ class ProjectOut(BaseModel):
     last_activity_at: datetime
     finished_at: datetime | None
     tasks: list[ProjectTaskOut]
+    progress: list[ProgressOut]
 
 
 def _idea(view: IdeaView) -> IdeaOut:
@@ -150,6 +170,10 @@ def _task(line: TaskLine, today: date) -> ProjectTaskOut:
     )
 
 
+def _progress(line: ProgressLine) -> ProgressOut:
+    return ProgressOut(id=line.id, text=line.text, created_at=line.created_at)
+
+
 def _project(view: ProjectView, now: datetime, today: date) -> ProjectOut:
     return ProjectOut(
         id=view.id,
@@ -162,6 +186,7 @@ def _project(view: ProjectView, now: datetime, today: date) -> ProjectOut:
         last_activity_at=view.last_activity_at,
         finished_at=view.finished_at,
         tasks=[_task(t, today) for t in view.tasks],
+        progress=[_progress(p) for p in view.progress],
     )
 
 
@@ -255,6 +280,34 @@ async def remove_project(project_id: uuid.UUID, request: Request, user: User) ->
             await delete_project(session, user.id, project_id, client_ip(request))
     except ProjectNotFoundError:
         raise PROJECT_NOT_FOUND from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --------------------------------------------------- points d'avancement
+@router.post("/projects/{project_id}/progress", status_code=status.HTTP_201_CREATED)
+async def create_progress(
+    project_id: uuid.UUID, body: ProgressIn, request: Request, user: User, now: Now
+) -> ProjectOut:
+    try:
+        async with _database(request).transaction(user.id) as session:
+            today = local_today(now, await user_timezone(session))
+            view = await add_progress(
+                session, user.id, project_id, body.text, now=now, ip=client_ip(request)
+            )
+            return _project(view, now, today)
+    except ProjectsError as error:
+        raise _refused(error) from None
+    except ProjectNotFoundError:
+        raise PROJECT_NOT_FOUND from None
+
+
+@router.delete("/progress/{progress_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_progress(progress_id: uuid.UUID, request: Request, user: User) -> Response:
+    try:
+        async with _database(request).transaction(user.id) as session:
+            await delete_progress(session, user.id, progress_id, client_ip(request))
+    except ProgressNotFoundError:
+        raise PROGRESS_NOT_FOUND from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

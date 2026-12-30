@@ -1039,11 +1039,12 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         last_activity_at: NOW_ISO,
         finished_at: null,
         tasks: [],
+        progress: [],
       };
       state.projects.push(created);
       return json(201, created);
     }
-    const one = /^\/api\/v1\/projects\/projects\/([^/]+)(\/finish|\/tasks)?$/.exec(path);
+    const one = /^\/api\/v1\/projects\/projects\/([^/]+)(\/finish|\/tasks|\/progress)?$/.exec(path);
     const project = one ? state.projects.find((p) => p.id === one[1]) : undefined;
     if (one && !project) return json(404, { detail: "Projet introuvable." });
     if (one && project) {
@@ -1072,6 +1073,15 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         project.idle_days = null;
         return json(201, counted(project));
       }
+      if (one[2] === "/progress" && method === "POST") {
+        const text = (body as { text: string }).text.trim();
+        if (project.progress[0]?.text.toLowerCase() === text.toLowerCase()) {
+          return json(422, { detail: "C'est déjà noté pour ce projet." });
+        }
+        project.progress.unshift({ id: nextId(), text, created_at: NOW_ISO });
+        project.idle_days = null;
+        return json(201, counted(project));
+      }
       if (!one[2] && method === "DELETE") {
         state.projects = state.projects.filter((p) => p !== project);
         return new Response(null, { status: 204 });
@@ -1086,6 +1096,13 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       found.completed_at = NOW_ISO;
       owner.idle_days = null;
       return json(200, counted(owner));
+    }
+    const point = /^\/api\/v1\/projects\/progress\/([^/]+)$/.exec(path);
+    if (point && method === "DELETE") {
+      const owner = state.projects.find((p) => p.progress.some((n) => n.id === point[1]));
+      if (!owner) return json(404, { detail: "Point d'avancement introuvable." });
+      owner.progress = owner.progress.filter((n) => n.id !== point[1]);
+      return new Response(null, { status: 204 });
     }
     const oneTask = /^\/api\/v1\/projects\/tasks\/([^/]+)$/.exec(path);
     if (oneTask && method === "DELETE") {

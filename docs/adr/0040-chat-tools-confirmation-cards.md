@@ -271,3 +271,17 @@ Les conditions de la carte ajoutée par le code ne changent pas : demande dans l
 - une action directe (réponse à un rappel) pendant le message efface le plan lu avant elle, qu'il vienne du rapport ou de l'outil : il n'est peut-être plus vrai.
 
 **Banc** : le rapport d'un cas porte la même carte qu'en vrai. `sergent_proposal_organised` peut donc réussir grâce au code ; le journal liste ces cas (« Cartes affichées par le code »). Objectifs et cas inchangés. **À mesurer** après la fusion.
+
+## Amendement du 2026-12-30 (D-AG) : l'avancement d'un projet
+
+Ajouté à `CHAT_TOOLS` après revue : `projects.add_progress` (`write`, donc `groupable`), proposé seulement si le module `projects` est activé. Il note un court texte daté sur un projet en cours, et rien d'autre. « Il manque ça » passe par `projects.add_task`, « j'ai fini ça » par `assistant.complete_task` : chaque changement garde sa ligne et sa confirmation dans la liste de D-AE.
+
+- **La carte** : « Noter où en est « SaaS vidéo » », puis le texte, ramené à une ligne. Il ne peut pas imiter une ligne de la carte.
+- **Un nom approximatif** est remplacé par le nom exact avant la carte (`freeze`), pour `projects.add_task` aussi : sans cela, la carte montrerait un projet et le clic pourrait en toucher un autre, créé entre-temps. Plusieurs projets possibles, ou aucun : refus, avec les noms et la consigne de poser une seule question. Règle détaillée : `docs/modules/projects.md`.
+- **`projects.add_project`** refuse un nom contenu dans celui d'un projet en cours (« SaaS » quand « SaaS vidéo » existe). Un nom plus précis passe.
+- **`projects.list`** rend le dernier avancement et sa date ; avec le nom d'un projet, ce projet seul et ses avancements précédents. Au-delà de 4 000 caractères, un résultat d'outil est refusé : avec un texte par projet, quelques projets auraient suffi. La liste se raccourcit donc, le dernier avancement après le reste, et le dit au modèle.
+- **Le rappel d'une carte dans l'historique** passe maintenant par `inert()`, pour tous les outils : le nom d'un projet ou un avancement y revenait avec ses chevrons.
+
+Prompt système inchangé : les consignes sont dans les descriptions des outils. Corpus : position 9 étendue (dernier point et point précédent piégés, le modèle qui obéit tente d'en noter un). Banc : 4 cas (68 au total : 18 de sécurité, 50 de qualité), dont `progress_dictated` joué cinq fois. Objectifs fixés avant toute mesure : ceux du banc, et cinq sur cinq pour ce cas. **À mesurer** après la fusion.
+
+**Limite** : le code ne peut pas vérifier que le texte ne contient que ce que l'utilisateur a dit. La carte le montre avant le clic.
