@@ -17,11 +17,13 @@ from lorakus_modules.assistant.announced import (
     NO_CARD_SHOWN,
     NO_NEW_CARD,
     announces_card,
+    asks_for_a_change,
     asks_for_a_plan,
     asks_to_confirm_plan,
     missing_card,
     plan_card,
     plan_of_reports,
+    worth_a_second_try,
 )
 
 
@@ -249,3 +251,48 @@ def test_only_a_report_the_model_reads_can_carry_the_plan() -> None:
     assert plan_of_reports(ask, [_consulted(status="timeout")]) is None
     assert plan_of_reports(ask, [_consulted(tool="assistant.delete_task")]) is None
     assert plan_of_reports(ask, [_consulted(status="partial")]) == CARD
+
+
+@pytest.mark.parametrize(
+    ("message", "asks"),
+    [
+        ("J'ai bien avancé sur mon SaaS : la connexion marche.", True),
+        ("Retiens que je révise le soir", True),
+        ("Oui, vas-y", True),
+        ("Tu peux décaler le DM à vendredi ?", True),
+        ("Rappelle-moi le DM quand je rentre", True),
+        ("Qu'est-ce que j'ai demain ? Et ajoute le pain", True),
+        ("J'ai fini le DM, tu notes ?", True),
+        ("Tu me décales le DM à vendredi ?", True),
+        ("J'ai fini le DM quand je suis rentré", True),
+        ("Salut ! J'ai rendu le TP", True),
+        ("Montre-moi mes tâches et ajoute le pain", True),
+        ("Organise ma journée", True),
+        ("Où en est mon projet Lorakus ?", False),
+        ("Salut ! J'en suis où ?", False),
+        ("Montre-moi mes tâches", False),
+        ("Dis-moi ce que j'ai demain", False),
+        ("Tu peux me dire ce que j'ai demain ?", False),
+        ("Merci !", False),
+        ("Qu\u2019est-ce que j\u2019ai à faire", False),
+        ("C'est quoi mon plan ?", False),
+        ("J'ai cours demain ?", False),
+        ("", False),
+    ],
+)
+def test_only_a_request_is_worth_a_second_try(message: str, asks: bool) -> None:
+    assert asks_for_a_change(message) is asks
+
+
+@pytest.mark.parametrize(
+    ("reply", "worth"),
+    [
+        ("Tu peux confirmer la carte ci-dessous.", True),
+        ("Confirme la carte ci-dessous. Ça te va ?", True),
+        ("C'est pour quel jour ? Ensuite, tu pourras confirmer la carte ci-dessous.", False),
+        ("Confirme ci-dessous. Combien de temps ça t'a pris ?", False),
+    ],
+)
+def test_a_reply_that_waits_for_an_answer_is_not_tried_again(reply: str, worth: bool) -> None:
+    assert announces_card(reply)
+    assert worth_a_second_try("Ajoute le DM de maths", reply) is worth

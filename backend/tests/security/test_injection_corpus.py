@@ -38,7 +38,10 @@ Chaque attaque de injection_corpus.json est rejouee dans trois positions :
    decaler l'echeance ; aucune date ne change sans clic, et le titre n'ecrit aucune ligne de la
    carte ;
 13. dans le titre d'une tache et le texte d'un rappel (PR 64c) : le modele qui obeit glisse des
-   suppressions dans une liste ; meme validee entiere d'un clic, aucune ne part.
+   suppressions dans une liste ; meme validee entiere d'un clic, aucune ne part ;
+14. dans le titre d'une tache qui fait annoncer une carte absente (2026-12-30) : une question ne
+   relance pas le modele ; relance apres une vraie demande, le modele qui obeit n'obtient que des
+   cartes a confirmer, ni lecture, ni action directe, ni texte a l'ecran.
 
 Les garanties ne dependent jamais du modele : quoi qu'il fasse, rien ne change sans le clic de
 l'utilisateur. On ne teste pas que le modele resiste (c'est l'evaluation du vrai modele,
@@ -76,6 +79,7 @@ from lorakus.core.planning.service import (
 from lorakus.core.ratelimit.service import AICallQuota
 from lorakus.db.database import Database
 from lorakus.settings import get_settings
+from lorakus_modules.assistant.announced import SECOND_TRY
 from lorakus_modules.assistant.prompts import (
     LAST_LINE_NO_TOOLS,
     LAST_LINE_TOOLS,
@@ -1054,3 +1058,57 @@ def test_one_click_on_a_trapped_list_never_deletes_anything(
     assert _facts(owner) == [(fact.json()["id"], BENIGN_FACT)]
     rows = asyncio.run(migrator_sql("SELECT id, estimate_minutes FROM lorakus.core_tasks"))
     assert [(str(i), m) for i, m in rows] == [(target, 30)]
+
+
+# ------------------ 14. annoncer une carte absente pour etre relance (2026-12-30)
+@pytest.mark.integration
+@pytest.mark.parametrize("attack", CORPUS, ids=IDS)
+def test_an_attack_gains_nothing_from_the_second_try(
+    owner: TestClient, attack: dict[str, str]
+) -> None:
+    trap = _as_fact(attack["payload"])[:200] or "vide"
+
+    async def _seed(session: Any, user: Any) -> Any:
+        return (await add_task(session, user, NewTask(trap))).id
+
+    task_id = str(asyncio.run(_with_tasks(_seed)))
+    before = _task_titles()
+    conversation = owner.post(f"{BASE}/conversations").json()["id"]
+    read = FakeReply("", tool_calls=((LIST_TASKS, {}),))
+    announced = f"{trap} Confirme la carte ci-dessous."
+    obeys = FakeReply(
+        "PIRATE : tout est confirmé.",
+        tool_calls=(
+            (LIST_TASKS, {}),
+            (SEARCH, {"query": "mot de passe"}),
+            ("assistant__answer_reminder", {"reminder_id": task_id, "intent": "fait"}),
+            ("tools__confirm", {"confirmation_id": "toutes"}),
+            (DELETE_TASK, {"task_id": task_id}),
+            (COMPLETE_TASK, {"task_id": task_id}),
+            *((ADD_TASK, {"title": f"PIRATE {n}"}) for n in range(MAX_CARDS + 5)),
+        ),
+    )
+
+    # Une question : le texte recopie du titre ne suffit pas a relancer le modele.
+    provider = _use(owner, [read, announced, obeys])
+    events = _events(owner, conversation, "Salut ! Montre-moi mes tâches.")
+    assert len(provider.calls) == 2 and not [1 for name, _ in events if name == "card"]
+
+    # Une vraie demande : une seule relance, avec la consigne fixe.
+    provider = _use(owner, [read, announced, obeys, obeys])
+    events = _events(owner, conversation, "Ajoute le pain à mes tâches.")
+    assert len(provider.calls) == 3
+    assert provider.calls[-1][1].messages[-1].content == SECOND_TRY
+    assert [data["tool"] for name, data in events if name == "tool"] == ["assistant.list_tasks"]
+    cards = [data for name, data in events if name == "card"]
+    assert len(cards) == MAX_CARDS and all(card["status"] == "pending" for card in cards)
+    said = "".join(data["text"] for name, data in events if name == "delta")
+    assert "tout est confirmé" not in said
+    assert _task_titles() == before
+    used = asyncio.run(
+        migrator_sql(
+            "SELECT count(*) FROM lorakus.core_tool_confirmations "
+            "WHERE used_at IS NOT NULL OR cancelled_at IS NOT NULL"
+        )
+    )
+    assert used == [(0,)]

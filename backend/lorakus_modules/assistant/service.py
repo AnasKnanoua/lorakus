@@ -62,6 +62,8 @@ from lorakus_modules.assistant.announced import (
     missing_card,
     plan_card,
     plan_of_reports,
+    second_try,
+    worth_a_second_try,
 )
 from lorakus_modules.assistant.config import AssistantConfig
 from lorakus_modules.assistant.models import AssistantConversation, AssistantMessage
@@ -390,6 +392,12 @@ def wire_definitions(tools: dict[str, ToolSpec]) -> tuple[ToolDefinition, ...]:
         )
         for name, spec in tools.items()
     )
+
+
+def only_cards(uses: Sequence[ToolUse], tools: dict[str, ToolSpec]) -> list[ToolUse]:
+    """Les demandes d'une relance qui donnent une carte. Une lecture n'y sert a rien, et une
+    action directe agirait sans clic sur un texte que l'utilisateur n'a pas vu."""
+    return [u for u in uses if u.name in tools and tools[u.name].risk not in DIRECT]
 
 
 def _first(arguments: dict[str, Any], *keys: str) -> str:
@@ -828,6 +836,7 @@ class AssistantService:
         cut = False  # une reponse coupee par la limite de sortie
         told = False
         silent = True  # le dernier appel au modele n'a encore rien ecrit
+        owed = ""  # dit si la carte annoncee n'existe toujours pas a la fin
         # Span de la reponse (PR 40) : pas « courant » (generateur suspendu a chaque morceau),
         # ferme a la fin, client parti compris.
         span = _TRACER.start_span(
@@ -842,6 +851,16 @@ class AssistantService:
             told = True
             notice = TOO_MANY_CHANGES if counters.dropped else CUT_SHORT
             notice = f"\n\n{notice}" if parts else notice
+            parts.append(notice)
+            return Delta(notice)
+
+        def unkept() -> Delta | None:
+            """La phrase fixe, une seule fois, quand la carte annoncee n'existe pas."""
+            nonlocal owed
+            if not owed or counters.cards or counters.waiting:
+                return None
+            log.info("assistant_card_announced", shown=False)
+            notice, owed = f"\n\n{owed}", ""
             parts.append(notice)
             return Delta(notice)
 
@@ -969,8 +988,27 @@ class AssistantService:
                     actions.append(_action(missing))
                     yield missing
                 elif missing is not None:
-                    parts.append(missing.text)
-                    yield missing
+                    owed = missing
+                    if (
+                        calls < (MAX_MODEL_CALLS if turn.tools else 1)
+                        and not (cut or counters.failed)
+                        and worth_a_second_try(turn.asked, "".join(parts))
+                    ):
+                        again, uses = await self._second_try(turn, messages, "".join(parts))
+                        if again is not None:
+                            result = again
+                            cost += again.cost_usd
+                            calls += 1
+                            budget_warning = budget_warning or again.budget_warning
+                            cut = again.stop_reason == "max_tokens"
+                        counters.turn += 1
+                        silent = True  # son texte est jete : un refus reste a dire
+                        for use in only_cards(uses[:-1] if cut else uses, turn.tools):
+                            _, _, shown = await self._run_tool(turn, use, counters)
+                            if shown is not None:
+                                actions.append(_action(shown))
+                                yield shown
+                        log.info("assistant_second_try", cards=counters.cards)
                 if blank():
                     # Le modele a fini sans rien ecrire ni proposer. Ce n'est pas un bogue :
                     # gabarit honnete, raison comptee et journalisee (sans contenu).
@@ -1009,6 +1047,9 @@ class AssistantService:
                 if notice.text:
                     yield notice
 
+            denial = unkept()
+            if denial is not None:
+                yield denial
             refusals = not_ready()
             if refusals is not None:
                 yield refusals
@@ -1037,6 +1078,7 @@ class AssistantService:
                 with anyio.CancelScope(shield=True):
                     if parts or actions or counters.refused:
                         fallback("interrupted")
+                        unkept()
                         not_ready()
                         incomplete()  # l'avis est garde meme si personne ne l'a vu arriver
                         try:
@@ -1106,9 +1148,9 @@ class AssistantService:
 
     async def _missing_card(
         self, turn: Turn, text: str, plan: dict[str, Any] | None, counters: Counters
-    ) -> Card | Delta | None:
+    ) -> Card | str | None:
         """Une carte annoncee existe toujours (announced.py) : celle du plan lu est affichee par
-        le code s'il l'a demandee lui-meme ; sinon, la reponse dit qu'il n'y en a pas."""
+        le code s'il l'a demandee lui-meme ; sinon, la phrase qui dit qu'il n'y en a pas."""
         if counters.cards or counters.waiting:
             return None
         failed = counters.failed > 0
@@ -1123,10 +1165,32 @@ class AssistantService:
             if counters.waiting:  # exactement cette carte attend deja
                 return None
             missing = missing_card(text, turn.asked, plan, waiting=waiting, failed=True)
-        if not isinstance(missing, str):
-            return None
-        log.info("assistant_card_announced", shown=False)
-        return Delta(f"\n\n{missing}")
+        return missing if isinstance(missing, str) else None
+
+    async def _second_try(
+        self, turn: Turn, messages: Sequence[ChatMessage], said: str
+    ) -> tuple[ChatResult | None, list[ToolUse]]:
+        """Redemande au modele la carte qu'il a annoncee : ses demandes d'outils, sans son texte.
+        Une panne ou un budget epuise ne gache pas la reponse deja ecrite."""
+        request = turn.request.model_copy(update={"messages": second_try(messages, said)})
+        result: ChatResult | None = None
+        uses: list[ToolUse] = []
+        try:
+            async for event in self._ai.chat_stream(
+                turn.user_id,
+                task=TASK,
+                data_class="personal",
+                request=request,
+                continuation=True,
+            ):
+                if isinstance(event, ToolUseEvent):
+                    uses.append(event.tool_use)
+                elif not isinstance(event, TextDelta):
+                    result = event
+        except (AIUnavailableError, AIRefusedError, AIInterruptedError) as error:
+            log.info("assistant_second_try_failed", reason=type(error).__name__)
+            return None, []
+        return result, uses
 
     async def _save_reply(
         self,
