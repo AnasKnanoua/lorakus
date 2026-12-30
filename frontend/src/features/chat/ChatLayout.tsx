@@ -3,6 +3,7 @@ import { Outlet } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 
 import { AssistantDisabledError } from "@/api/assistant";
+import { Notice, NoticeProvider, useNoticeHost } from "@/components/Notice";
 import { Orb } from "@/components/Orb";
 import { TimezoneBanner } from "@/features/account/TimezoneBanner";
 import { CaptureButton } from "@/features/capture/CaptureButton";
@@ -45,6 +46,7 @@ export function ChatLayout() {
     }
   }, []);
 
+  const notice = useNoticeHost();
   const [captureOpen, setCaptureOpen] = useState(false);
   const layout = useMemo(
     () => ({
@@ -61,6 +63,7 @@ export function ChatLayout() {
 
   return (
     <LayoutContext.Provider value={layout}>
+      <NoticeProvider value={notice.say}>
       <div className="flex h-dvh flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] lg:flex-row">
         <aside
           aria-hidden={collapsed}
@@ -107,9 +110,12 @@ export function ChatLayout() {
               )}
             </>
           )}
+          {/* Après la page : on y arrive au clavier en la quittant par le bas. */}
+          <Notice host={notice} />
         </main>
         <PlacesBar />
       </div>
+      </NoticeProvider>
     </LayoutContext.Provider>
   );
 }

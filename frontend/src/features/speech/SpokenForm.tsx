@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { TextArea } from "@/components/ui/textarea";
 
 import { DictationButton } from "./DictationButton";
 import { useDictation } from "./useDictation";
@@ -20,6 +21,7 @@ export function SpokenForm({
   onError,
   busy,
   ready = text.trim() !== "",
+  action = "Noter",
   onSubmit,
   children,
 }: {
@@ -33,11 +35,19 @@ export function SpokenForm({
   onError: (message: string | null) => void;
   busy: boolean;
   ready?: boolean;
+  /** Le mot du bouton. */
+  action?: string;
   onSubmit: () => void;
   /** Entre le champ et le bouton. */
   children?: ReactNode;
 }) {
   const errorId = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Un texte déjà écrit se reprend à la fin, pas au début.
+  useEffect(() => {
+    const end = field.current?.value.length ?? 0;
+    field.current?.setSelectionRange(end, end);
+  }, []);
   // La dictée répond après coup : ce qui a été écrit pendant qu'on parlait compte aussi.
   const latest = useRef({ text, onText });
   useEffect(() => {
@@ -55,14 +65,6 @@ export function SpokenForm({
     if (!busy && ready) onSubmit();
   };
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    // Une phrase tient sur une ligne : Entrée note, même au clavier du téléphone.
-    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      submit();
-    }
-  }
-
   return (
     <form
       className="mt-1 flex flex-col gap-4"
@@ -71,10 +73,10 @@ export function SpokenForm({
         submit();
       }}
     >
-      <textarea
+      <TextArea
+        ref={field}
         autoFocus
         maxLength={max}
-        enterKeyHint="done"
         aria-label={label}
         placeholder={hint}
         value={text}
@@ -83,8 +85,8 @@ export function SpokenForm({
         onChange={(event) => {
           onText(event.target.value);
         }}
-        onKeyDown={onKeyDown}
-        className="field-sizing-content max-h-[40dvh] min-h-20 w-full resize-none rounded-field bg-soft px-4 py-3 text-lg leading-7 text-ink outline-none placeholder:text-ink-muted focus:shadow-[inset_0_0_0_2px_var(--accent)]"
+        onEnter={submit}
+        className="text-lg leading-7"
       />
       {children}
       {error && (
@@ -96,7 +98,7 @@ export function SpokenForm({
         <DictationButton dictation={dictation} main={talking} disabled={busy} className="size-14" />
         {!talking && (
           <Button type="submit" className="min-w-38" disabled={busy || !ready}>
-            Noter
+            {action}
           </Button>
         )}
       </div>

@@ -1,11 +1,12 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 
-import { completeTask } from "@/api/planning";
+import { completeTask, reopenTask } from "@/api/planning";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { duration } from "@/lib/format";
+import { useFinished } from "@/lib/useFinished";
 
 // Écran pour le pouce : l'action principale prend toute la largeur, les autres se la partagent.
 export const MAIN = "w-full";
@@ -15,39 +16,36 @@ export const SIDE = "h-12 flex-1 px-3";
 const SPENT = [30, 60, 90, 120, 180] as const;
 
 /**
- * « J'ai fini » : terminer ne se défait pas, donc rien n'est envoyé avant cette seconde réponse,
- * le temps passé, qui sert de confirmation.
+ * « J'ai fini » : une seconde réponse, le temps passé, termine la tâche. « Annuler » suit (D-AH) :
+ * `onUndone` rend l'écran d'avant.
  */
 export function Finishing({
   task,
   onBack,
   onFinished,
+  onUndone,
   onFailed,
 }: {
   task: { id: string; title: string; open_steps: number };
   onBack: () => void;
   onFinished: () => void;
+  onUndone: () => void;
   /** Une promesse rendue ici est attendue avant d'afficher l'échec. */
   onFailed: (error: Error) => unknown;
 }) {
-  const queryClient = useQueryClient();
+  const finished = useFinished();
   const finish = useMutation({
     mutationFn: (minutes: number | null) => completeTask(task.id, minutes),
     onSuccess: async () => {
       onFinished();
-      // Le devoir ou l'étape de projet suit dans son module, quelques secondes plus tard.
-      await Promise.all(
-        ["planning", "notifications", "academic", "projects"].map((key) =>
-          queryClient.invalidateQueries({ queryKey: [key] }),
-        ),
-      );
+      await finished({ title: task.title, undo: () => reopenTask(task.id), onUndone });
     },
     onError: onFailed,
   });
   return (
     <Panel title={`Terminer « ${task.title} » ?`} moved>
       <p className="text-base text-ink-muted">
-        Ça t'a pris combien de temps ? Ta réponse termine la tâche pour de bon
+        Ça t'a pris combien de temps ? Ta réponse termine la tâche
         {task.open_steps > 0 && `, avec ${steps(task.open_steps)}`}.
       </p>
       <div role="group" aria-label="Temps passé" className="grid grid-cols-3 gap-2">

@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { completeTask, type PlannedTask } from "@/api/planning";
+import { completeTask, reopenTask, type PlannedTask } from "@/api/planning";
 import { FinishSheet } from "@/components/FinishSheet";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetFor } from "@/components/ui/sheet";
@@ -37,6 +37,7 @@ function TaskContent({ task, finishing, onClose }: OpenTask & { onClose: () => v
         title={title}
         steps={task.open_steps}
         onFinish={(minutes) => completeTask(task.id, minutes)}
+        onUndo={() => reopenTask(task.id)}
         onDone={onClose}
       />
     );

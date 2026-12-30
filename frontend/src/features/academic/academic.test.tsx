@@ -169,7 +169,7 @@ describe("cours", () => {
     // Toucher le rond « pour voir » ne termine rien : une feuille demande, et la fermer suffit.
     await user.click(await screen.findByRole("button", { name: "Terminer TP 2" }));
     const asked = await screen.findByRole("dialog", { name: "Terminer « TP 2 » ?" });
-    expect(asked).toHaveTextContent("Pour de bon");
+    expect(asked).toHaveTextContent("Ça t'a pris combien de temps ?");
     await user.click(within(asked).getByRole("button", { name: "Fermer" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
@@ -184,7 +184,7 @@ describe("cours", () => {
     expect(state.requests.find((r) => r.path.endsWith("/complete"))?.body).toBeNull(); // aucun temps inventé
     await user.click(await screen.findByText("Terminés"));
     expect(texts(screen.getByRole("list", { name: "Terminés" }))).toEqual([
-      "TP 2Machine Learning · terminé le 18 nov.",
+      "TP 2 Machine Learning · terminé le 18 nov.",
     ]);
   });
 
@@ -215,7 +215,40 @@ describe("cours", () => {
     if (row) row.status = "done";
     await user.click(within(dialog).getByRole("button", { name: "Terminer" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Ça n'a pas marché. Réessaie.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Cette évaluation est déjà terminée.");
+  });
+
+  it("« Annuler » remet un devoir à faire", async () => {
+    const state = installFakeApi({ loggedIn: true, courses: [ML], assessments: [homework()] });
+    renderApp("/academic");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Terminer TP 2" }));
+    await user.click(await screen.findByRole("button", { name: "Terminer" }));
+    await screen.findByText("Rien à rendre pour l'instant.");
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(await screen.findByRole("button", { name: "Terminer TP 2" })).toBeVisible();
+    expect(state.assessments[0]).toMatchObject({ status: "open", completed_at: null });
+  });
+
+  it("rouvre un devoir terminé ; refusé, il dit pourquoi", async () => {
+    const DONE = homework({ status: "done", completed_at: "2026-11-15T12:00:00Z" });
+    const state = installFakeApi({ loggedIn: true, courses: [ML], assessments: [DONE, homework({ id: "a2" })] });
+    renderApp("/academic");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Terminés"));
+    await user.click(within(screen.getByRole("list", { name: "Terminés" })).getByRole("button", { name: /^TP 2/ }));
+    const sheet = within(await screen.findByRole("dialog", { name: "TP 2" }));
+    expect(sheet.getByText("Machine Learning. Terminé dimanche 15 novembre.")).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Remettre à faire" }));
+    // Le même a été recréé entre-temps.
+    expect(await sheet.findByRole("alert")).toHaveTextContent("Cette évaluation existe déjà, avec la même échéance.");
+    expect(DONE.status).toBe("done");
+
+    state.assessments = [DONE];
+    await user.click(sheet.getByRole("button", { name: "Remettre à faire" }));
+    expect(await screen.findByRole("button", { name: "Terminer TP 2" })).toBeVisible();
+    expect(screen.getByText("C'est de nouveau à faire.")).toBeVisible();
+    expect(screen.queryByText("Terminés")).toBeNull();
   });
 
   it("dit tout ce qu'on sait d'un examen, puis le corrige", async () => {

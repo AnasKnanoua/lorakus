@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
+import { failureText } from "@/api/client";
 import { addProgress, removeProgress, type ProgressPoint, type Project } from "@/api/projects";
 import { Button } from "@/components/ui/button";
 import { Fold, Group, List, RowButton, RowOpen } from "@/components/ui/list";
@@ -12,7 +13,7 @@ import { SpokenForm } from "@/features/speech/SpokenForm";
 import { daysBetween, localDay, longDate, shortDay } from "@/lib/format";
 import { todayQuery } from "@/lib/queries";
 
-import { message, useRefresh } from "./shared";
+import { useRefresh } from "./shared";
 
 const MAX = 500; // la limite du serveur
 const SAY = "Dire où j'en suis";
@@ -120,7 +121,7 @@ function ProgressForm({
       onDone();
       void refresh();
     } catch (failure) {
-      setError(message(failure));
+      setError(failureText(failure));
     } finally {
       setBusy(false);
     }

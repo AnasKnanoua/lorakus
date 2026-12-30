@@ -3,7 +3,7 @@
  * tâche dans le planning : la terminer ici la termine aussi, et la terminer dans le chat la
  * termine ici. Les jours sans activité et les retards viennent du serveur.
  */
-import { ApiError, ModuleDisabledError, api, type Schemas } from "./client";
+import { ApiError, ModuleDisabledError, RefusedError, api, type Schemas } from "./client";
 
 export type Idea = Schemas["IdeaOut"];
 export type Project = Schemas["ProjectOut"];
@@ -19,7 +19,7 @@ export class ProjectsDisabledError extends ModuleDisabledError {
 }
 
 /** Refus lisible renvoyé par le serveur (doublon, limite, date invraisemblable...). */
-export class ProjectsRefusedError extends Error {
+export class ProjectsRefusedError extends RefusedError {
   constructor(message: string) {
     super(message);
     this.name = "ProjectsRefusedError";
@@ -45,6 +45,14 @@ export async function addIdea(text: string): Promise<Idea> {
   const { data, response, error } = await api.POST("/api/v1/projects/ideas", { body: { text } });
   if (data === undefined) throw failure(response.status, error);
   return data;
+}
+
+export async function updateIdea(id: string, text: string): Promise<void> {
+  const { response, error } = await api.PUT("/api/v1/projects/ideas/{idea_id}", {
+    params: { path: { idea_id: id } },
+    body: { text },
+  });
+  if (!response.ok) throw failure(response.status, error);
 }
 
 export async function archiveIdea(id: string): Promise<void> {
@@ -85,6 +93,23 @@ export async function finishProject(id: string): Promise<void> {
   if (!response.ok) throw failure(response.status, error);
 }
 
+/** Le nom et la description tels qu'ils doivent être ; `null` retire la description. */
+export async function updateProject(id: string, draft: Schemas["ProjectEdit"]): Promise<void> {
+  const { response, error } = await api.PUT("/api/v1/projects/projects/{project_id}", {
+    params: { path: { project_id: id } },
+    body: draft,
+  });
+  if (!response.ok) throw failure(response.status, error);
+}
+
+/** Remet un projet en cours, avec les étapes que sa fin avait terminées (D-AH). */
+export async function reopenProject(id: string): Promise<void> {
+  const { response, error } = await api.POST("/api/v1/projects/projects/{project_id}/reopen", {
+    params: { path: { project_id: id } },
+  });
+  if (!response.ok) throw failure(response.status, error);
+}
+
 export async function removeProject(id: string): Promise<void> {
   const { response, error } = await api.DELETE("/api/v1/projects/projects/{project_id}", {
     params: { path: { project_id: id } },
@@ -92,9 +117,11 @@ export async function removeProject(id: string): Promise<void> {
   if (!response.ok) throw failure(response.status, error);
 }
 
+export type StepDraft = Schemas["TaskEdit"];
+
 export async function addProjectTask(
   projectId: string,
-  draft: { title: string; due_on: string | null; estimate_minutes: number | null },
+  draft: StepDraft,
 ): Promise<void> {
   const { response, error } = await api.POST("/api/v1/projects/projects/{project_id}/tasks", {
     params: { path: { project_id: projectId } },
@@ -108,6 +135,21 @@ export async function completeProjectTask(id: string, actualMinutes: number | nu
   const { response, error } = await api.POST("/api/v1/projects/tasks/{task_id}/complete", {
     params: { path: { task_id: id } },
     body: actualMinutes === null ? null : { actual_minutes: actualMinutes },
+  });
+  if (!response.ok) throw failure(response.status, error);
+}
+
+export async function reopenProjectTask(id: string): Promise<void> {
+  const { response, error } = await api.POST("/api/v1/projects/tasks/{task_id}/reopen", {
+    params: { path: { task_id: id } },
+  });
+  if (!response.ok) throw failure(response.status, error);
+}
+
+export async function updateProjectTask(id: string, draft: StepDraft): Promise<void> {
+  const { response, error } = await api.PUT("/api/v1/projects/tasks/{task_id}", {
+    params: { path: { task_id: id } },
+    body: draft,
   });
   if (!response.ok) throw failure(response.status, error);
 }

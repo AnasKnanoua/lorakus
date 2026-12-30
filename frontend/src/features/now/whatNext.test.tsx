@@ -174,6 +174,18 @@ describe("terminer", () => {
     expect(await heading(PROJECT.title)).toBeVisible();
   });
 
+  it("« Annuler » repropose la tâche terminée par erreur", async () => {
+    const { state, user } = ask();
+    await heading("Écrire le plan");
+    await user.click(button("J'ai fini"));
+    await user.click(button("1 h"));
+    await heading("C'est terminé. Bravo.");
+    await user.click(button("Annuler"));
+    expect(await heading("Écrire le plan")).toHaveFocus();
+    expect(button("Je commence")).toBeVisible();
+    expect(posts(state)).toEqual(["/api/v1/planning/tasks/t1/complete", "/api/v1/planning/tasks/t1/reopen"]);
+  });
+
   it("une tâche supprimée entre-temps le dit, et laisse passer à autre chose", async () => {
     const { state, user } = ask();
     await heading("Écrire le plan");

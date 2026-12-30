@@ -7,7 +7,7 @@ import { Sheet } from "@/components/ui/sheet";
 /**
  * Confirmation d'une action qu'on ne peut pas defaire (Radix Dialog : focus piege, Echap,
  * annonce). Destructive par defaut (bouton rouge) ; `tone="plain"` pour une action definitive
- * qui ne detruit rien, comme terminer un devoir. `children` : un champ facultatif sous le texte
+ * qui ne detruit rien, comme effacer ses horaires du jour. `children` : un champ facultatif sous le texte
  * (le temps passe sur un devoir, PR 49).
  */
 export function ConfirmDialog({

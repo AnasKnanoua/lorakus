@@ -1,8 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useRouterState } from "@tanstack/react-router";
 import { Lightbulb, Plus } from "lucide-react";
-import { useEffect, useState, type ComponentType } from "react";
+import { useState, type ComponentType } from "react";
 
+import { useNotice } from "@/components/Notice";
 import { Sheet } from "@/components/ui/sheet";
 import { AddCalendar } from "@/features/calendars/AddCalendar";
 import { AddFact } from "@/features/memory/AddFact";
@@ -13,7 +14,6 @@ import { CaptureForm, EMPTY, TITLES, type Draft, type Kind } from "./CaptureForm
 import { usePlace } from "./place";
 import { MARGIN_PX, useLongPressMove } from "./useLongPressMove";
 
-const NOTED_MS = 2500; // la sortie de `.toast` finit alors (styles.css)
 const HEIGHT_PX = 58;
 
 /** Les pages qui n'ont pas de quoi noter, mais une chose à ajouter : même bouton, leur formulaire. */
@@ -45,28 +45,18 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
   const adds = ADD[path];
   const label = fixed?.label ?? adds?.label;
   const [draft, setDraft] = useState<Draft>(EMPTY);
-  const [noted, setNoted] = useState<string | null>(null);
+  const say = useNotice();
   const place = usePlace();
   const { button, handlers } = useLongPressMove(() => {
     onOpenChange(true);
   });
-
-  useEffect(() => {
-    if (noted === null) return undefined;
-    const timer = setTimeout(() => {
-      setNoted(null);
-    }, NOTED_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [noted]);
 
   const kinds = fixed?.kinds ?? ALL;
   const shown: Draft = { ...draft, kind: kinds.find((kind) => kind === draft.kind) ?? kinds[0] };
   const Icon = label ? Plus : Lightbulb;
   const done = (said: string) => {
     onOpenChange(false);
-    setNoted(said);
+    say({ text: said });
   };
   if (isWriting(path)) return null;
   return (
@@ -91,14 +81,6 @@ export function CaptureButton({ open, onOpenChange }: { open: boolean; onOpenCha
           {label ?? "Noter"}
         </button>
       </Dialog.Trigger>
-      {noted !== null && (
-        <p
-          role="status"
-          className="absolute inset-x-4 bottom-4 z-40 toast mx-auto flex min-h-14 max-w-sm items-center rounded-2xl bg-ink px-4.5 text-background"
-        >
-          {noted}
-        </p>
-      )}
       {adds ? (
         <Sheet title={adds.title}>
           <adds.Form onDone={done} />

@@ -1,18 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
-import { ProjectsDisabledError, ProjectsRefusedError, enableProjects, type Project, type ProjectTask } from "@/api/projects";
+import { failureText } from "@/api/client";
+import { ProjectsDisabledError, enableProjects, type Project, type ProjectTask } from "@/api/projects";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/list";
-
-export function message(error: unknown): string {
-  return error instanceof ProjectsRefusedError ? error.message : "Ça n'a pas marché. Réessaie.";
-}
 
 export function Alert({ error }: { error: unknown }) {
   return error ? (
     <p role="alert" className="text-sm text-danger">
-      {message(error)}
+      {failureText(error)}
     </p>
   ) : null;
 }

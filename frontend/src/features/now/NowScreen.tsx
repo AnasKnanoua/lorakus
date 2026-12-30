@@ -24,8 +24,8 @@ import { WhatNext } from "./WhatNext";
 /**
  * « Commence maintenant » (PR 65a) : ce qu'ouvre une notification. Une seule chose, sa date,
  * et trois réponses : « Je commence » (le rappel se tait), « Plus tard » (une nouvelle
- * notification, à l'heure que Lorakus choisit ou à une autre), « J'ai fini ». Terminer ne se défait pas : rien n'est enregistré avant une seconde réponse, le
- * temps passé, qui sert de confirmation.
+ * notification, à l'heure que Lorakus choisit ou à une autre), « J'ai fini » (le temps passé, puis
+ * « Annuler » quelques secondes).
  *
  * Un rappel sans tâche (« rappelle-moi de… ») a les mêmes réponses, sans « Je commence ».
  * Sans rappel, le même écran répond à « Quoi faire ? » (PR 65b, WhatNext).
@@ -174,6 +174,11 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
         }}
         onFinished={() => {
           setStep("finished");
+        }}
+        onUndone={() => {
+          setFinishing(false);
+          setBack(true);
+          setStep("asked");
         }}
         // Tâche supprimée entre-temps, par exemple : la relire le dira.
         onFailed={() => queryClient.invalidateQueries({ queryKey: reminderQuery(reminder.id).queryKey })}

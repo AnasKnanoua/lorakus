@@ -31,6 +31,28 @@ export class ApiError extends Error {
   }
 }
 
+/** Refus lisible du serveur (doublon, limite, déjà à faire…) : sa phrase s'affiche telle quelle. */
+export class RefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RefusedError";
+  }
+}
+
+/** La phrase du serveur quand il refuse, ou ne trouve plus ce qu'on lui demande ; nul pour une panne. */
+export function refusal(error: unknown): string | null {
+  if (error instanceof RefusedError) return error.message;
+  if (error instanceof ApiError && error.status === 404) {
+    const detail = (error.detail as { detail?: unknown } | undefined)?.detail;
+    return typeof detail === "string" ? detail : null;
+  }
+  return null;
+}
+
+export function failureText(error: unknown): string {
+  return refusal(error) ?? "Ça n'a pas marché. Réessaie.";
+}
+
 /** Module non active pour cet utilisateur (l'API repond 404 sur ses routes). Reponse
  * definitive : jamais de nouvelle tentative, l'ecran d'activation s'affiche aussitot. */
 export class ModuleDisabledError extends Error {
