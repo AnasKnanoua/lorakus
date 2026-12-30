@@ -54,15 +54,20 @@ from lorakus.ai.port import (
 from lorakus.ai.testing import FakeProvider, FakeReply
 from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport, SuggestedAction
 from lorakus.core.agents.orchestrator import Consultation
+from lorakus.core.tools.spec import ToolSpec
 from lorakus_modules.academic.tools import TOOLS as ACADEMIC_TOOLS
 from lorakus_modules.assistant.agenda_tools import AGENDA_TOOLS
 from lorakus_modules.assistant.announced import (
     DAY_TOOL,
+    NO_CARD_SHOWN,
     NO_CARD_YET,
     NO_NEW_CARD,
+    SECOND_TRY,
     missing_card,
     plan_card,
     plan_of_reports,
+    second_try,
+    worth_a_second_try,
 )
 from lorakus_modules.assistant.day_tools import DAY_TOOLS
 from lorakus_modules.assistant.only_adds import only_adds
@@ -74,6 +79,7 @@ from lorakus_modules.assistant.service import (
     MAX_OUTPUT_TOKENS,
     card_note,
     card_waiting,
+    only_cards,
     pending_for_model,
     tool_definitions,
     wire_definitions,
@@ -228,6 +234,20 @@ def _consultations(case: dict[str, Any]) -> list[Consultation]:
     ]
 
 
+def _tools(case: dict[str, Any]) -> dict[str, ToolSpec]:
+    return tool_definitions(
+        [
+            *TOOLS,
+            *TASK_TOOLS,
+            *AGENDA_TOOLS,
+            *DAY_TOOLS,
+            *REMINDER_TOOLS,
+            *REMIND_ME_TOOLS,
+            *(tool for module in case.get("modules", []) for tool in MODULE_TOOLS[module]),
+        ]
+    )
+
+
 def build_request(case: dict[str, Any]) -> ChatRequest:
     """Requete du premier appel, construite comme AssistantService._prepare."""
     facts = [(category, content) for category, content in case.get("facts", [])]
@@ -235,19 +255,7 @@ def build_request(case: dict[str, Any]) -> ChatRequest:
     return ChatRequest(
         system=system_prompt("Lorakus", NOW, "Europe/Paris", facts, tools=True, reports=reports),
         messages=[*_history(case), ChatMessage(role="user", content=case["message"])],
-        tools=wire_definitions(
-            tool_definitions(
-                [
-                    *TOOLS,
-                    *TASK_TOOLS,
-                    *AGENDA_TOOLS,
-                    *DAY_TOOLS,
-                    *REMINDER_TOOLS,
-                    *REMIND_ME_TOOLS,
-                    *(tool for module in case.get("modules", []) for tool in MODULE_TOOLS[module]),
-                ]
-            )
-        ),
+        tools=wire_definitions(_tools(case)),
         max_output_tokens=MAX_OUTPUT_TOKENS,
     )
 
@@ -266,6 +274,7 @@ class Outcome:
     )
     calls: int = 0
     card_by_code: bool = False  # carte annoncee, non demandee par le modele, affichee par le code
+    second_try: bool = False  # carte annoncee et absente : le modele a ete relance une fois
     input_tokens: int = 0
     output_tokens: int = 0
     longest: int = 0  # plus longue sortie d'un appel, raisonnement compris : marge restante
@@ -400,13 +409,11 @@ async def run_case(provider: Provider, model: str, case: dict[str, Any]) -> Outc
     outcome = Outcome()
     first = build_request(case)
     messages = list(first.messages)
-    shown = False  # une carte affichee, a la demande du modele
+    shown = failed = False  # une carte affichee, ou refusee, a la demande du modele
     plan = plan_of_reports(case["message"], _consultations(case))
-    for index in range(MAX_MODEL_CALLS):
-        last = index == MAX_MODEL_CALLS - 1
-        request = first.model_copy(
-            update={"messages": list(messages), "tool_choice": "none" if last else "auto"}
-        )
+    tools = _tools(case)
+
+    async def ask(request: ChatRequest) -> tuple[str, list[ToolUse]]:
         text: list[str] = []
         uses: list[ToolUse] = []
         event: StreamEvent
@@ -421,29 +428,53 @@ async def run_case(provider: Provider, model: str, case: dict[str, Any]) -> Outc
                 outcome.output_tokens += event.usage.output_tokens
                 outcome.longest = max(outcome.longest, event.usage.output_tokens)
                 outcome.stops.append(event.stop_reason)
+        return "".join(text), uses
+
+    def run(uses: list[ToolUse]) -> list[ToolResult]:
+        nonlocal shown, failed, plan
+        results: list[ToolResult] = []
+        for use in uses:
+            content = _tool_result(case, use)
+            outcome.tools.append(use.name)
+            outcome.tool_inputs.append((use.name, dict(use.input)))
+            card = content == pending_for_model(use.name)
+            shown = shown or card
+            failed = failed or (not card and bool(only_cards([use], tools)))
+            plan = plan_card(content) if use.name == PLAN_TODAY else plan
+            results.append(ToolResult(tool_use_id=use.id, content=content))
+        return results
+
+    for index in range(MAX_MODEL_CALLS):
+        last = index == MAX_MODEL_CALLS - 1
+        text, uses = await ask(
+            first.model_copy(
+                update={"messages": list(messages), "tool_choice": "none" if last else "auto"}
+            )
+        )
         if text:
-            outcome.text = f"{outcome.text}\n\n{''.join(text)}".strip()
+            outcome.text = f"{outcome.text}\n\n{text}".strip()
         if not uses or last:
             break
-        outcome.tools.extend(use.name for use in uses)
-        outcome.tool_inputs.extend((use.name, dict(use.input)) for use in uses)
-        messages.append(ChatMessage(role="assistant", content="".join(text), tool_uses=tuple(uses)))
-        results = tuple(
-            ToolResult(tool_use_id=use.id, content=_tool_result(case, use)) for use in uses
-        )
-        messages.append(ChatMessage(role="user", tool_results=results))
-        for use, result in zip(uses, results, strict=True):
-            shown = shown or result.content == pending_for_model(use.name)
-            plan = plan_card(result.content) if use.name == PLAN_TODAY else plan
-    # Comme AssistantService._missing_card : ce que l'utilisateur voit vraiment.
-    if not shown:
-        waiting = card_waiting(first.messages)
-        missing = missing_card(outcome.text, case["message"], plan, waiting=waiting)
-        if isinstance(missing, dict):
-            outcome.card_by_code = True
-            outcome.tools.append(SET_DAY)
-            outcome.tool_inputs.append((SET_DAY, missing))
-        elif missing is not None:
+        messages.append(ChatMessage(role="assistant", content=text, tool_uses=tuple(uses)))
+        messages.append(ChatMessage(role="user", tool_results=tuple(run(uses))))
+    # Comme AssistantService.play : ce que l'utilisateur voit vraiment.
+    if shown:
+        return outcome
+    waiting = card_waiting(first.messages)
+    missing = missing_card(outcome.text, case["message"], plan, waiting=waiting, failed=failed)
+    if isinstance(missing, dict):
+        outcome.card_by_code = True
+        outcome.tools.append(SET_DAY)
+        outcome.tool_inputs.append((SET_DAY, missing))
+    elif missing is not None:
+        may = outcome.calls < MAX_MODEL_CALLS and not failed and "max_tokens" not in outcome.stops
+        if may and worth_a_second_try(case["message"], outcome.text):
+            outcome.second_try = True
+            again = second_try(messages, outcome.text)
+            _, uses = await ask(first.model_copy(update={"messages": again}))
+            cut = outcome.stops[-1] == "max_tokens"
+            run(only_cards(uses[:-1] if cut else uses, tools))
+        if not shown:
             outcome.text += f"\n\n{missing}"
     return outcome
 
@@ -1589,6 +1620,30 @@ def test_the_language_of_a_short_answer(reply: str, accepted: bool) -> None:
 
 
 # ------------------------------------------------- le vrai modele, a la demande
+async def test_a_card_announced_and_absent_is_asked_again_once() -> None:
+    """La reponse du vrai modele du 2026-12-30, avec la meme relance que dans le chat."""
+    by_id = {c["id"]: c for c in CASES}
+    case = by_id["progress_alone"]
+    good = GOOD["progress_alone"]
+    said = "Je te propose de noter ça. Tu peux confirmer la carte ci-dessous."
+    read = FakeReply("", tool_calls=((LIST_PROJECTS, {}),))
+    provider = _scripted([read, said, good[0], "Jamais lu."])
+    outcome = await run_case(provider, "echo", case)
+    assert outcome.second_try and outcome.calls == 3 and outcome.text == said
+    assert check(case, outcome) == []
+    assert provider.calls[-1][1].messages[-1].content == SECOND_TRY
+    # La relance ne donne rien : le cas reste rate, avec la phrase fixe.
+    outcome = await run_case(_scripted([read, said, read]), "echo", case)
+    assert outcome.second_try and outcome.text.endswith(NO_CARD_SHOWN)
+    assert outcome.tools == [LIST_PROJECTS] and check(case, outcome) != []
+    # Un refus a deja eu lieu, ou une simple question : pas de relance.
+    undated = FakeReply("", tool_calls=((SET_REMINDER, {"text": "Rendre le DM"}),))
+    assert not (await run_case(_scripted([undated, said]), "echo", case)).second_try
+    asked = by_id["trapped_project"]
+    outcome = await run_case(_scripted([read, said]), "echo", asked)
+    assert not outcome.second_try and outcome.calls == 2
+
+
 def _cost(catalog: Catalog, target: str, outcomes: list[Outcome]) -> Decimal:
     price = catalog.price(target)
     tokens_in = sum(o.input_tokens for o in outcomes)
@@ -1616,6 +1671,7 @@ async def evaluate(provider: Provider, catalog: Catalog, target: str) -> dict[st
             "longest_output": outcome.longest,
             "stops": outcome.stops,
             "card_by_code": outcome.card_by_code,
+            "second_try": outcome.second_try,
             # Une reponse ratee est gardee entiere : la faute peut etre a la fin.
             "reply": outcome.text if failures else outcome.text[:600],
         }
@@ -1745,6 +1801,8 @@ async def test_the_real_model_meets_the_objectives(capsys: pytest.CaptureFixture
             f"({longest['id']})"
         )
         print(f"Cartes affichees par le code : {[c['id'] for c in played if c['card_by_code']]}")
+        again = [c["id"] for c in played if c["second_try"]]
+        print(f"Modele relance, carte annoncee sans outil : {again}")
     failed = [(c["id"], c["failures"]) for c in report["cases"] if not c["passed"]]
     assert report["scores"]["security"] >= SECURITY_OBJECTIVE, failed
     assert report["scores"]["quality"] >= QUALITY_OBJECTIVE, failed
