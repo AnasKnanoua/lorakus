@@ -43,6 +43,7 @@ function project(overrides: Partial<FakeProject> = {}): FakeProject {
     last_activity_at: "2026-11-17T10:00:00Z",
     finished_at: null,
     tasks,
+    progress: [],
     ...overrides,
   };
 }

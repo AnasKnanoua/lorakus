@@ -1908,6 +1908,47 @@
         "title": "PreparationSectionOut",
         "type": "object"
       },
+      "ProgressIn": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ProgressIn",
+        "type": "object"
+      },
+      "ProgressOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "created_at"
+        ],
+        "title": "ProgressOut",
+        "type": "object"
+      },
       "ProjectIn": {
         "additionalProperties": false,
         "properties": {
@@ -1949,7 +1990,7 @@
         "type": "object"
       },
       "ProjectOut": {
-        "description": "Un projet. `idle_days` : jours sans activite d'un projet actif qui dort (14 ou plus).",
+        "description": "Un projet. `idle_days` : jours sans activite d'un projet actif qui dort (14 ou plus).\n`progress` : ses points d'avancement, le dernier (« ou j'en suis ») d'abord.",
         "properties": {
           "description": {
             "anyOf": [
@@ -2007,6 +2048,13 @@
             "title": "Open Tasks",
             "type": "integer"
           },
+          "progress": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressOut"
+            },
+            "title": "Progress",
+            "type": "array"
+          },
           "status": {
             "enum": [
               "active",
@@ -2033,7 +2081,8 @@
           "idle_days",
           "last_activity_at",
           "finished_at",
-          "tasks"
+          "tasks",
+          "progress"
         ],
         "title": "ProjectOut",
         "type": "object"
@@ -6671,6 +6720,42 @@
         ]
       }
     },
+    "/api/v1/projects/progress/{progress_id}": {
+      "delete": {
+        "operationId": "remove_progress_api_v1_projects_progress__progress_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "progress_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Progress Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Progress",
+        "tags": [
+          "Projets"
+        ]
+      }
+    },
     "/api/v1/projects/projects": {
       "get": {
         "operationId": "get_projects_api_v1_projects_projects_get",
@@ -6835,6 +6920,59 @@
           }
         },
         "summary": "Finish",
+        "tags": [
+          "Projets"
+        ]
+      }
+    },
+    "/api/v1/projects/projects/{project_id}/progress": {
+      "post": {
+        "operationId": "create_progress_api_v1_projects_projects__project_id__progress_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgressIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Progress",
         "tags": [
           "Projets"
         ]

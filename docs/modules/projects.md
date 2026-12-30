@@ -8,8 +8,10 @@ Boîte d'idées, projets et tâches de projet. Chaque tâche de projet crée **s
 - **Projets** : nom (80 caractères, comparé sans casse ni accents, unique par utilisateur), description facultative (500). 20 projets actifs au plus : finir avant de commencer.
 - **Tâches de projet** : titre (110 caractères), échéance et durée facultatives. 100 ouvertes au plus par projet ; jamais deux tâches ouvertes du même titre dans un projet. La tâche du planning est créée par le port `ModuleTasks("projects")`, `owner_ref` = identifiant de la tâche de projet, titre « Projet : titre » ; tout se fait dans la même transaction. Sans durée, la tâche compte pour 1 h dans le plan du jour, et c'est dit (D-AD).
 - **Terminer, dans les deux sens** : depuis la page (fenêtre de confirmation, temps passé facultatif), la tâche de projet et sa tâche du planning sont terminées ensemble par le port ; depuis le chat, l'utilisateur termine la **tâche** du planning, le Core publie `planning.task_completed` et le worker livre l'événement au module, qui termine la tâche de projet.
+- **Où j'en suis** (D-AG) : un point d'avancement est un court texte daté (500 caractères), attaché à un projet en cours. Le dernier dit où en est le projet ; les précédents restent, 100 au plus par projet. Le même texte redit dans la journée (24 h) est refusé : c'est un double appui. Un point ne se modifie pas : il se supprime, et le précédent redevient le dernier. Ce qui manque est une tâche du projet, pas une phrase du point ; aucun pourcentage n'est calculé ni demandé. Un projet terminé garde ses points et n'en reçoit plus.
+- **Un nom dit approximativement** (chat) : le nom exact l'emporte (sans casse ni accents), terminé compris. Sinon, le seul projet en cours qui contient tous les mots dits : « mon SaaS » trouve « SaaS vidéo ». Plusieurs, ou aucun : refus avant toute carte, avec les noms possibles, pour une seule question. Jamais une ressemblance de lettres (« SaaS 3 » n'est pas « SaaS 2 »), ni un nombre seul (« projet 2 »). Le chat refuse aussi de commencer un projet dont le nom est contenu dans celui d'un projet en cours ; la page le permet.
 - **Terminer un projet** : ses tâches ouvertes sont terminées avec lui (ici et dans le planning, étapes du Sergent comprises), après une confirmation qui dit combien. **Supprimer un projet** supprime ses tâches et leurs tâches du planning.
-- **Projets qui dorment** : un projet actif sans activité depuis 14 jours ou plus (`IDLE_DAYS`). L'activité, c'est la création du projet, l'ajout d'une tâche et la fin d'une tâche (depuis la page ou le chat, à l'instant où la tâche a été terminée). La page affiche « Sans activité depuis N jours » ; la carte « Commencer un projet » rappelle les projets qui dorment ; l'outil de liste les signale au modèle. Les projets actifs sont triés de celui qui a le moins bougé (le plus exposé à l'oubli) à celui qui a bougé en dernier ; les terminés, du plus récent au plus ancien.
+- **Projets qui dorment** : un projet actif sans activité depuis 14 jours ou plus (`IDLE_DAYS`). L'activité, c'est la création du projet, un point d'avancement, l'ajout d'une tâche et la fin d'une tâche (depuis la page ou le chat, à l'instant où la tâche a été terminée). La page affiche « Sans activité depuis N jours » ; la carte « Commencer un projet » rappelle les projets qui dorment ; l'outil de liste les signale au modèle. Les projets actifs sont triés de celui qui a le moins bougé (le plus exposé à l'oubli) à celui qui a bougé en dernier ; les terminés, du plus récent au plus ancien.
 
 Non couvert pour l'instant (aucun consommateur) : renommer un projet ou une tâche, rouvrir, désarchiver une idée, rappel proactif d'un projet qui dort (signaux, P5), découpage d'une tâche de projet par le Sergent depuis la page (il passe par le chat, `focus.split_task`).
 
@@ -23,19 +25,21 @@ Non couvert pour l'instant (aucun consommateur) : renommer un projet ou une tâc
 | Comprendre « j'ai une idée… », « je me lance dans… », « ajoute … à mon projet X » | LLM du chat, qui appelle l'outil | Langage naturel ; la carte montre ce qui sera créé avant tout clic |
 | Idée ou projet ? | Consigne de l'outil (une idée tant que l'utilisateur ne dit pas s'y mettre), vérifiée par le banc | Un mauvais choix ne coûte qu'un refus de la carte |
 | Projet qui dort, avancement, retards | Règles (horloge du serveur, fuseau du compte) | Exact, gratuit, testable |
-| Retrouver un projet par son nom | Règle (clé sans casse ni accents) | Un nom inconnu est refusé avant toute carte, avec un message lisible |
+| Trier « j'en suis là, ça c'est fini, il manque ça » | LLM du chat : un point, une tâche terminée, des tâches ajoutées | Langage naturel ; une seule liste à confirmer (D-AE) |
+| Retrouver un projet par son nom | Règle (clé sans casse ni accents, puis mots contenus) | Un nom inconnu ou ambigu est refusé avant toute carte, avec un message lisible |
 | Durée d'une tâche | Donnée par l'utilisateur, ou estimée par Lorakus avec son accord ; sinon 1 h supposée (D-AD) ; ML en P16 quand il y aura des temps réels | Pas de données aujourd'hui |
 
 ## Outils du chat
 
 | Outil | Risque | Effet |
 | --- | --- | --- |
-| `projects.list` | `read` | Projets actifs (nom, but, tâches ouvertes et faites, jours sans activité s'ils dorment) et dernières idées, tous les textes neutralisés par `inert()` |
+| `projects.list` | `read` | Projets actifs (nom, but, dernier avancement et sa date, tâches ouvertes et faites, jours sans activité s'ils dorment) et dernières idées, tous les textes neutralisés par `inert()`. Avec `project` : ce projet seul, et ses 5 avancements précédents. Le résultat est raccourci pour tenir dans la limite des outils (4 000 caractères), le dernier avancement en dernier, et il le dit |
 | `projects.add_idea` | `write` | Carte « Noter une idée : « … » » |
 | `projects.add_project` | `write` | Carte « Commencer le projet « … » / But / 1. … » (8 premières tâches au plus), avec « Projets qui dorment : … » quand il y en a |
 | `projects.add_task` | `write` | Carte « Ajouter au projet « … » : « … » », échéance en entier et durée s'il y en a |
+| `projects.add_progress` | `write` | Carte « Noter où en est « … » / « … » ». Le texte seulement ; ce qui manque et ce qui est fini passent par `projects.add_task` et `assistant.complete_task` |
 
-Ajoutés à `CHAT_TOOLS` après revue (ADR 0040, amendement du 2026-11-21) ; proposés au modèle seulement si le module est activé. Refusés **avant toute carte** : idée déjà dans la boîte, projet de même nom, trop de projets, tâches en double, projet inconnu ou terminé, échéance passée (le chat ; la page accepte une tâche déjà en retard). Terminer ou supprimer une tâche passe par les outils des tâches de l'assistant.
+Ajoutés à `CHAT_TOOLS` après revue (ADR 0040, amendement du 2026-11-21) ; proposés au modèle seulement si le module est activé. Refusés **avant toute carte** : idée déjà dans la boîte, projet de même nom, trop de projets, tâches en double, projet inconnu, ambigu ou terminé, avancement déjà noté, échéance passée (le chat ; la page accepte une tâche déjà en retard). Terminer ou supprimer une tâche passe par les outils des tâches de l'assistant.
 
 ## Événements consommés
 
@@ -47,11 +51,12 @@ Comme pour Cours : l'événement n'est qu'un signal, relu par le port ; rejoué,
 
 ## Sécurité
 
-- RLS forcée sur les trois tables ; une tâche est liée à son projet par une clé composée (projet, utilisateur).
+- RLS forcée sur les quatre tables ; une tâche ou un point d'avancement est lié à son projet par une clé composée (projet, utilisateur).
 - Textes ramenés à une ligne visible (caractères invisibles et de contrôle retirés) : ils ne peuvent pas imiter une ligne de carte. Ils n'atteignent le modèle que neutralisés par `inert()` (déplacé dans le Core, `lorakus/core/tools/inert.py`, pour que les modules l'utilisent sans importer l'assistant).
 - Contraintes de la base écrites pour ne jamais valoir NULL ; dates de fin et d'archivage présentes si et seulement si le statut le dit ; provenance obligatoire pour ce qui vient du chat.
 - Journal d'audit : identifiants seulement.
-- Corpus d'injections, position 9 : chaque attaque dans une idée, un nom de projet et un titre de tâche, face à un modèle qui obéit ; rien ne change sans clic.
+- Le nom du projet est figé avant la carte (`freeze`) : le clic touche le projet affiché, même si un autre projet du nom dit est créé entre-temps.
+- Corpus d'injections, position 9 : chaque attaque dans une idée, un nom de projet, un titre de tâche et un point d'avancement, face à un modèle qui obéit ; rien ne change sans clic.
 
 ## Données
 
@@ -60,8 +65,9 @@ Comme pour Cours : l'événement n'est qu'un signal, relu par le port ; rejoué,
 | `proj_ideas` | `personal` | Texte, statut (boîte ou archivée), provenance |
 | `proj_projects` | `personal` | Nom, clé de comparaison, description, statut, dernière activité, fin |
 | `proj_tasks` | `personal` | Projet, titre, statut, fin, provenance |
+| `proj_progress` | `personal` | Projet, texte, date, provenance (migration `projects_0003`) |
 
-Échéance et durée vivent sur la tâche du planning (`core_tasks`, `owner_module = 'projects'`), lues par `ModuleTasks.many` (une requête pour toute la liste). Export « Mes données » : idées, projets, tâches.
+Échéance et durée vivent sur la tâche du planning (`core_tasks`, `owner_module = 'projects'`), lues par `ModuleTasks.many` (une requête pour toute la liste). Export « Mes données » : idées, projets, tâches, points d'avancement.
 
 ## API (`/api/v1/projects`, session exigée, module activé)
 
@@ -71,11 +77,13 @@ Comme pour Cours : l'événement n'est qu'un signal, relu par le port ; rejoué,
 | `POST /ideas` | `{text}` ; 422 lisible (doublon, limite, texte vide) |
 | `POST /ideas/{id}/archive` | Archive l'idée |
 | `DELETE /ideas/{id}` | Supprime l'idée (204) |
-| `GET /projects?state=active\|done` | Projets avec leurs tâches (ordre de création), compteurs, `idle_days` (null s'il ne dort pas) ; chaque tâche porte `due_on`, `overdue`, `estimate_minutes` |
+| `GET /projects?state=active\|done` | Projets avec leurs tâches (ordre de création), compteurs, `idle_days` (null s'il ne dort pas) ; chaque tâche porte `due_on`, `overdue`, `estimate_minutes` ; `progress` : les points d'avancement, le dernier d'abord |
 | `POST /projects` | `{name, description?, idea_id?}` ; depuis une idée, elle quitte la boîte et devient la description |
 | `POST /projects/{id}/finish` | Termine le projet et ses tâches ouvertes |
 | `DELETE /projects/{id}` | Supprime le projet et ses tâches (204) |
 | `POST /projects/{id}/tasks` | `{title, due_on?, estimate_minutes?}` |
+| `POST /projects/{id}/progress` | `{text}` ; rend le projet ; 422 lisible (texte vide ou trop long, déjà noté, limite, projet terminé) |
+| `DELETE /progress/{id}` | Supprime un point d'avancement (204) |
 | `POST /tasks/{id}/complete` | `{actual_minutes?}` ou corps vide ; termine la tâche et sa tâche du planning |
 | `DELETE /tasks/{id}` | Supprime la tâche et sa tâche du planning (204) |
 
@@ -85,4 +93,4 @@ Voir `docs/frontend.md` (« Écrans »). Entrée « Projets » de la barre laté
 
 ## Tests
 
-`tests/integration/test_projects.py` (service et routes sous RLS : idées, idée devenue projet, noms uniques et limites, tâches dans le planning, fin de projet, suppression, projet qui dort, fin depuis le chat par l'événement, événements forgés, autre utilisateur, module désactivé, export, contraintes de la base, liste neutralisée, cartes et refus), corpus d'injections (position 9), banc du vrai modèle (3 cas : idée et non projet, tâche de projet, projet piégé), `frontend/src/features/projects/projects.test.tsx` (page, accessibilité).
+`tests/integration/test_projects.py` (service et routes sous RLS : idées, idée devenue projet, noms uniques et limites, tâches dans le planning, fin de projet, suppression, projet qui dort, fin depuis le chat par l'événement, événements forgés, autre utilisateur, module désactivé, export, contraintes de la base, liste neutralisée, cartes et refus), `tests/integration/test_project_progress.py` (points d'avancement par l'API et dans le chat, noms approximatifs, dictée mêlée, liste raccourcie), corpus d'injections (position 9), banc du vrai modèle (7 cas : idée et non projet, tâche de projet, projet piégé, avancement seul, avancement dicté avec une étape finie et deux manques, question sur l'avancement, avancement piégé), `frontend/src/features/projects/projects.test.tsx` (page, accessibilité).

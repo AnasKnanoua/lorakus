@@ -1,4 +1,5 @@
-"""Export des donnees du module projects (« Mes donnees », PR 41) : idees, projets, taches.
+"""Export des donnees du module projects (« Mes donnees », PR 41) : idees, projets, taches,
+points d'avancement.
 
 Les taches du planning qui en decoulent sont exportees par le Core avec le reste du planning.
 """
@@ -8,7 +9,7 @@ from typing import Any
 from sqlalchemy import select
 
 from lorakus.core.data.export import DataExportContext
-from lorakus_modules.projects.models import Idea, Project, ProjectTask
+from lorakus_modules.projects.models import Idea, Project, ProjectProgress, ProjectTask
 
 
 async def export_projects(context: DataExportContext) -> dict[str, Any]:
@@ -20,6 +21,11 @@ async def export_projects(context: DataExportContext) -> dict[str, Any]:
         tasks = list(
             await session.scalars(
                 select(ProjectTask).order_by(ProjectTask.created_at, ProjectTask.id)
+            )
+        )
+        progress = list(
+            await session.scalars(
+                select(ProjectProgress).order_by(ProjectProgress.created_at, ProjectProgress.id)
             )
         )
     return {
@@ -58,5 +64,15 @@ async def export_projects(context: DataExportContext) -> dict[str, Any]:
                 "completed_at": t.completed_at,
             }
             for t in tasks
+        ],
+        "progress": [
+            {
+                "id": p.id,
+                "project_id": p.project_id,
+                "text": p.text,
+                "source": p.source_ref,
+                "created_at": p.created_at,
+            }
+            for p in progress
         ],
     }
