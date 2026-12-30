@@ -154,6 +154,8 @@ describe("le mot bref", () => {
     place.path = "/c/1";
     rerender(<Host said={said} />);
     expect(undoButton()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Terminer" })); // la réponse arrive après le départ
+    expect(undoButton()).toBeNull();
     place.path = "/today";
     rerender(<Host said={said} />);
     expect(undoButton()).toBeNull();

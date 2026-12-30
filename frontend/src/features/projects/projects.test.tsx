@@ -125,7 +125,7 @@ describe("idées", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("button", { name: "apprendre rust en 2027" })).toBeVisible();
-    expect(state.ideas[0]?.text).toBe("apprendre rust en 2027");
+    expect(state.requests.filter((r) => r.method === "PUT").at(-1)?.body).toEqual({ text: "apprendre rust en 2027" });
   });
 
   it("fait d'une idée un projet et ouvre sa page : l'idée devient sa description", async () => {

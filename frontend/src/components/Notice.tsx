@@ -62,9 +62,7 @@ export const NoticeProvider = NoticeContext.Provider;
  */
 export function Notice({ host: { shown, say, clear } }: { host: ReturnType<typeof useNoticeHost> }) {
   const writing = useRouterState({ select: (state) => isWriting(state.location.pathname) });
-  useEffect(() => {
-    if (writing) clear();
-  }, [writing, clear]);
+  useEffect(() => clear, [writing, clear]); // en y entrant et en en sortant : rien de périmé ne revient
   return (
     <div aria-live="polite" className="pointer-events-none absolute inset-x-4 bottom-21 z-40">
       {shown && !writing && <Toast key={shown.turn} {...shown} onSay={say} onGone={clear} />}
