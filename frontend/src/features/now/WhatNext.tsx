@@ -123,6 +123,11 @@ function Suggestion({
         onFinished={() => {
           setStep("finished");
         }}
+        onUndone={() => {
+          setFinishing(false);
+          setBack(true);
+          setStep("asked");
+        }}
         onFailed={(error) => {
           // Supprimée entre-temps, dans le chat par exemple : réessayer ne servirait à rien.
           if (error instanceof ApiError && error.status === 404) setStep("gone");

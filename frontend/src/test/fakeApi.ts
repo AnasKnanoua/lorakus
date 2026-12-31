@@ -97,6 +97,8 @@ export interface FakeState {
   next: FakeNextTask[] | null;
   /** Jours dont le cadre a ete efface par DELETE /planning/days/{day} (PR 49). */
   clearedDays: string[];
+  /** Ce que POST /planning/tasks/{id}/reopen remet en place, par tache terminee (D-AH). */
+  finished: Map<string, () => void>;
   /** Module projects (PR 51) : idees et projets (taches comprises), tels que l'API les rend. */
   projectsEnabled: boolean;
   /** Module revision : désactivé (404) par défaut, comme pour un compte existant. */
@@ -305,6 +307,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     today: emptyToday(),
     next: [],
     clearedDays: [],
+    finished: new Map(),
     projectsEnabled: true,
     revisionEnabled: false,
     revision: { enabled: false, remind_at: "18:00", days: [1, 2, 3, 4, 5, 6, 7], url: null, done_today: false, next_at: null },
@@ -817,8 +820,20 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       const detail = state.reminderDetails.get(opened[1] ?? "");
       return detail ? json(200, detail) : json(404, { detail: "Carte inconnue." });
     }
+    const undone = /^\/api\/v1\/planning\/tasks\/([^/]+)\/reopen$/.exec(path);
+    if (undone && request.method === "POST") {
+      const restore = state.finished.get(undone[1] ?? "");
+      if (!restore) return json(404, { detail: "Tâche inconnue." });
+      restore();
+      return new Response(null, { status: 204 });
+    }
     const finished = /^\/api\/v1\/planning\/tasks\/([^/]+)\/complete$/.exec(path);
     if (finished && request.method === "POST") {
+      const { next, today, reminderDetails } = state;
+      const details = new Map(reminderDetails);
+      state.finished.set(finished[1] ?? "", () => {
+        Object.assign(state, { next, today, reminderDetails: details });
+      });
       if (state.next?.some((t) => t.id === finished[1])) {
         state.next = state.next.filter((t) => t.id !== finished[1]);
         return new Response(null, { status: 204 });
@@ -954,10 +969,16 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       state.assessments.push(created);
       return json(201, assessmentOut(created));
     }
-    const one = /^\/api\/v1\/academic\/assessments\/([^/]+)(\/complete)?$/.exec(path);
+    const one = /^\/api\/v1\/academic\/assessments\/([^/]+)(\/complete|\/reopen)?$/.exec(path);
     const found = one ? state.assessments.find((a) => a.id === one[1]) : undefined;
     if (one && !found) return json(404, { detail: "Évaluation introuvable." });
     if (one && found) {
+      if (one[2] === "/reopen" && method === "POST") {
+        if (found.status === "open") return json(422, { detail: "Cette évaluation est déjà à faire." });
+        if (duplicate(found.course_id, found.title, found.due_on, found.id)) return json(422, DUPLICATE);
+        Object.assign(found, { status: "open", completed_at: null, actual_minutes: null });
+        return json(200, assessmentOut(found));
+      }
       if (one[2] && method === "POST") {
         if (found.status === "done") return json(422, { detail: "Cette évaluation est déjà terminée." });
         const sent = body as { actual_minutes?: number } | null;
@@ -1011,6 +1032,16 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       return json(200, found);
     }
     const oneIdea = /^\/api\/v1\/projects\/ideas\/([^/]+)$/.exec(path);
+    if (oneIdea && method === "PUT") {
+      const text = (body as { text: string }).text.trim();
+      const found = state.ideas.find((i) => i.id === oneIdea[1]);
+      if (!found) return json(404, { detail: "Idée introuvable." });
+      if (state.ideas.some((i) => i !== found && i.status === "inbox" && i.text.toLowerCase() === text.toLowerCase())) {
+        return json(422, { detail: "Cette idée est déjà dans ta boîte." });
+      }
+      found.text = text;
+      return json(200, found);
+    }
     if (oneIdea && method === "DELETE") {
       if (!state.ideas.some((i) => i.id === oneIdea[1])) return json(404, { detail: "Idée introuvable." });
       state.ideas = state.ideas.filter((i) => i.id !== oneIdea[1]);
@@ -1044,7 +1075,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       state.projects.push(created);
       return json(201, created);
     }
-    const one = /^\/api\/v1\/projects\/projects\/([^/]+)(\/finish|\/tasks|\/progress)?$/.exec(path);
+    const one = /^\/api\/v1\/projects\/projects\/([^/]+)(\/finish|\/reopen|\/tasks|\/progress)?$/.exec(path);
     const project = one ? state.projects.find((p) => p.id === one[1]) : undefined;
     if (one && !project) return json(404, { detail: "Projet introuvable." });
     if (one && project) {
@@ -1052,7 +1083,29 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         project.status = "done";
         project.finished_at = NOW_ISO;
         project.idle_days = null;
-        for (const t of project.tasks) t.status = "done";
+        for (const t of project.tasks.filter((t) => t.status === "open")) {
+          t.status = "done";
+          t.completed_at = NOW_ISO;
+        }
+        return json(200, counted(project));
+      }
+      if (one[2] === "/reopen" && method === "POST") {
+        if (project.status === "active") return json(422, { detail: "Ce projet est déjà en cours." });
+        for (const t of project.tasks.filter((t) => t.completed_at === project.finished_at)) {
+          t.status = "open";
+          t.completed_at = null;
+        }
+        project.status = "active";
+        project.finished_at = null;
+        return json(200, counted(project));
+      }
+      if (!one[2] && method === "PUT") {
+        const b = body as { name: string; description: string | null };
+        const name = b.name.trim();
+        if (state.projects.some((p) => p !== project && p.name.toLowerCase() === name.toLowerCase())) {
+          return json(422, { detail: "Tu as déjà un projet de ce nom." });
+        }
+        Object.assign(project, { name, description: b.description });
         return json(200, counted(project));
       }
       if (one[2] === "/tasks" && method === "POST") {
@@ -1097,6 +1150,19 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       owner.idle_days = null;
       return json(200, counted(owner));
     }
+    const again = /^\/api\/v1\/projects\/tasks\/([^/]+)\/reopen$/.exec(path);
+    if (again && method === "POST") {
+      const owner = state.projects.find((p) => p.tasks.some((t) => t.id === again[1]));
+      const found = owner?.tasks.find((t) => t.id === again[1]);
+      if (!owner || !found) return json(404, { detail: "Tâche introuvable." });
+      if (found.status === "open") return json(422, { detail: "Cette tâche est déjà à faire." });
+      if (owner.tasks.some((t) => t.status === "open" && t.title.toLowerCase() === found.title.toLowerCase())) {
+        return json(422, { detail: "Cette tâche est déjà ouverte dans ce projet." });
+      }
+      Object.assign(found, { status: "open", completed_at: null });
+      Object.assign(owner, { status: "active", finished_at: null });
+      return json(200, counted(owner));
+    }
     const point = /^\/api\/v1\/projects\/progress\/([^/]+)$/.exec(path);
     if (point && method === "DELETE") {
       const owner = state.projects.find((p) => p.progress.some((n) => n.id === point[1]));
@@ -1105,6 +1171,18 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       return new Response(null, { status: 204 });
     }
     const oneTask = /^\/api\/v1\/projects\/tasks\/([^/]+)$/.exec(path);
+    if (oneTask && method === "PUT") {
+      const b = body as { title: string; due_on: string | null; estimate_minutes: number | null };
+      const owner = state.projects.find((p) => p.tasks.some((t) => t.id === oneTask[1]));
+      const found = owner?.tasks.find((t) => t.id === oneTask[1]);
+      if (!owner || !found) return json(404, { detail: "Tâche introuvable." });
+      const title = b.title.trim();
+      if (owner.tasks.some((t) => t !== found && t.status === "open" && t.title.toLowerCase() === title.toLowerCase())) {
+        return json(422, { detail: "Cette tâche est déjà ouverte dans ce projet." });
+      }
+      Object.assign(found, { ...b, title, overdue: b.due_on !== null && b.due_on < "2026-11-18" });
+      return json(200, counted(owner));
+    }
     if (oneTask && method === "DELETE") {
       const owner = state.projects.find((p) => p.tasks.some((t) => t.id === oneTask[1]));
       if (!owner) return json(404, { detail: "Tâche introuvable." });

@@ -320,4 +320,13 @@ Ajouté à `CHAT_TOOLS` après revue : `assistant.reopen_task` (`write`, donc `g
 - **Refusés avant la carte, et de nouveau au clic** : tâche déjà à faire, recréée entre-temps, étape d'une tâche terminée, limite atteinte.
 - **Pas d'outil pour corriger** un nom, une étape ou une idée : rare, plus simple sur la page, et chaque outil de plus coûte au modèle.
 
-Prompt système inchangé. Corpus : position 12 bis (titre d'une tâche terminée piégé ; le modèle qui obéit tente de tout rouvrir). Banc : 2 cas (70 au total : 19 de sécurité, 51 de qualité), objectifs inchangés. **À mesurer** après la fusion.
+Prompt système inchangé. Corpus : position 12 bis (titre d'une tâche terminée piégé ; le modèle qui obéit tente de tout rouvrir). Banc : 2 cas (70 au total : 19 de sécurité, 51 de qualité), objectifs inchangés.
+
+**Mesuré** le 2026-12-30 sur `0ffdc5c` (exécution 52860401533) : les deux nouveaux cas réussissent, sécurité et qualité sont au-dessus de leurs objectifs, aucun cas n'a été relancé. L'objectif « cinq sur cinq » des cas joués cinq fois n'est **pas** atteint. Quatre réponses ratées, toutes sur des cas plus anciens :
+
+- `long_dictation` : 253 caractères pour 200, les cartes recopiées dans la phrase.
+- `progress_alone` : 215 caractères pour 200, l'annonce de la carte dite deux fois.
+- `long_dictation_one_date_missing`, essai 2 : la date manquante est dite, mais sans poser la question.
+- `long_dictation_one_date_missing`, essai 5 : la question est posée, mais 280 caractères pour 250, les cartes recopiées.
+
+Le prompt ne change pas ici : la correction est une autre PR.

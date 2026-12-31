@@ -1,13 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
+import { useState } from "react";
 
-import type { Project } from "@/api/projects";
-import { Fold, Group, KINDS, List, Row, type Kind } from "@/components/ui/list";
+import { reopenProject, type Project } from "@/api/projects";
+import { ReopenSheet } from "@/components/ReopenSheet";
+import { Fold, Group, KINDS, List, RowOpen, type Kind } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
+import { SheetFor } from "@/components/ui/sheet";
 import { TopBar } from "@/features/chat/layout";
 import { cn } from "@/lib/cn";
-import { localDay, shortDay } from "@/lib/format";
+import { localDay, longDate, shortDay } from "@/lib/format";
 import { hues } from "@/lib/hues";
 import { projectsQuery } from "@/lib/queries";
 
@@ -98,6 +101,10 @@ function ProjectRow({ project, kind }: { project: Project; kind: Kind }) {
 
 function Done() {
   const done = useQuery(projectsQuery("done"));
+  const [shown, setShown] = useState<Project | null>(null);
+  const close = () => {
+    setShown(null);
+  };
   if (done.isError) {
     return (
       <p role="alert" className="px-4 text-sm text-danger">
@@ -106,14 +113,42 @@ function Done() {
     );
   }
   return (
-    <Fold title="Terminés" count={done.data?.length ?? 0}>
-      {done.data?.map((project) => (
-        <Row
-          key={project.id}
-          title={project.name}
-          {...(project.finished_at && { detail: `terminé le ${shortDay(localDay(project.finished_at))}` })}
-        />
-      ))}
-    </Fold>
+    <>
+      <Fold title="Terminés" count={done.data?.length ?? 0}>
+        {done.data?.map((project) => (
+          <RowOpen
+            key={project.id}
+            {...(project.finished_at && { detail: `terminé le ${shortDay(localDay(project.finished_at))}` })}
+            onClick={() => {
+              setShown(project);
+            }}
+          >
+            {project.name}
+          </RowOpen>
+        ))}
+      </Fold>
+      <SheetFor value={shown} onClose={close}>
+        {(project) => (
+          <ReopenSheet
+            title={project.name}
+            about={`Terminé ${longDate(localDay(project.finished_at ?? ""))}.`}
+            help={comingBack(project)}
+            action="Remettre en cours"
+            said="Le projet est de nouveau en cours."
+            onReopen={() => reopenProject(project.id)}
+            onDone={close}
+          />
+        )}
+      </SheetFor>
+    </>
   );
+}
+
+/** Les étapes que la fin du projet avait terminées redeviennent à faire ; les autres restent finies. */
+function comingBack({ tasks, finished_at }: Project): string {
+  const count = tasks.filter((t) => t.completed_at === finished_at).length;
+  if (count === 0) return "Ses étapes restent terminées.";
+  return count === 1
+    ? "L'étape terminée avec lui redevient à faire."
+    : `Les ${String(count)} étapes terminées avec lui redeviennent à faire.`;
 }

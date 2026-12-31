@@ -4,7 +4,7 @@
  * a l'agenda. Le cadre du jour se donne en le disant a Lorakus (carte de confirmation) ; ici,
  * on peut seulement l'effacer.
  */
-import { ApiError, api, type Schemas } from "./client";
+import { ApiError, RefusedError, api, type Schemas } from "./client";
 
 export type Today = Schemas["TodayOut"];
 export type AgendaEntry = Schemas["AgendaEntryOut"];
@@ -41,7 +41,7 @@ export async function clearDay(day: string): Promise<void> {
   }
 }
 
-/** Termine une tâche et ses étapes, pour de bon ; `actualMinutes` : le temps passé, s'il est donné. */
+/** Termine une tâche et ses étapes ; `actualMinutes` : le temps passé, s'il est donné. */
 export async function completeTask(id: string, actualMinutes: number | null): Promise<void> {
   const { response, error } = await api.POST("/api/v1/planning/tasks/{task_id}/complete", {
     params: { path: { task_id: id } },
@@ -50,4 +50,15 @@ export async function completeTask(id: string, actualMinutes: number | null): Pr
   if (!response.ok) {
     throw new ApiError(response.status, error);
   }
+}
+
+/** Remet à faire une tâche terminée par erreur, avec les étapes terminées en même temps (D-AH). */
+export async function reopenTask(id: string): Promise<void> {
+  const { response, error } = await api.POST("/api/v1/planning/tasks/{task_id}/reopen", {
+    params: { path: { task_id: id } },
+  });
+  if (response.ok) return;
+  const detail = (error as { detail?: unknown } | undefined)?.detail;
+  if (response.status === 422 && typeof detail === "string") throw new RefusedError(detail);
+  throw new ApiError(response.status, error);
 }

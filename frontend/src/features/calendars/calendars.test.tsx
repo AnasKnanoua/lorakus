@@ -63,7 +63,7 @@ describe("calendriers", () => {
     await user.click(screen.getByRole("button", { name: "Ajouter" }));
 
     expect(await screen.findByRole("button", { name: "Cours METU Première lecture en cours" })).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent("Calendrier ajouté");
+    expect(screen.getByText("Calendrier ajouté")).toBeVisible();
     expect(screen.queryByRole("dialog")).toBeNull();
     // Rouverte, la feuille est vide.
     await user.click(screen.getByRole("button", { name: "Calendrier" }));

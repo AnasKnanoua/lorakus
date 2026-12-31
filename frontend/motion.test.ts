@@ -30,7 +30,12 @@ const replaced = [...reduced.matchAll(/([^{}]+)\{[^{}]*?animation-name:([^;]+);/
 
 describe("« Réduire les animations »", () => {
   it("trouve les classes dont l'animation est remplacée", () => {
-    expect(replaced.map(({ name }) => name).sort()).toEqual(["animate-fade-up", "toast"]);
+    expect(replaced.map(({ name }) => name).sort()).toEqual(["animate-fade-up"]);
+  });
+
+  it("le mot du bas s'estompe sans monter ni descendre", () => {
+    expect(reduced).toMatch(/\.toast \{\s*transition-property: opacity;/);
+    expect(reduced).toMatch(/\.toast\[data-state="closed"\] \{\s*transform: none;/);
   });
 
   it.each(replaced)("$name garde autant d'animations, et ne sort que si elle sortait déjà", ({ name, names }) => {

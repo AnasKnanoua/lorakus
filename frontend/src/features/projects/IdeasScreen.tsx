@@ -2,7 +2,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
-import { addProject, archiveIdea, removeIdea, type Idea } from "@/api/projects";
+import { addProject, archiveIdea, removeIdea, updateIdea, type Idea } from "@/api/projects";
+import { failureText } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Fold, List, Row, RowOpen } from "@/components/ui/list";
@@ -10,11 +11,13 @@ import { Page } from "@/components/ui/page";
 import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { TopBar } from "@/features/chat/layout";
+import { SpokenForm } from "@/features/speech/SpokenForm";
 import { ideasQuery } from "@/lib/queries";
 
 import { Alert, Loaded, useRefresh } from "./shared";
 
 const MAX_NAME = 80;
+const MAX_IDEA = 500; // la limite du serveur
 
 /** Idées (PR 51, D-AC) : la liste, sans bouton à chaque ligne ; toucher une idée dit quoi en faire. */
 export function IdeasScreen() {
@@ -66,6 +69,7 @@ export function IdeasScreen() {
 function IdeaSheet({ idea, onDone }: { idea: Idea; onDone: () => void }) {
   const refresh = useRefresh();
   const [naming, setNaming] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const archive = useMutation({
     mutationFn: () => archiveIdea(idea.id),
@@ -75,6 +79,7 @@ function IdeaSheet({ idea, onDone }: { idea: Idea; onDone: () => void }) {
     },
   });
   if (naming) return <NameProject idea={idea} />;
+  if (editing) return <EditIdea idea={idea} onDone={onDone} />;
   return (
     <Sheet title="Idée" hideTitle>
       {/* Une idée peut faire un paragraphe : du texte, pas un titre. */}
@@ -87,16 +92,25 @@ function IdeaSheet({ idea, onDone }: { idea: Idea; onDone: () => void }) {
       >
         En faire un projet
       </Button>
-      <Button
-        variant="secondary"
-        className="mt-2.5 w-full"
-        disabled={archive.isPending}
-        onClick={() => {
-          archive.mutate();
-        }}
-      >
-        Archiver
-      </Button>
+      <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+        <Button
+          variant="secondary"
+          disabled={archive.isPending}
+          onClick={() => {
+            archive.mutate();
+          }}
+        >
+          Archiver
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setEditing(true);
+          }}
+        >
+          Modifier
+        </Button>
+      </div>
       <Button
         variant="danger-quiet"
         className="mt-2.5 w-full"
@@ -117,6 +131,43 @@ function IdeaSheet({ idea, onDone }: { idea: Idea; onDone: () => void }) {
           await removeIdea(idea.id);
           onDone();
           void refresh();
+        }}
+      />
+    </Sheet>
+  );
+}
+
+/** Corriger une idée : le même champ que pour la noter, dictée comprise. */
+function EditIdea({ idea, onDone }: { idea: Idea; onDone: () => void }) {
+  const refresh = useRefresh();
+  const [text, setText] = useState(idea.text);
+  const [error, setError] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => updateIdea(idea.id, text.trim()),
+    onSuccess: async () => {
+      onDone();
+      await refresh();
+    },
+    onError: (failure) => {
+      setError(failureText(failure));
+    },
+  });
+  return (
+    <Sheet title="Modifier l'idée" hideTitle>
+      <SpokenForm
+        label="Ton idée"
+        max={MAX_IDEA}
+        text={text}
+        onText={(words) => {
+          setText(words);
+          setError(null);
+        }}
+        error={error}
+        onError={setError}
+        busy={save.isPending}
+        action="Enregistrer"
+        onSubmit={() => {
+          save.mutate();
         }}
       />
     </Sheet>

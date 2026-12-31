@@ -120,6 +120,10 @@ export function Sheet({
         role={alert ? "alertdialog" : "dialog"}
         {...(description ? {} : { "aria-describedby": undefined })}
         onFocus={onFocus}
+        onCloseAutoFocus={(event) => {
+          // Le focus est déjà parti ailleurs (« Annuler », Notice.tsx) : il y reste.
+          if (document.activeElement !== document.body) event.preventDefault();
+        }}
         onEscapeKeyDown={orAsk}
         onPointerDownOutside={orAsk}
         className="sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92dvh] max-w-lg overflow-y-auto overscroll-contain rounded-t-sheet bg-raised px-5 pt-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:top-[15%] sm:bottom-auto sm:max-h-[75dvh] sm:rounded-sheet"

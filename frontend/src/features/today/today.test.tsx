@@ -174,7 +174,7 @@ describe("ma journée", () => {
 
     await user.click(await screen.findByRole("button", { name: "Terminer Rapport" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Terminer « Rapport » ?" }));
-    expect(sheet.getByText("Pour de bon. Ça t'a pris combien de temps ?")).toBeVisible();
+    expect(sheet.getByText("Ça t'a pris combien de temps ?")).toBeVisible();
     expect(posts()).toEqual([]);
     await user.click(sheet.getByRole("button", { name: "1 h 30" }));
     await user.click(sheet.getByRole("button", { name: "Terminer" }));
@@ -185,6 +185,34 @@ describe("ma journée", () => {
     expect(posts().map((r) => [r.path, r.body])).toEqual([
       ["/api/v1/planning/tasks/t2/complete", { actual_minutes: 90 }],
     ]);
+  });
+
+  it("« Annuler » remet la tâche là où elle était, sur une autre page comprise", async () => {
+    const api = installFakeApi({ loggedIn: true, today: FULL });
+    renderApp("/today");
+    const user = userEvent.setup();
+    const finish = async () => {
+      await user.click(await screen.findByRole("button", { name: "Terminer Rapport" }));
+      await user.click(await screen.findByRole("button", { name: "Terminer" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("button", { name: "Terminer Rapport" })).toBeNull();
+      });
+      expect(screen.getByText("Terminé : Rapport")).toBeVisible();
+    };
+    await finish();
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(await screen.findByText("C'est de nouveau à faire.")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Terminer Rapport" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Annuler" })).toBeNull();
+
+    await finish();
+    await user.click(within(screen.getByRole("navigation", { name: "Aller à" })).getByRole("link", { name: "Mes choses" }));
+    await screen.findByRole("heading", { level: 1, name: "Mes choses" });
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(await screen.findByText("C'est de nouveau à faire.")).toBeVisible();
+    expect(api.requests.filter((r) => r.path.endsWith("/reopen")).map((r) => r.path)).toEqual(
+      Array(2).fill("/api/v1/planning/tasks/t2/reopen"),
+    );
   });
 
   it("dit combien d'étapes se terminent avec la tâche", async () => {
@@ -199,7 +227,7 @@ describe("ma journée", () => {
     const ask = async (title: string) => {
       await user.click(await screen.findByRole("button", { name: "2 en retard" }));
       await user.click(await screen.findByRole("button", { name: `Terminer ${title}` }));
-      const words = within(await screen.findByRole("dialog", { name: `Terminer « ${title} » ?` })).getByText(/^Pour de bon/);
+      const words = within(await screen.findByRole("dialog", { name: `Terminer « ${title} » ?` })).getByText(/combien de temps/);
       const said = words.textContent;
       await user.keyboard("{Escape}");
       return said;
@@ -211,8 +239,8 @@ describe("ma journée", () => {
       expect.stringMatching(/^Maquette Site : version 2/),
     ]);
     await user.keyboard("{Escape}");
-    expect(await ask("Choisir un nom")).toBe("Pour de bon, avec l'étape qui reste. Ça t'a pris combien de temps ?");
-    expect(await ask("Maquette")).toBe("Pour de bon, avec les 3 étapes qui restent. Ça t'a pris combien de temps ?");
+    expect(await ask("Choisir un nom")).toBe("L'étape qui reste aussi. Ça t'a pris combien de temps ?");
+    expect(await ask("Maquette")).toBe("Les 3 étapes qui restent aussi. Ça t'a pris combien de temps ?");
   });
 
   it("un échec se dit, et la tâche reste", async () => {
@@ -223,7 +251,7 @@ describe("ma journée", () => {
     await user.click(screen.getByText("À finir un autre jour"));
     await user.click(screen.getByRole("button", { name: "Terminer Courses" })); // inconnue du faux serveur
     await user.click(await screen.findByRole("button", { name: "Terminer" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ça n'a pas marché. Réessaie.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tâche inconnue."); // la phrase du serveur
     expect(screen.getByRole("dialog")).toBeVisible();
   });
 

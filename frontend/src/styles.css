@@ -371,20 +371,24 @@
   }
 }
 
-/* Mot en bas de l'ecran (« Idee notee ») : il redescend par ou il est monte, avant de disparaitre. */
+/*
+ * Mot en bas de l'ecran (components/Notice.tsx) : il redescend par ou il est monte. Une transition : on
+ * peut le reprendre en route, et il reste tant que le clavier ou la souris est dessus.
+ */
 .toast {
-  animation:
-    toast-in 240ms var(--ease-enter),
-    toast-out 160ms var(--ease-enter) 2340ms forwards;
+  view-transition-name: notice; /* il reste en place pendant que la page glisse */
+  transition:
+    transform 240ms var(--ease-enter),
+    opacity 240ms var(--ease-enter);
 }
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(1.5rem);
-  }
+.toast[data-state="closed"] {
+  opacity: 0;
+  transform: translateY(1.5rem);
+  transition-duration: 160ms;
+  pointer-events: none;
 }
-@keyframes toast-out {
-  to {
+@starting-style {
+  .toast {
     opacity: 0;
     transform: translateY(1.5rem);
   }
@@ -481,7 +485,16 @@ html:active-view-transition-type(back)::view-transition-new(page) {
     animation-name: fade-in;
   }
   .toast {
-    animation-name: fade-in, fade-out;
+    transition-property: opacity;
+  }
+  .toast[data-state="closed"] {
+    transform: none;
+  }
+  @starting-style {
+    .toast {
+      opacity: 0;
+      transform: none;
+    }
   }
   .scrim,
   .sheet {

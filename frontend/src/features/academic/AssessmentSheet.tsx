@@ -1,31 +1,34 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 
 import {
   AcademicRefusedError,
   completeAssessment,
   removeAssessment,
+  reopenAssessment,
   updateAssessment,
   type Assessment,
   type AssessmentKind,
 } from "@/api/academic";
 import { DateSheet } from "@/components/DateSheet";
 import { FinishSheet } from "@/components/FinishSheet";
+import { ReopenSheet } from "@/components/ReopenSheet";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Choice, Choices } from "@/components/ui/choice";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { cn } from "@/lib/cn";
-import { duration, hoursToMinutes, longDate, minutesToHours, relativeDay, weight } from "@/lib/format";
+import { duration, hoursToMinutes, localDay, longDate, minutesToHours, relativeDay, weight } from "@/lib/format";
 
 export interface OpenAssessment {
   item: Assessment;
-  step: "about" | "finish" | "edit";
+  step: "about" | "finish" | "edit" | "done";
 }
 
-/** Un devoir ou un examen touché : ce qu'on en sait, puis finir, modifier ou supprimer. */
+/** Un devoir ou un examen touché : ce qu'on en sait, puis finir, modifier ou supprimer. Terminé, il se rouvre. */
 export function AssessmentSheet({
   shown,
   onShow,
@@ -41,10 +44,21 @@ export function AssessmentSheet({
       {({ item, step }) => {
         if (step === "about") return <About item={item} onShow={onShow} />;
         if (step === "edit") return <Edit item={item} onDone={close} />;
+        if (step === "done") {
+          return (
+            <ReopenSheet
+              title={item.title}
+              about={`${item.course_name}. Terminé ${longDate(localDay(item.completed_at ?? ""))}.`}
+              onReopen={() => reopenAssessment(item.id)}
+              onDone={close}
+            />
+          );
+        }
         return (
           <FinishSheet
             title={item.title}
             onFinish={(minutes) => completeAssessment(item.id, minutes)}
+            onUndo={() => reopenAssessment(item.id)}
             onDone={close}
           />
         );
@@ -250,33 +264,6 @@ function KindChoice({ kind, onChange }: { kind: AssessmentKind; onChange: (kind:
           {key === "exam" ? "Examen" : "Devoir"}
         </Chip>
       ))}
-    </div>
-  );
-}
-
-/** Un champ, son nom au-dessus et, s'il est refusé, la raison dessous. */
-function Field({
-  label,
-  error = false,
-  children,
-}: {
-  label: string;
-  error?: string | false;
-  children: (id: string, described: { "aria-invalid"?: true; "aria-describedby"?: string }) => ReactNode;
-}) {
-  const id = useId();
-  const errorId = useId();
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm text-ink-muted">
-        {label}
-      </label>
-      {children(id, error ? { "aria-invalid": true, "aria-describedby": errorId } : {})}
-      {error && (
-        <p id={errorId} role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
     </div>
   );
 }

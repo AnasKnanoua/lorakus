@@ -3,7 +3,7 @@
  * viennent du serveur, calcules dans le fuseau du compte : la page ne devine pas quel jour il
  * est chez l'utilisateur.
  */
-import { ApiError, ModuleDisabledError, api, type Schemas } from "./client";
+import { ApiError, ModuleDisabledError, RefusedError, api, type Schemas } from "./client";
 
 export type Course = Schemas["CourseOut"];
 export type Assessment = Schemas["AssessmentOut"];
@@ -27,7 +27,7 @@ export class AcademicDisabledError extends ModuleDisabledError {
 }
 
 /** Refus lisible renvoye par le serveur (doublon, date invraisemblable, limite...). */
-export class AcademicRefusedError extends Error {
+export class AcademicRefusedError extends RefusedError {
   constructor(message: string) {
     super(message);
     this.name = "AcademicRefusedError";
@@ -124,6 +124,15 @@ export async function completeAssessment(id: string, actualMinutes: number | nul
     throw refused(response.status, error);
   }
   return data;
+}
+
+export async function reopenAssessment(id: string): Promise<void> {
+  const { response, error } = await api.POST("/api/v1/academic/assessments/{assessment_id}/reopen", {
+    params: { path: { assessment_id: id } },
+  });
+  if (!response.ok) {
+    throw refused(response.status, error);
+  }
 }
 
 export async function removeAssessment(id: string): Promise<void> {

@@ -230,7 +230,7 @@ describe("j'ai fini", () => {
     await heading(/Commence maintenant/);
     await user.click(button("J'ai fini"));
     expect(await heading("Terminer « CSEC507 : rapport » ?")).toHaveFocus();
-    expect(screen.getByText(/pour de bon, avec ses 2 étapes restantes\./)).toBeVisible();
+    expect(screen.getByText(/termine la tâche, avec ses 2 étapes restantes\./)).toBeVisible();
     expect(posts(state)).toEqual([]);
     expect((await axe.run(document.body)).violations).toEqual([]);
     await user.click(button("Pas encore fini"));
@@ -251,6 +251,18 @@ describe("j'ai fini", () => {
     expect(await heading("C'est terminé. Bravo.")).toBeVisible();
     const sent = state.requests.filter((r) => r.path === "/api/v1/planning/tasks/t1/complete");
     expect(sent.map((r) => r.body)).toEqual([{ actual_minutes: minutes }]);
+  });
+
+  it("« Annuler » rend le rappel et ses réponses", async () => {
+    const { state, user } = arrive();
+    await heading(/Commence maintenant/);
+    await user.click(button("J'ai fini"));
+    await user.click(button("1 h"));
+    await heading("C'est terminé. Bravo.");
+    await user.click(button("Annuler"));
+    expect(await heading(/Commence maintenant/)).toHaveFocus();
+    expect(button("J'ai fini")).toBeVisible();
+    expect(posts(state).at(-1)).toBe("/api/v1/planning/tasks/t1/reopen");
   });
 
   it("une tâche supprimée entre-temps : la page le dit", async () => {

@@ -11,7 +11,7 @@ import {
   type Course,
 } from "@/api/academic";
 import { Button } from "@/components/ui/button";
-import { Card, Fold, Group, List, Row, RowButton, TaskRow, type Kind } from "@/components/ui/list";
+import { Card, Fold, Group, List, Row, RowButton, RowOpen, TaskRow, type Kind } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
 import { Placeholder } from "@/components/ui/placeholder";
 import { Sheet } from "@/components/ui/sheet";
@@ -131,7 +131,11 @@ function Assessments({ open, courses }: { open: Assessment[]; courses: Course[] 
       {group("7 prochains jours", week)}
       {group("Plus tard", later)}
       <div className="flex flex-col gap-3">
-        <Done />
+        <Done
+          onOpen={(item) => {
+            setShown({ item, step: "done" });
+          }}
+        />
         <Courses items={courses} given={given} />
       </div>
       <AssessmentSheet shown={shown} onShow={setShown} />
@@ -139,7 +143,7 @@ function Assessments({ open, courses }: { open: Assessment[]; courses: Course[] 
   );
 }
 
-function Done() {
+function Done({ onOpen }: { onOpen: (item: Assessment) => void }) {
   const done = useQuery(assessmentsQuery("done"));
   if (done.isError) {
     return (
@@ -151,13 +155,17 @@ function Done() {
   return (
     <Fold title="Terminés" count={done.data?.length ?? 0}>
       {done.data?.map((a) => (
-        <Row
+        <RowOpen
           key={a.id}
-          title={a.title}
           detail={[a.course_name, a.completed_at && `terminé le ${shortDay(localDay(a.completed_at))}`]
             .filter(Boolean)
             .join(" · ")}
-        />
+          onClick={() => {
+            onOpen(a);
+          }}
+        >
+          {a.title}
+        </RowOpen>
       ))}
     </Fold>
   );

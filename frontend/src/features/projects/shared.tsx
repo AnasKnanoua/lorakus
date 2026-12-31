@@ -1,18 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
-import { ProjectsDisabledError, ProjectsRefusedError, enableProjects, type Project, type ProjectTask } from "@/api/projects";
+import { failureText } from "@/api/client";
+import { ProjectsDisabledError, enableProjects, type Project, type ProjectTask } from "@/api/projects";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/list";
 
-export function message(error: unknown): string {
-  return error instanceof ProjectsRefusedError ? error.message : "Ça n'a pas marché. Réessaie.";
-}
+/** Clavier ouvert sur un petit téléphone, l'erreur serait sous le bord de la feuille. */
+const reveal = (line: HTMLElement | null) => {
+  line?.scrollIntoView({ block: "nearest" });
+};
 
 export function Alert({ error }: { error: unknown }) {
   return error ? (
-    <p role="alert" className="text-sm text-danger">
-      {message(error)}
+    <p ref={reveal} role="alert" className="text-sm text-danger">
+      {failureText(error)}
     </p>
   ) : null;
 }

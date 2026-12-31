@@ -33,7 +33,7 @@ describe("noter une idée", () => {
     expect(field).toHaveFocus();
     await user.type(field, "Une appli pour réviser{Enter}");
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Idée notée");
+    expect(await screen.findByText("Idée notée")).toBeVisible();
     expect(api.captures).toEqual(["Une appli pour réviser"]);
     expect(api.ideas.map((i) => i.text)).toEqual(["Une appli pour réviser"]);
     await waitFor(() => {
@@ -98,7 +98,7 @@ describe("noter une idée", () => {
 
     await user.type(field, "Idée sans assistant{Enter}");
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Idée notée");
+    expect(await screen.findByText("Idée notée")).toBeVisible();
     expect(api.captures).toEqual(["Idée sans assistant"]);
   });
 
@@ -149,7 +149,7 @@ describe("noter un devoir", () => {
     expect(pick("Cours Statistiques")).toBeVisible();
     await user.keyboard("{Enter}");
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Devoir noté");
+    expect(await screen.findByText("Devoir noté")).toBeVisible();
     expect(posted(api)).toEqual({
       course_id: "c1",
       kind: "assignment",
@@ -263,7 +263,7 @@ it("crée un projet depuis une autre page", async () => {
   const { user, field } = await openCapture();
   await user.click(pick("Projet"));
   await user.type(field, "Appli de recettes{Enter}");
-  expect(await screen.findByRole("status")).toHaveTextContent("Projet créé");
+  expect(await screen.findByText("Projet créé")).toBeVisible();
   expect(state.projects.map((p) => p.name)).toEqual(["Appli de recettes"]);
 });
 
