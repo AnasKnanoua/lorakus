@@ -88,10 +88,12 @@ class ReminderDetailOut(ReminderOut):
 
     `state` : gone (tache supprimee), done (tache terminee), closed (rappel arrete), over
     (plus d'actualite), open. `returns_at` : quand une carte repoussee revient, si elle
-    revient avant son expiration."""
+    revient avant son expiration. `invitation` : une chose proposee pendant le temps libre
+    (D-AK) ; la fermer (« Pas aujourd'hui ») arrete celles de la journee."""
 
     state: CardState
     returns_at: datetime | None
+    invitation: bool
     task: ReminderTaskOut | None
 
 
@@ -188,6 +190,7 @@ def _detail(view: CardDetail) -> ReminderDetailOut:
         created_at=card.created_at,
         state=view.state,
         returns_at=view.returns_at,
+        invitation=view.invitation,
         task=None
         if task is None
         else ReminderTaskOut(

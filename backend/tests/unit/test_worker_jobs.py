@@ -11,6 +11,7 @@ def test_every_periodic_job_is_registered() -> None:
     names = set(registry.jobs)
     assert {
         "signals.dispatch",
+        "signals.free_time",
         "telegram.poll",
         "focus.deadline_watch",
         "focus.briefing",

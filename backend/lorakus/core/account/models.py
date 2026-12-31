@@ -22,4 +22,6 @@ class AccountSettings(Base):
     timezone: Mapped[str] = mapped_column(Text)
     # Une notification au debut de chaque tache d'une journee acceptee (D-AJ, migration 0022).
     planned_starts: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    # Sans journee acceptee : une chose a commencer pendant le temps libre (D-AK, migration 0023).
+    free_time_invites: Mapped[bool] = mapped_column(Boolean, server_default=true())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -5,7 +5,8 @@ Chaque minute, `signals.dispatch` reserve les signaux dont le prochain examen es
 de son utilisateur :
 
 1. verifie que la cause existe encore (module toujours active, tache toujours ouverte ; pour
-   l'annonce d'une tache prevue, tout ce que dit starts.refresh) ;
+   l'annonce d'une tache prevue, tout ce que dit starts.refresh ; pour la proposition du temps
+   libre, free_time.refresh) ;
 2. rassemble ce qu'il faut a la politique (urgence, budget, appareils : ADR 0044) ;
 3. applique la decision : carte (niveau 1), notification (niveau 2), attente, fin, expiration.
 
@@ -36,8 +37,11 @@ from lorakus.core.account.clock import day_bounds, local_today
 from lorakus.core.account.service import user_timezone
 from lorakus.core.modules.models import UserModule
 from lorakus.core.outbound import OutboundError, OutboundHttp, PostResult
+from lorakus.core.signals import free_time
 from lorakus.core.signals.models import (
+    FREE_TIME,
     PLANNED_START,
+    STARTERS,
     InterventionRow,
     PushSubscriptionRow,
     SignalRow,
@@ -216,7 +220,12 @@ async def _surroundings(
     today = local_today(now, tz)
     start, next_day = day_bounds(today, tz)
     others = await promised(session, row.id, "budget")
-    start_row = row.name == PLANNED_START
+    start_row, invite_row = row.name == PLANNED_START, row.name == FREE_TIME
+    told = False
+    if start_row:
+        told = await _told(session, row, now, pushed, chats)
+    elif invite_row:
+        told = await _crowded(session, row, now, pushed, chats)
     # Urgence : seulement pour un signal lie a une tache qui a une echeance (meme calcul que
     # pour juger une reponse a un rappel : postpone.task_urgency).
     context = await task_urgency(session, row, now)
@@ -228,9 +237,12 @@ async def _surroundings(
         devices=pushed if row.name in WEB_PUSH_ONLY else pushed + chats,
         urgency=context.urgency,
         starts_today=await pushes_between(session, start, next_day, "starts") if start_row else 0,
-        told=start_row and await _told(session, row, now, pushed, chats),
+        invites_today=await pushes_between(session, start, next_day, "invites")
+        if invite_row
+        else 0,
+        told=told,
         start_told_at=None
-        if start_row
+        if row.name in STARTERS
         else await told_at(session, row, now - SAME_MOMENT, starts=True),
     )
 
@@ -246,7 +258,7 @@ async def _told(
     others = await session.scalars(
         select(SignalRow).where(
             SignalRow.subject_ref == row.subject_ref,
-            SignalRow.name != PLANNED_START,
+            SignalRow.name.not_in(STARTERS),
             SignalRow.status == "active",
             SignalRow.closed_at.is_(None),
             SignalRow.next_check_at < now + SAME_MOMENT,
@@ -257,14 +269,54 @@ async def _told(
             return True
         if other.next_check_at is None or other.next_check_at > now:
             continue
-        if await _gone(session, other, now) is not None:
-            continue
-        around = await _surroundings(session, other, now, pushed, chats)
-        state = await _state(session, other)
-        decision = decide(state, around, now)
-        if decision.action == "app":  # sa carte nait a cette minute ; et ensuite ?
-            decision = decide(replace(state, level1_at=now), around, now)
-        if decision.action == "push":
+        if await _leaves(session, other, now, pushed, chats):
+            return True
+    return False
+
+
+async def _leaves(
+    session: AsyncSession, other: SignalRow, now: datetime, pushed: int, chats: int
+) -> bool:
+    """La notification de cet autre rappel part-elle a cet instant ?"""
+    if await _gone(session, other, now) is not None:
+        return False
+    around = await _surroundings(session, other, now, pushed, chats)
+    state = await _state(session, other)
+    decision = decide(state, around, now)
+    if decision.action == "app":  # sa carte nait a cette minute ; et ensuite ?
+        decision = decide(replace(state, level1_at=now), around, now)
+    return decision.action == "push"
+
+
+async def _crowded(
+    session: AsyncSession, row: SignalRow, now: datetime, pushed: int, chats: int
+) -> bool:
+    """Un autre rappel, quelle que soit sa tache, est parti il y a moins de SAME_MOMENT, ou part
+    d'ici la : la proposition du temps libre attend. Un signal dit toujours quand il sera examine
+    (`next_check_at`) ; sa decision est donc calculee pour cet instant."""
+    recent = await session.scalar(
+        select(InterventionRow.id)
+        .join(SignalRow, SignalRow.id == InterventionRow.signal_id)
+        .where(
+            InterventionRow.level == 2,
+            InterventionRow.created_at > now - SAME_MOMENT,
+            SignalRow.name.not_in({FREE_TIME, TEST_SIGNAL}),
+        )
+        .limit(1)
+    )
+    if recent is not None:
+        return True
+    others = await session.scalars(
+        select(SignalRow).where(
+            SignalRow.name.not_in({*STARTERS, TEST_SIGNAL}),
+            SignalRow.status == "active",
+            SignalRow.closed_at.is_(None),
+            SignalRow.next_check_at < now + SAME_MOMENT,
+        )
+    )
+    for other in others.all():
+        moment = max(now, other.next_check_at or now)
+        if await _leaves(session, other, moment, pushed, chats):
             return True
     return False
 
@@ -282,6 +334,8 @@ async def _gone(session: AsyncSession, row: SignalRow, now: datetime) -> str | N
         return "subject_gone"
     if row.name == PLANNED_START:
         return await refresh(session, row, now)
+    if row.name == FREE_TIME:
+        return await free_time.refresh(session, row, now)
     return None
 
 
@@ -405,6 +459,8 @@ async def process(
             # Un telephone rallume plus tard ne la recoit pas : « c'est l'heure » serait faux.
             late = (row.snoozed_until or row.not_before) + START_LATE
             ttl = max(1, int((late - now).total_seconds()))
+        elif row.name == FREE_TIME:
+            ttl = int((await free_time.ttl(session, now)).total_seconds())
         row.locked_until = None
         # Notification de test : fini apres l'envoi. Sinon, plus rien a decider (une par cause).
         row.status, row.outcome, row.next_check_at = "done", decision.reason, None

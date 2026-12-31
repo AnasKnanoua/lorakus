@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lorakus.core.account.clock import day_bounds, local_today
 from lorakus.core.account.dates import day_and_time, duration
 from lorakus.core.account.service import planned_starts, user_timezone
-from lorakus.core.planning.days import DayFrame, clear_frame, set_frame
+from lorakus.core.planning.days import DayFrame, clear_frame, day_began, set_frame
 from lorakus.core.planning.models import PlanningDay, Task
 from lorakus.core.planning.planner import (
     ASSUMED_MINUTES,
@@ -52,16 +52,24 @@ from lorakus.core.planning.service import (
 )
 from lorakus.core.planning.today import TodayView, read_day
 from lorakus.core.signals.models import (
+    FREE_TIME,
     PLANNED_START,
     InterventionRow,
     SignalRow,
+    invite_prefix,
     start_prefix,
 )
 from lorakus.core.signals.policy import SAME_MOMENT
-from lorakus.core.signals.service import Fact, SignalDraft, emit, task_ref
+from lorakus.core.signals.service import (
+    Fact,
+    SignalDraft,
+    emit,
+    fact_rows,
+    short_title,
+    task_ref,
+)
 
 MODULE: Final = "core"
-MAX_TITLE: Final = 120  # celui d'un signal
 PLAN: Final = "Ta journée acceptée"
 RULE: Final = (
     "Tu as accepté cette journée : une notification au début de chaque tâche prévue, une seule "
@@ -79,15 +87,10 @@ class Work:
     assumed: bool  # une duree au moins est supposee
 
 
-async def _work(session: AsyncSession, task: TaskView) -> Work:
+async def work_left(session: AsyncSession, task: TaskView) -> Work:
     parts = await open_steps(session, task.id) or [task]
     known = [part.estimate_minutes for part in parts]
     return Work(sum(m or ASSUMED_MINUTES for m in known), not all(known))
-
-
-def _title(task: TaskView) -> str:
-    line = f"C'est l'heure : {task.title}"
-    return line if len(line) <= MAX_TITLE else line[: MAX_TITLE - 1].rstrip() + "…"
 
 
 def draft(
@@ -110,7 +113,7 @@ def draft(
         data_class="personal",
         dedup_key=f"{start_prefix(day)}{task.id}:{start:%Y%m%dT%H%MZ}",
         subject_ref=f"task:{task.id}",
-        title=_title(task),
+        title=short_title(f"C'est l'heure : {task.title}"),
         body=f"{said}. Prévu à {local:%H:%M}.",
         firm_body=said,
         rule=RULE,
@@ -144,7 +147,7 @@ class Before:
         )
 
 
-async def _before(session: AsyncSession, day: date) -> Before:
+async def _before(session: AsyncSession, day: date, tz: ZoneInfo) -> Before:
     rows = (
         await session.execute(
             select(
@@ -158,7 +161,9 @@ async def _before(session: AsyncSession, day: date) -> Before:
             .group_by(SignalRow.id)
         )
     ).all()
-    started: set[uuid.UUID] = set()
+    # « Je commence » d'avant tout accord (proposition du temps libre, « Quoi faire ? ») compris.
+    begun = Task.started_at >= await day_began(session, day, tz)
+    started = set(await session.scalars(select(Task.id).where(begun)))
     told: dict[uuid.UUID, datetime] = {}
     for ref, outcome, _, sent in rows:
         last = cast(datetime | None, sent)  # aucune intervention : jamais annoncee
@@ -195,6 +200,21 @@ async def _forget(session: AsyncSession, day: date, keep: Collection[uuid.UUID] 
     )
 
 
+async def _retire_invites(session: AsyncSession, day: date) -> None:
+    """La journee vient d'etre donnee : plus de proposition du temps libre ce jour-la, cartes
+    comprises (free_time.py)."""
+    await session.execute(
+        update(SignalRow)
+        .where(
+            SignalRow.name == FREE_TIME,
+            SignalRow.dedup_key.startswith(invite_prefix(day), autoescape=True),
+            SignalRow.status.in_(("active", "done")),
+            SignalRow.outcome.is_distinct_from("started"),
+        )
+        .values(status="withdrawn", outcome="day_given", next_check_at=None, locked_until=None)
+    )
+
+
 def first_blocks(view: TodayView) -> dict[uuid.UUID, datetime]:
     """Le debut de chaque tache du plan, a son premier bloc ; une etape compte pour sa tache."""
     found: dict[uuid.UUID, datetime] = {}
@@ -217,6 +237,7 @@ async def accept_day(
     chemin pour accepter une journee (test_planned_starts.py). La ligne du jour est ecrite
     d'abord : deux accords simultanes passent l'un apres l'autre."""
     await set_frame(session, user_id, frame, source_ref=source_ref, ip=ip)
+    await _retire_invites(session, frame.day)
     if frame.end is None:  # jour sans travail
         await _forget(session, frame.day)
         return
@@ -224,7 +245,7 @@ async def accept_day(
     view = await read_day(session, now, frame.day)  # le plan que montre « Ma journee »
     proposed = view.plan.frame is None or view.plan.frame.proposed
     starts = {} if proposed else first_blocks(view)
-    before = await _before(session, frame.day)
+    before = await _before(session, frame.day, tz)
     going_on = {ident for ident, start in starts.items() if before.same_start(ident, start, now)}
     await _forget(session, frame.day, going_on)
     if going_on:  # leur carte et leur « Je commence » restent, jusqu'a la nouvelle fin
@@ -241,7 +262,7 @@ async def accept_day(
         if ident in going_on or ident in before.started:
             continue
         task = view.tasks.get(str(ident)) or await get_task(session, ident)
-        work = await _work(session, task)
+        work = await work_left(session, task)
         agreed = before.agreed or now
         await emit(
             session, user_id, MODULE, draft(task, work, frame.day, start, frame.end, agreed, tz)
@@ -295,14 +316,10 @@ async def refresh(session: AsyncSession, row: SignalRow, now: datetime) -> str |
         task = await get_task(session, ref)
     except TaskNotFoundError:
         return "subject_gone"
-    fresh = draft(
-        task, await _work(session, task), day, row.not_before, row.expires_at, row.created_at, tz
-    )
+    work = await work_left(session, task)
+    fresh = draft(task, work, day, row.not_before, row.expires_at, row.created_at, tz)
     row.title, row.body, row.firm_body = fresh.title, fresh.body, fresh.firm_body
-    row.facts = [
-        {"label": f.label, "value": f.value, "source": f.source, "measured": f.measured}
-        for f in fresh.facts
-    ]
+    row.facts = fact_rows(fresh.facts)
     return None
 
 

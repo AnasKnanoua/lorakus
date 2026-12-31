@@ -31,6 +31,7 @@ const REMINDER: FakeReminderDetail = {
   created_at: "2026-11-23T05:00:00Z",
   state: "open",
   returns_at: null,
+  invitation: false,
   task: TASK,
 };
 
@@ -112,6 +113,26 @@ describe("répondre", () => {
     );
     expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/later`]);
     expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+
+  it("une chose proposée pendant le temps libre se refuse pour la journée", async () => {
+    const { state, user } = arrive({ invitation: true, title: "Tu as du temps : CSEC507", body: "3 h" });
+    await heading("Commence maintenant CSEC507 : rapport");
+    expect((await axe.run(document.body)).violations).toEqual([]);
+    await user.click(button("Pas aujourd'hui"));
+    expect(await heading("D'accord.")).toHaveFocus();
+    expect(screen.getByText("Plus aucune proposition avant demain.")).toBeVisible();
+    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/close`]);
+  });
+
+  it("« Pas aujourd'hui » n'existe ni sur un autre rappel, ni une fois répondu", async () => {
+    const { unmount } = arrive();
+    await heading(/Commence maintenant/);
+    expect(screen.queryByRole("button", { name: "Pas aujourd'hui" })).toBeNull();
+    unmount();
+    arrive({ invitation: true, state: "over" });
+    await heading(/Toujours à faire/);
+    expect(screen.queryByRole("button", { name: "Pas aujourd'hui" })).toBeNull();
   });
 
   it("une autre heure se choisit en un geste, et l'emporte", async () => {

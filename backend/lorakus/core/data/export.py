@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus import __version__
 from lorakus.ai.models import AIUsage
-from lorakus.core.account.service import planned_starts, timezone_name
+from lorakus.core.account.service import free_time_invites, planned_starts, timezone_name
 from lorakus.core.identity.models import ApiKey, AuditEvent, BackupCode, Totp, User
 from lorakus.core.identity.service import CurrentUser, audit
 from lorakus.core.memory.models import MemoryRejection
@@ -124,6 +124,7 @@ class DataExportService:
             )
             tz = await timezone_name(session)
             starts = await planned_starts(session)
+            invites = await free_time_invites(session)
         return {
             "id": user.id,
             "email": row.email,
@@ -134,6 +135,7 @@ class DataExportService:
             "backup_codes_remaining": codes or 0,
             "timezone": tz,
             "planned_starts": starts,
+            "free_time_invites": invites,
         }
 
     async def _module_states(self, user_id: uuid.UUID) -> list[dict[str, Any]]:
@@ -195,6 +197,7 @@ class DataExportService:
                             Task.source_kind,
                             Task.source_ref,
                             Task.created_at,
+                            Task.started_at,
                             Task.completed_at,
                         ).order_by(Task.created_at, Task.id)
                     )

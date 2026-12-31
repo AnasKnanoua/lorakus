@@ -155,6 +155,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/free-time-invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Free Time Invites
+         * @description Relu au moment d'envoyer : coupe, plus rien ne part, une heure deja annoncee comprise.
+         */
+        put: operations["update_free_time_invites_api_v1_account_free_time_invites_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/planned-starts": {
         parameters: {
             query?: never;
@@ -1128,6 +1148,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planning/tasks/{task_id}/started": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Task
+         * @description « Je commence » sans rappel a fermer. Une etape compte pour sa tache entiere.
+         */
+        post: operations["start_task_api_v1_planning_tasks__task_id__started_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/planning/today": {
         parameters: {
             query?: never;
@@ -1659,6 +1699,8 @@ export interface components {
         AccountSettingsOut: {
             /** Default Timezone */
             default_timezone: string;
+            /** Free Time Invites */
+            free_time_invites: boolean;
             /** Planned Starts */
             planned_starts: boolean;
             /** Timezone */
@@ -2371,11 +2413,6 @@ export interface components {
             starts_at: string;
             task: components["schemas"]["TaskOut"];
         };
-        /** PlannedStartsIn */
-        PlannedStartsIn: {
-            /** Enabled */
-            enabled: boolean;
-        };
         /** PreparationOut */
         PreparationOut: {
             /**
@@ -2621,7 +2658,8 @@ export interface components {
          *
          *     `state` : gone (tache supprimee), done (tache terminee), closed (rappel arrete), over
          *     (plus d'actualite), open. `returns_at` : quand une carte repoussee revient, si elle
-         *     revient avant son expiration.
+         *     revient avant son expiration. `invitation` : une chose proposee pendant le temps libre
+         *     (D-AK) ; la fermer (« Pas aujourd'hui ») arrete celles de la journee.
          */
         ReminderDetailOut: {
             /** Body */
@@ -2636,6 +2674,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Invitation */
+            invitation: boolean;
             /** Module */
             module: string;
             /** Returns At */
@@ -2880,6 +2920,11 @@ export interface components {
             tool: string;
             /** Why */
             why: string;
+        };
+        /** SwitchIn */
+        SwitchIn: {
+            /** Enabled */
+            enabled: boolean;
         };
         /**
          * TaskDoneIn
@@ -3565,6 +3610,39 @@ export interface operations {
             };
         };
     };
+    update_free_time_invites_api_v1_account_free_time_invites_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_planned_starts_api_v1_account_planned_starts_put: {
         parameters: {
             query?: never;
@@ -3574,7 +3652,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PlannedStartsIn"];
+                "application/json": components["schemas"]["SwitchIn"];
             };
         };
         responses: {
@@ -5118,6 +5196,35 @@ export interface operations {
         };
     };
     undo_finish_api_v1_planning_tasks__task_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_task_api_v1_planning_tasks__task_id__started_post: {
         parameters: {
             query?: never;
             header?: never;

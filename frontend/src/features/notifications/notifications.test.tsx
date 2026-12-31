@@ -129,6 +129,23 @@ describe("notifications", () => {
     expect((await axe.run(document.body)).violations).toEqual([]);
   });
 
+  it("coupe les propositions du temps libre sans toucher à l'autre réglage", async () => {
+    fakeBrowser();
+    const state = installFakeApi({ loggedIn: true, pushKey: SERVER_PUBLIC });
+    renderApp("/notifications");
+    const user = userEvent.setup();
+    const invites = await screen.findByRole("switch", { name: "Quand tu as du temps libre" });
+    expect(invites).toBeChecked();
+    await user.click(invites);
+    await waitFor(() => {
+      expect(screen.getByRole("switch", { name: "Quand tu as du temps libre" })).not.toBeChecked();
+    });
+    expect(screen.getByRole("switch", { name: "Au début de chaque tâche prévue" })).toBeChecked();
+    expect(state.requests.filter((r) => r.method === "PUT").map((r) => [r.path, r.body])).toEqual([
+      ["/api/v1/account/free-time-invites", { enabled: false }],
+    ]);
+  });
+
   it("dit que le choix n'a pas été enregistré, et le laisse comme avant", async () => {
     fakeBrowser();
     installFakeApi({ loggedIn: true, pushKey: SERVER_PUBLIC, plannedStartsFail: true });

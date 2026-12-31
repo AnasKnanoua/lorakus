@@ -7,6 +7,10 @@
             "title": "Default Timezone",
             "type": "string"
           },
+          "free_time_invites": {
+            "title": "Free Time Invites",
+            "type": "boolean"
+          },
           "planned_starts": {
             "title": "Planned Starts",
             "type": "boolean"
@@ -19,7 +23,8 @@
         "required": [
           "timezone",
           "default_timezone",
-          "planned_starts"
+          "planned_starts",
+          "free_time_invites"
         ],
         "title": "AccountSettingsOut",
         "type": "object"
@@ -1876,20 +1881,6 @@
         "title": "PlanBlockOut",
         "type": "object"
       },
-      "PlannedStartsIn": {
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled"
-        ],
-        "title": "PlannedStartsIn",
-        "type": "object"
-      },
       "PreparationOut": {
         "properties": {
           "day": {
@@ -2503,7 +2494,7 @@
         "type": "object"
       },
       "ReminderDetailOut": {
-        "description": "Un rappel ouvert depuis sa notification : ou il en est, et sa tache.\n\n`state` : gone (tache supprimee), done (tache terminee), closed (rappel arrete), over\n(plus d'actualite), open. `returns_at` : quand une carte repoussee revient, si elle\nrevient avant son expiration.",
+        "description": "Un rappel ouvert depuis sa notification : ou il en est, et sa tache.\n\n`state` : gone (tache supprimee), done (tache terminee), closed (rappel arrete), over\n(plus d'actualite), open. `returns_at` : quand une carte repoussee revient, si elle\nrevient avant son expiration. `invitation` : une chose proposee pendant le temps libre\n(D-AK) ; la fermer (« Pas aujourd'hui ») arrete celles de la journee.",
         "properties": {
           "body": {
             "title": "Body",
@@ -2518,6 +2509,10 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "invitation": {
+            "title": "Invitation",
+            "type": "boolean"
           },
           "module": {
             "title": "Module",
@@ -2574,6 +2569,7 @@
           "created_at",
           "state",
           "returns_at",
+          "invitation",
           "task"
         ],
         "title": "ReminderDetailOut",
@@ -3228,6 +3224,20 @@
           "why"
         ],
         "title": "SuggestedAction",
+        "type": "object"
+      },
+      "SwitchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "SwitchIn",
         "type": "object"
       },
       "TaskDoneIn": {
@@ -4700,6 +4710,48 @@
         ]
       }
     },
+    "/api/v1/account/free-time-invites": {
+      "put": {
+        "description": "Relu au moment d'envoyer : coupe, plus rien ne part, une heure deja annoncee comprise.",
+        "operationId": "update_free_time_invites_api_v1_account_free_time_invites_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Free Time Invites",
+        "tags": [
+          "compte"
+        ]
+      }
+    },
     "/api/v1/account/planned-starts": {
       "put": {
         "description": "Les annonces deja pretes sont relues a leur heure : coupe, aucune ne part ; remis, celles\ndont l'heure est passee ne repartent pas.",
@@ -4708,7 +4760,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlannedStartsIn"
+                "$ref": "#/components/schemas/SwitchIn"
               }
             }
           },
@@ -6713,6 +6765,43 @@
           }
         },
         "summary": "Undo Finish",
+        "tags": [
+          "planning"
+        ]
+      }
+    },
+    "/api/v1/planning/tasks/{task_id}/started": {
+      "post": {
+        "description": "« Je commence » sans rappel a fermer. Une etape compte pour sa tache entiere.",
+        "operationId": "start_task_api_v1_planning_tasks__task_id__started_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Task",
         "tags": [
           "planning"
         ]

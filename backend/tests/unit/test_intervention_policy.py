@@ -13,11 +13,13 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from lorakus.core.account.clock import day_bounds
-from lorakus.core.signals.models import PLANNED_START
+from lorakus.core.signals.models import FREE_TIME, PLANNED_START
 from lorakus.core.signals.policy import (
+    DAILY_INVITE_CEILING,
     DAILY_PUSH_BUDGET,
     DAILY_PUSH_CEILING,
     DAILY_START_CEILING,
+    INVITE_RECHECK,
     LEVEL1_IGNORED_AFTER,
     NO_CARD_DELAY,
     ON_TIME,
@@ -116,7 +118,9 @@ def test_the_list_of_signals_without_card_delay_is_frozen() -> None:
     """Une exception NOMMEE (ADR 0044, D-V) : un signal de plus ici est une decision ecrite.
     Aucun niveau d'urgence n'est assoupli pour elle."""
     assert (
-        frozenset({"revision.daily_session", "core.reminder", "core.planned_start"})
+        frozenset(
+            {"revision.daily_session", "core.reminder", "core.planned_start", "core.free_time"}
+        )
         == NO_CARD_DELAY
     )
     assert {
@@ -144,8 +148,8 @@ def test_the_list_of_signals_outside_the_budget_is_frozen() -> None:
 
 
 def test_the_list_of_signals_never_sent_to_telegram_is_frozen() -> None:
-    """Troisieme choix (D-AJ) : seulement en Web Push, pour ce seul nom."""
-    assert frozenset({"core.planned_start"}) == WEB_PUSH_ONLY
+    """Troisieme choix (D-AJ, D-AK) : seulement en Web Push, pour ces deux noms."""
+    assert frozenset({"core.planned_start", "core.free_time"}) == WEB_PUSH_ONLY
 
 
 def test_an_asked_reminder_comes_on_time_beyond_the_budget() -> None:
@@ -214,6 +218,45 @@ def test_planned_starts_and_reminders_never_hold_each_other_back() -> None:
     assert decide(CARD, many, LATER) == Decision("push", "critical")
     assert decide(ASKED, many, LATER) == Decision("push", "chosen_time")
     assert (DAILY_START_CEILING, PLANNED_START in ON_TIME) == (10, False)
+
+
+# ----------------------------------- une chose proposee pendant le temps libre (D-AK)
+INVITATION = replace(CARD, name=FREE_TIME, level1_at=at(14))
+
+
+def test_an_invitation_leaves_at_once_and_only_once() -> None:
+    fresh = replace(INVITATION, level1_at=None)
+    assert decide(fresh, around(), at(14)) == Decision("app", "new")
+    assert decide(INVITATION, around(), at(14)) == Decision("push", "free_time")
+    assert decide(replace(INVITATION, level2_done=True), around(), at(14)).action != "push"
+
+
+def test_an_invitation_yields_to_any_other_reminder_unless_promised() -> None:
+    told = replace(around(), told=True)
+    waiting = Decision("wait", "other_reminder", at(14) + INVITE_RECHECK)
+    for signal in (INVITATION, replace(INVITATION, level1_at=None)):  # sa carte non plus
+        assert decide(signal, told, at(14)) == waiting
+    later = replace(INVITATION, snoozed_until=at(16), seen_at=at(14, 5))
+    assert decide(later, told, at(15)) == Decision("wait", "postponed", at(16))
+    assert decide(later, told, at(16)) == Decision("push", "postponed_due")
+    last = at(16) + START_LATE  # l'heure promise, ou rien
+    assert decide(later, around(), last - timedelta(seconds=1)).action == "push"
+    assert decide(later, around(), last) == Decision("expire", "too_late")
+
+
+def test_invitations_and_reminders_never_hold_each_other_back() -> None:
+    full = replace(
+        around(level="critical", pushes=DAILY_PUSH_CEILING),
+        starts_today=DAILY_START_CEILING,
+        invites_today=DAILY_INVITE_CEILING - 1,
+    )
+    assert decide(INVITATION, full, at(14)) == Decision("push", "free_time")
+    many = replace(around(level="critical"), invites_today=DAILY_INVITE_CEILING)
+    assert decide(INVITATION, many, at(14)) == Decision("done", "invites_ceiling")
+    assert decide(CARD, many, LATER) == Decision("push", "critical")
+    assert decide(ASKED, many, LATER) == Decision("push", "chosen_time")
+    assert decide(ANNOUNCED, many, at(14)) == Decision("push", "planned")
+    assert (DAILY_INVITE_CEILING, FREE_TIME in ON_TIME) == (3, False)
 
 
 def test_one_task_gives_one_notification_at_a_time() -> None:
@@ -357,6 +400,7 @@ def test_the_policy_is_told_nothing_about_sleep_activity_or_classes() -> None:
         "urgency",
         # Annonce d'une tache prevue (D-AJ) : son compte, et les autres rappels de sa tache.
         "starts_today",
+        "invites_today",
         "told",
         "start_told_at",
     }

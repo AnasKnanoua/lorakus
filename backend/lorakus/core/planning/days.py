@@ -228,6 +228,16 @@ async def current_day(session: AsyncSession, now: datetime, tz: ZoneInfo) -> dat
     return today
 
 
+async def day_began(session: AsyncSession, day: date, tz: ZoneInfo) -> datetime:
+    """L'instant ou ce jour devient le jour en cours : minuit, ou la fin d'une nuit de travail
+    commencee la veille (la reciproque de `current_day`)."""
+    midnight = _at(day, time(0), tz)
+    yesterday = await get_frame(session, day - timedelta(days=1))
+    if yesterday is None or yesterday.end is None:
+        return midnight
+    return max(midnight, yesterday.end)
+
+
 async def set_frame(
     session: AsyncSession,
     user_id: uuid.UUID,

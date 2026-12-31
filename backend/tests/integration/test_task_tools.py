@@ -341,6 +341,7 @@ def test_account_timezone_api(owner: TestClient) -> None:
         "timezone": "Europe/Paris",
         "default_timezone": "Europe/Paris",
         "planned_starts": True,
+        "free_time_invites": True,
     }
     for bad in ("Mars/Olympus", "../etc/passwd", ""):
         assert owner.put("/api/v1/account/timezone", json={"timezone": bad}).status_code == 422

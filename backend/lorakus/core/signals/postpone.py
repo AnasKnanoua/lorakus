@@ -25,6 +25,7 @@ from lorakus.core.account.clock import day_bounds, local_instant, local_today
 from lorakus.core.account.dates import day_and_time
 from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.days import current_day, get_frame
+from lorakus.core.planning.proposal import last_start, rests
 from lorakus.core.planning.service import (
     AgendaView,
     TaskNotFoundError,
@@ -34,12 +35,15 @@ from lorakus.core.planning.service import (
 )
 from lorakus.core.signals.later import Later, choose, last_moment
 from lorakus.core.signals.models import (
+    FREE_TIME,
     PLANNED_START,
+    STARTERS,
     InterventionRow,
     PushSubscriptionRow,
     SignalRow,
 )
 from lorakus.core.signals.policy import (
+    DAILY_INVITE_CEILING,
     DAILY_PUSH_BUDGET,
     DAILY_PUSH_CEILING,
     DAILY_START_CEILING,
@@ -90,17 +94,18 @@ async def task_urgency(session: AsyncSession, row: SignalRow, now: datetime) -> 
 
 
 # ------------------------------------------------------------------- budget
-# Trois comptes distincts : les 3 du jour, le plafond de 10 (les 3 compris), et les annonces du
-# plan, qui n'entrent dans aucun des deux (D-AJ).
-Lane = Literal["budget", "ceiling", "starts"]
+# Quatre comptes distincts : les 3 du jour, le plafond de 10 (les 3 compris), puis les annonces du
+# plan (D-AJ) et les propositions du temps libre (D-AK), qui n'entrent dans aucun des deux.
+Lane = Literal["budget", "ceiling", "starts", "invites"]
 
 
 async def pushes_between(session: AsyncSession, start: datetime, end: datetime, lane: Lane) -> int:
     """Notifications de ce compte parties dans [start, end[ (celles de test ne comptent pas)."""
     counted = {
-        "budget": SignalRow.name.not_in({TEST_SIGNAL, PLANNED_START, *ON_TIME}),
-        "ceiling": SignalRow.name.not_in({TEST_SIGNAL, PLANNED_START}),
+        "budget": SignalRow.name.not_in({TEST_SIGNAL, *STARTERS, *ON_TIME}),
+        "ceiling": SignalRow.name.not_in({TEST_SIGNAL, *STARTERS}),
         "starts": SignalRow.name == PLANNED_START,
+        "invites": SignalRow.name == FREE_TIME,
     }[lane]
     count = await session.scalar(
         select(func.count())
@@ -132,14 +137,13 @@ async def promised(session: AsyncSession, but: uuid.UUID, lane: Lane) -> list[da
     apres un « Plus tard », les rappels demandes a une heure, les taches du plan accepte.
     Chacune dans son compte."""
     waiting = {
-        "budget": and_(
-            SignalRow.postponements > 0, SignalRow.name.not_in({PLANNED_START, *ON_TIME})
-        ),
+        "budget": and_(SignalRow.postponements > 0, SignalRow.name.not_in({*STARTERS, *ON_TIME})),
         "ceiling": and_(
             or_(SignalRow.postponements > 0, SignalRow.name.in_(ON_TIME)),
-            SignalRow.name != PLANNED_START,
+            SignalRow.name.not_in(STARTERS),
         ),
         "starts": SignalRow.name == PLANNED_START,
+        "invites": and_(SignalRow.postponements > 0, SignalRow.name == FREE_TIME),
     }[lane]
     rows = await session.scalars(
         select(SignalRow.next_check_at).where(
@@ -182,8 +186,8 @@ async def _promise(
     if not devices and (row.name in WEB_PUSH_ONLY or await notify_chat(session) is None):
         return "postponed_no_device"
     task, moment = context.task, at
-    # L'annonce d'une tache prevue ne vaut que ce jour-la : pas de place, pas de lendemain.
-    only_then = row.name == PLANNED_START
+    # Ces deux-la ne valent que ce jour-la : pas de place, pas de lendemain.
+    only_then = row.name in STARTERS
     while moment <= last_moment(row.expires_at):
         start, following = day_bounds(local_today(moment, context.tz), context.tz)
         critical = (
@@ -196,7 +200,11 @@ async def _promise(
         # Le plafond compte tout ; le budget, seulement ce qui y entre.
         limits: dict[Lane, int] = {"ceiling": DAILY_PUSH_CEILING}
         if only_then:
-            limits = {"starts": DAILY_START_CEILING}
+            limits = (
+                {"starts": DAILY_START_CEILING}
+                if row.name == PLANNED_START
+                else {"invites": DAILY_INVITE_CEILING}
+            )
         elif not critical and row.name not in ON_TIME:
             limits["budget"] = DAILY_PUSH_BUDGET
         for lane, limit in limits.items():
@@ -235,18 +243,24 @@ async def propose(
     """L'heure choisie par Lorakus pour ce rappel."""
     tz = context.tz
     days = (local_today(row.expires_at, tz) - context.today).days + 1
+    agenda = await agenda_for_days(session, context.today, days, tz)
+    # Une proposition du temps libre garde ses heures (free_time.py).
+    invite = row.name == FREE_TIME
     return choose(
         now,
         row.expires_at,
         context.due_end,
         context.task.estimate_minutes if context.task is not None else None,
-        await agenda_for_days(session, context.today, days, tz),
+        agenda,
         await get_frame(session, await current_day(session, now, tz)),
         [
             *await promised(session, row.id, "ceiling"),
             *await promised(session, row.id, "starts"),
+            *await promised(session, row.id, "invites"),
         ],
         has_task=context.task is not None,
+        avoid=rests(context.today, tz, agenda) if invite else (),
+        latest=last_start(context.today, tz) if invite else None,
     )
 
 

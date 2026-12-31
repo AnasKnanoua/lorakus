@@ -7,8 +7,8 @@ toutes les 10 minutes, et une notification de l'ancienne date pourrait partir en
 Seulement les tables des signaux ici (aucun service) : le planning l'appelle, alors que les
 services des signaux lisent deja le planning.
 
-L'annonce du debut d'une tache prevue (`core.planned_start`) n'est pas concernee : elle vaut pour
-une heure acceptee aujourd'hui, pas pour une echeance.
+L'annonce du debut d'une tache prevue (`core.planned_start`) et la proposition du temps libre
+(`core.free_time`) ne sont pas concernees : elles valent pour maintenant, pas pour une echeance.
 """
 
 import uuid
@@ -18,7 +18,7 @@ from datetime import datetime
 from sqlalchemy import Text, cast, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lorakus.core.signals.models import PLANNED_START, InterventionRow, SignalRow
+from lorakus.core.signals.models import STARTERS, InterventionRow, SignalRow
 
 DEADLINE_MOVED = "deadline_moved"
 
@@ -33,7 +33,7 @@ async def retire_task_reminders(session: AsyncSession, task_id: uuid.UUID) -> in
         update(SignalRow)
         .where(
             SignalRow.subject_ref == f"task:{task_id}",
-            SignalRow.name != PLANNED_START,
+            SignalRow.name.not_in(STARTERS),
             SignalRow.status.in_(("active", "done")),
         )
         .values(
@@ -60,7 +60,7 @@ async def shown_task_reminders(
         )
         .where(
             SignalRow.subject_ref == f"task:{task_id}",
-            SignalRow.name != PLANNED_START,
+            SignalRow.name.not_in(STARTERS),
             SignalRow.status.in_(("active", "done")),
             SignalRow.closed_at.is_(None),
             SignalRow.expires_at > now,

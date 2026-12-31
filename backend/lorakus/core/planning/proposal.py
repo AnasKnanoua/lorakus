@@ -100,6 +100,38 @@ def _meals(day: date, tz: ZoneInfo) -> list[Pause]:
     return [Pause("meal", _at(day, start, tz), _at(day, end, tz)) for start, end in MEALS]
 
 
+def closing(day: date, tz: ZoneInfo) -> datetime:
+    """La fin des heures de la regle 1, ce jour-la."""
+    return _at(day, CLOSES, tz)
+
+
+def last_start(day: date, tz: ZoneInfo) -> datetime:
+    return _at(day, LATEST_START, tz)
+
+
+def rests(day: date, tz: ZoneInfo, agenda: Sequence[AgendaView]) -> list[Interval]:
+    """Les repas de ce jour, et la demi-heure qui suit chaque creneau de l'agenda."""
+    events = busy_intervals(agenda, Interval(_at(day, OPENS, tz), closing(day, tz)))
+    return [*_spans(_meals(day, tz)), *(Interval(e.end, e.end + AFTER_EVENT) for e in events)]
+
+
+def free_until(
+    now: datetime, day: date, tz: ZoneInfo, agenda: Sequence[AgendaView]
+) -> datetime | None:
+    """Jusqu'a quand il est libre a l'instant `now`, aux heures des regles 1 et 2 ; None : il ne
+    l'est pas (hors de ces heures, repas, creneau de l'agenda, ou la demi-heure qui le suit)."""
+    if not _at(day, OPENS, tz) <= now <= _at(day, LATEST_START, tz):
+        return None
+    window = Interval(_at(day, OPENS, tz) - AFTER_EVENT, closing(day, tz))
+    events = busy_intervals(agenda, window)
+    meals = _spans(_meals(day, tz))
+    if any(e.start <= now < e.end + AFTER_EVENT for e in events):
+        return None
+    if any(meal.start <= now < meal.end for meal in meals):
+        return None
+    return min([window.end, *(taken.start for taken in [*events, *meals] if taken.start > now)])
+
+
 def _spans(pauses: Sequence[Pause]) -> list[Interval]:
     return [Interval(p.start, p.end) for p in pauses]
 
