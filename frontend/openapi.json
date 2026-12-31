@@ -7,6 +7,10 @@
             "title": "Default Timezone",
             "type": "string"
           },
+          "planned_starts": {
+            "title": "Planned Starts",
+            "type": "boolean"
+          },
           "timezone": {
             "title": "Timezone",
             "type": "string"
@@ -14,7 +18,8 @@
         },
         "required": [
           "timezone",
-          "default_timezone"
+          "default_timezone",
+          "planned_starts"
         ],
         "title": "AccountSettingsOut",
         "type": "object"
@@ -1869,6 +1874,20 @@
           "minutes"
         ],
         "title": "PlanBlockOut",
+        "type": "object"
+      },
+      "PlannedStartsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "PlannedStartsIn",
         "type": "object"
       },
       "PreparationOut": {
@@ -4681,6 +4700,48 @@
         ]
       }
     },
+    "/api/v1/account/planned-starts": {
+      "put": {
+        "description": "Les annonces deja pretes sont relues a leur heure : coupe, aucune ne part ; remis, celles\ndont l'heure est passee ne repartent pas.",
+        "operationId": "update_planned_starts_api_v1_account_planned_starts_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlannedStartsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Planned Starts",
+        "tags": [
+          "compte"
+        ]
+      }
+    },
     "/api/v1/account/settings": {
       "get": {
         "operationId": "read_settings_api_v1_account_settings_get",
@@ -6357,7 +6418,8 @@
             "schema": {
               "enum": [
                 "seen",
-                "close"
+                "close",
+                "started"
               ],
               "title": "Action",
               "type": "string"

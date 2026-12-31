@@ -11,7 +11,7 @@ export type ReminderTask = Schemas["ReminderTaskOut"];
 export type ReminderWhy = Schemas["ReminderWhyOut"];
 export type PushInfo = Schemas["PushInfoOut"];
 export type PushDevice = Schemas["PushDeviceOut"];
-export type CardAction = "seen" | "close";
+export type CardAction = "seen" | "close" | "started";
 /** Ce qui suit un « Plus tard » : retour de la carte, raison de l'heure, vraie notification. */
 export type Comeback = Schemas["LaterOut"];
 
@@ -39,7 +39,7 @@ export async function getReminder(id: string): Promise<ReminderDetail> {
   return data;
 }
 
-/** « seen » : affichée ; « close » : OK. Aucune notification ne suivra. */
+/** « seen » : affichée ; « close » : OK ; « started » : « Je commence » sa tâche. Aucune notification ne suivra. */
 export async function answerReminder(id: string, action: CardAction): Promise<void> {
   const { response, error } = await api.POST("/api/v1/notifications/cards/{card_id}/{action}", {
     params: { path: { card_id: id, action } },

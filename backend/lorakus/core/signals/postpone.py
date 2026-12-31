@@ -33,13 +33,20 @@ from lorakus.core.planning.service import (
     get_task,
 )
 from lorakus.core.signals.later import Later, choose, last_moment
-from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
+from lorakus.core.signals.models import (
+    PLANNED_START,
+    InterventionRow,
+    PushSubscriptionRow,
+    SignalRow,
+)
 from lorakus.core.signals.policy import (
     DAILY_PUSH_BUDGET,
     DAILY_PUSH_CEILING,
+    DAILY_START_CEILING,
     NO_CARD_DELAY,
     ON_TIME,
     TEST_SIGNAL,
+    WEB_PUSH_ONLY,
 )
 from lorakus.core.signals.service import card_state, task_ref
 from lorakus.core.signals.urgency import NORMAL, Urgency, assess
@@ -83,11 +90,18 @@ async def task_urgency(session: AsyncSession, row: SignalRow, now: datetime) -> 
 
 
 # ------------------------------------------------------------------- budget
-async def pushes_between(
-    session: AsyncSession, start: datetime, end: datetime, *, budget: bool
-) -> int:
-    """Notifications parties dans [start, end[ (celles de test ne comptent pas) ; `budget` :
-    seulement celles qui comptent dans les 3 du jour."""
+# Trois comptes distincts : les 3 du jour, le plafond de 10 (les 3 compris), et les annonces du
+# plan, qui n'entrent dans aucun des deux (D-AJ).
+Lane = Literal["budget", "ceiling", "starts"]
+
+
+async def pushes_between(session: AsyncSession, start: datetime, end: datetime, lane: Lane) -> int:
+    """Notifications de ce compte parties dans [start, end[ (celles de test ne comptent pas)."""
+    counted = {
+        "budget": SignalRow.name.not_in({TEST_SIGNAL, PLANNED_START, *ON_TIME}),
+        "ceiling": SignalRow.name.not_in({TEST_SIGNAL, PLANNED_START}),
+        "starts": SignalRow.name == PLANNED_START,
+    }[lane]
     count = await session.scalar(
         select(func.count())
         .select_from(InterventionRow)
@@ -96,8 +110,7 @@ async def pushes_between(
             InterventionRow.level == 2,
             InterventionRow.created_at >= start,
             InterventionRow.created_at < end,
-            SignalRow.name != TEST_SIGNAL,
-            *([SignalRow.name.not_in(ON_TIME)] if budget else []),
+            counted,
         )
     )
     return count or 0
@@ -114,17 +127,25 @@ async def lock_budget(session: AsyncSession, user_id: uuid.UUID) -> None:
     )
 
 
-async def promised(session: AsyncSession, but: uuid.UUID, *, budget: bool) -> list[datetime]:
+async def promised(session: AsyncSession, but: uuid.UUID, lane: Lane) -> list[datetime]:
     """Heures des notifications promises et pas encore parties, sauf celle du signal `but` :
-    apres un « Plus tard », et les rappels demandes a une heure. `budget` : seulement celles
-    qui comptent dans les 3 du jour."""
+    apres un « Plus tard », les rappels demandes a une heure, les taches du plan accepte.
+    Chacune dans son compte."""
+    waiting = {
+        "budget": and_(
+            SignalRow.postponements > 0, SignalRow.name.not_in({PLANNED_START, *ON_TIME})
+        ),
+        "ceiling": and_(
+            or_(SignalRow.postponements > 0, SignalRow.name.in_(ON_TIME)),
+            SignalRow.name != PLANNED_START,
+        ),
+        "starts": SignalRow.name == PLANNED_START,
+    }[lane]
     rows = await session.scalars(
         select(SignalRow.next_check_at).where(
             SignalRow.status == "active",
             SignalRow.closed_at.is_(None),
-            and_(SignalRow.postponements > 0, SignalRow.name.not_in(ON_TIME))
-            if budget
-            else or_(SignalRow.postponements > 0, SignalRow.name.in_(ON_TIME)),
+            waiting,
             SignalRow.next_check_at.is_not(None),
             SignalRow.id != but,
         )
@@ -158,9 +179,11 @@ async def _promise(
     if row.data_class == "sensitive":
         return "postponed_sensitive"
     devices = await session.scalar(select(func.count()).select_from(PushSubscriptionRow))
-    if not devices and await notify_chat(session) is None:
+    if not devices and (row.name in WEB_PUSH_ONLY or await notify_chat(session) is None):
         return "postponed_no_device"
     task, moment = context.task, at
+    # L'annonce d'une tache prevue ne vaut que ce jour-la : pas de place, pas de lendemain.
+    only_then = row.name == PLANNED_START
     while moment <= last_moment(row.expires_at):
         start, following = day_bounds(local_today(moment, context.tz), context.tz)
         critical = (
@@ -171,18 +194,21 @@ async def _promise(
             == "critical"
         )
         # Le plafond compte tout ; le budget, seulement ce qui y entre.
-        limits = {False: DAILY_PUSH_CEILING}
-        if not critical and row.name not in ON_TIME:
-            limits[True] = DAILY_PUSH_BUDGET
-        for budget, limit in limits.items():
-            taken = await pushes_between(session, start, following, budget=budget) + sum(
-                start <= other < following
-                for other in await promised(session, row.id, budget=budget)
+        limits: dict[Lane, int] = {"ceiling": DAILY_PUSH_CEILING}
+        if only_then:
+            limits = {"starts": DAILY_START_CEILING}
+        elif not critical and row.name not in ON_TIME:
+            limits["budget"] = DAILY_PUSH_BUDGET
+        for lane, limit in limits.items():
+            taken = await pushes_between(session, start, following, lane) + sum(
+                start <= other < following for other in await promised(session, row.id, lane)
             )
             if taken >= limit:
                 break
         else:
             return moment
+        if only_then:
+            break
         moment = following
     return "postponed_full"
 
@@ -216,7 +242,10 @@ async def propose(
         context.task.estimate_minutes if context.task is not None else None,
         await agenda_for_days(session, context.today, days, tz),
         await get_frame(session, await current_day(session, now, tz)),
-        await promised(session, row.id, budget=False),
+        [
+            *await promised(session, row.id, "ceiling"),
+            *await promised(session, row.id, "starts"),
+        ],
         has_task=context.task is not None,
     )
 

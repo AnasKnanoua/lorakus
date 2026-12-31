@@ -26,9 +26,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.account.clock import local_today
 from lorakus.core.account.service import user_timezone
+from lorakus.core.planning.days import current_day
 from lorakus.core.planning.models import Task
 from lorakus.core.planning.service import TaskNotFoundError, TaskView, clean_line, get_task
-from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
+from lorakus.core.signals.models import (
+    PLANNED_START,
+    InterventionRow,
+    PushSubscriptionRow,
+    SignalRow,
+    start_prefix,
+)
 from lorakus.core.signals.policy import TEST_SIGNAL, USER_REMINDER
 from lorakus.core.signals.webpush import (
     InvalidSubscriptionError,
@@ -43,7 +50,7 @@ SIGNAL_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{1,30}\.[a-z][a-z0-9_]{1,60}$")
 URL: Final = re.compile(r"^/[a-z]+(/[a-z0-9_-]+)*$")
 Kind = Literal["scheduled", "contextual", "proactive"]
 DataClass = Literal["public", "personal", "sensitive"]
-CardAction = Literal["seen", "close"]
+CardAction = Literal["seen", "close", "started"]
 # Ou en est un rappel ouvert depuis une notification, du plus definitif au moins definitif :
 # sa tache n'existe plus, elle est terminee, il a ete arrete (« Je commence », « OK »), il
 # n'est plus d'actualite (expire, retire), ou il attend une reponse.
@@ -99,6 +106,7 @@ class SignalDraft:
     subject_ref: str | None = None
     firm_body: str | None = None
     facts: Sequence[Fact] = field(default_factory=tuple[Fact, ...])
+    created_at: datetime | None = None  # None : l'heure de la base
 
 
 def _checked(module: str, draft: SignalDraft) -> dict[str, Any]:
@@ -137,6 +145,7 @@ def _checked(module: str, draft: SignalDraft) -> dict[str, Any]:
             "url": draft.url,
             "not_before": draft.not_before,
             "expires_at": draft.expires_at,
+            **({} if draft.created_at is None else {"created_at": draft.created_at}),
         }
     except ValueError as error:
         raise InvalidSignalError(str(error)) from None
@@ -144,7 +153,7 @@ def _checked(module: str, draft: SignalDraft) -> dict[str, Any]:
 
 # Retire parce que sa cause avait disparu (tache terminee, commencee...), pas par un choix de
 # l'utilisateur : si la cause revient (tache remise a faire), le meme rappel revient.
-CAUSE_GONE: Final = frozenset({"no_longer_due", "subject_gone"})
+CAUSE_GONE: Final = frozenset({"no_longer_due", "subject_gone", "day_changed"})
 
 
 async def emit(session: AsyncSession, user_id: uuid.UUID, module: str, draft: SignalDraft) -> bool:
@@ -279,7 +288,9 @@ async def open_tasks_among(session: AsyncSession, ids: set[uuid.UUID]) -> set[uu
 async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
     """Cartes du niveau 1 a montrer maintenant : les plus fortes d'abord, 3 au plus. Le dernier
     rappel demande (« rappelle-moi de… ») passe devant : il vient de partir, et un message
-    Telegram ne dit rien d'autre que « ouvre Ma journée ».
+    Telegram ne dit rien d'autre que « ouvre Ma journée ». L'annonce du plan vient ensuite :
+    c'est ce qu'il y a a faire maintenant. La derniere seulement : l'heure des precedentes est
+    passee, et le plan les montre deja.
 
     Une carte dont la tache a ete terminee ou supprimee entre-temps n'est plus montree,
     sans attendre que le job la retire (lecture seule ici)."""
@@ -303,13 +314,29 @@ async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
     )
     rows = list(
         await session.scalars(
-            visible.order_by(SignalRow.strength.desc(), SignalRow.created_at, SignalRow.id).limit(
-                20
-            )
+            visible.where(SignalRow.name != PLANNED_START)
+            .order_by(SignalRow.strength.desc(), SignalRow.created_at, SignalRow.id)
+            .limit(20)
         )
     )
-    if asked is not None:
-        rows = [asked, *(row for row in rows if row.id != asked.id)]
+    # La derniere, meme fermee : fermer celle de 14 h ne fait pas revenir celle de 10 h.
+    last_start = await session.scalar(
+        select(SignalRow.id)
+        .join(
+            InterventionRow,
+            (InterventionRow.signal_id == SignalRow.id) & (InterventionRow.level == 1),
+        )
+        .where(
+            SignalRow.name == PLANNED_START,
+            SignalRow.status.in_(("active", "done")),
+            (SignalRow.snoozed_until.is_(None)) | (SignalRow.snoozed_until <= now),
+        )
+        .order_by(func.greatest(SignalRow.not_before, SignalRow.snoozed_until).desc(), SignalRow.id)
+        .limit(1)
+    )
+    start = await session.scalar(visible.where(SignalRow.id == last_start))
+    first = [row for row in (asked, start) if row is not None]
+    rows = [*first, *(row for row in rows if row not in first)]
     open_ids = await open_tasks_among(
         session, {ref for row in rows if (ref := task_ref(row.subject_ref)) is not None}
     )
@@ -374,18 +401,59 @@ async def get_card(session: AsyncSession, signal_id: uuid.UUID, now: datetime) -
 async def act_on_card(
     session: AsyncSession, signal_id: uuid.UUID, action: CardAction, now: datetime
 ) -> bool:
-    """Vue (affichee) ou fermee (« OK ») ; False si inconnue. « Plus tard » : postpone.py.
-    La politique n'escalade plus une carte vue, sauf si elle a ete repoussee."""
+    """Vue (affichee), fermee (« OK ») ou « Je commence » ; False si inconnue. « Plus tard » :
+    postpone.py. La politique n'escalade plus une carte vue, sauf si elle a ete repoussee."""
     values: dict[str, Any] = {"seen_at": func.coalesce(SignalRow.seen_at, now)}
-    if action == "close":
+    if action != "seen":
         values["closed_at"] = func.coalesce(SignalRow.closed_at, now)
     result = await session.execute(
         update(SignalRow)
         .where(SignalRow.id == signal_id, SignalRow.name != TEST_SIGNAL)
         .values(**values)
-        .returning(SignalRow.id)
+        .returning(SignalRow.subject_ref)
     )
-    return result.first() is not None
+    row = result.first()
+    if row is None:
+        return False
+    if action == "started" and (task := task_ref(row[0])) is not None:
+        await mark_started(session, task, now)
+    return True
+
+
+async def mark_started(session: AsyncSession, task_id: uuid.UUID, now: datetime) -> None:
+    """L'utilisateur s'est mis a cette tache. Son debut n'est plus a annoncer, et ses autres
+    rappels comptent comme vus : « toujours pas commence » serait faux. Une heure promise apres
+    « Plus tard » tient toujours, sauf pour l'annonce elle-meme.
+
+    Pour la journee en cours seulement : celle de demain, deja acceptee, garde ses annonces.
+    L'issue `started` reste sur la ligne : changer ses heures ne la fait pas revenir (starts.py).
+    """
+    day = await current_day(session, now, await user_timezone(session))
+    mine = (
+        SignalRow.subject_ref == f"task:{task_id}",
+        SignalRow.status.in_(("active", "done")),
+    )
+    await session.execute(
+        update(SignalRow)
+        .where(*mine, SignalRow.name != PLANNED_START)
+        .values(seen_at=func.coalesce(SignalRow.seen_at, now))
+    )
+    waiting = SignalRow.status == "active"
+    await session.execute(
+        update(SignalRow)
+        .where(
+            *mine,
+            SignalRow.name == PLANNED_START,
+            SignalRow.dedup_key.startswith(start_prefix(day), autoescape=True),
+        )
+        .values(
+            closed_at=func.coalesce(SignalRow.closed_at, now),
+            status=case((waiting, "withdrawn"), else_=SignalRow.status),
+            outcome="started",
+            next_check_at=None,
+            locked_until=None,
+        )
+    )
 
 
 @dataclass(frozen=True)

@@ -23,7 +23,11 @@ donner, aucune heure supposee) :
 2. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
    une place promise a un rappel repousse n'est pas prise par un autre ; le rappel demande
    (ON_TIME) est hors budget : il part a l'heure dite et ne prend la place d'aucun autre ;
-3. plafond de surete : 10 par jour local, sans exception, rappels demandes compris.
+3. plafond de surete : 10 par jour local, sans exception, rappels demandes compris ;
+4. l'annonce du debut d'une tache prevue (PLANNED_START, D-AJ) est a part, dans les deux sens :
+   ni dans les 3, ni dans les 10, avec son propre plafond de 10 par jour. Leur nombre ne peut
+   donc jamais retenir un rappel, ni l'inverse. Trop en retard (START_LATE), elle ne part pas ;
+   et une tache ne donne pas deux notifications au meme moment (SAME_MOMENT).
 
 Le sommeil et l'inactivite ne retiennent rien (D-T, 2026-12-24) : une notification peut partir
 la nuit. Un cours ou un rendez-vous non plus (D-X, 2026-12-25) : l'agenda ne sert plus qu'a
@@ -35,10 +39,18 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
 
+from lorakus.core.signals.models import PLANNED_START
 from lorakus.core.signals.urgency import NORMAL, Urgency
 
 DAILY_PUSH_BUDGET: Final = 3
 DAILY_PUSH_CEILING: Final = 10
+DAILY_START_CEILING: Final = 10  # annonces du plan : leur propre plafond (D-AJ)
+# « C'est l'heure » n'est vrai qu'a l'heure. 10 minutes couvrent un redemarrage du worker et un
+# bail repris (2 min), et restent sous le quart d'heure de la grille du plan.
+START_LATE: Final = timedelta(minutes=10)
+# Le rappel d'echeance et l'annonce d'une meme tache, a moins de 30 minutes : un seul des deux
+# (la duree du plus petit bloc de travail : il n'a pas encore eu le temps d'avancer).
+SAME_MOMENT: Final = timedelta(minutes=30)
 LEVEL1_IGNORED_AFTER: Final = {
     "normal": timedelta(hours=24),
     "high": timedelta(hours=3),
@@ -52,11 +64,16 @@ TEST_SIGNAL: Final = "core.push_test"
 # urgence ou un module entier ; liste figee par un test. Un signal de cette liste n'est jamais
 # critique : il compte dans le budget, sauf s'il est aussi dans ON_TIME.
 USER_REMINDER: Final = "core.reminder"  # « rappelle-moi de… » (lorakus.core.reminders)
-NO_CARD_DELAY: Final = frozenset({"revision.daily_session", USER_REMINDER})
+NO_CARD_DELAY: Final = frozenset({"revision.daily_session", USER_REMINDER, PLANNED_START})
 # Second choix NOMME, distinct du premier (D-AA) : ces signaux sont hors du budget de 3 par jour,
 # dans les deux sens. Retirer un nom d'ici suffit a le ramener aux regles communes. Le plafond
 # de 10 s'applique toujours.
 ON_TIME: Final = frozenset({USER_REMINDER})
+# Troisieme choix NOMME (D-AJ) : jamais sur Telegram, dont le message ne dit pas de quoi il
+# s'agit. « Un rappel t'attend », en double de la vraie notification, n'apprendrait rien. Telegram
+# ne compte donc pas comme un appareil pour ces signaux, et une reponse faite la-bas ne les vise
+# jamais.
+WEB_PUSH_ONLY: Final = frozenset({PLANNED_START})
 
 Action = Literal["app", "push", "wait", "done", "expire"]
 
@@ -86,6 +103,12 @@ class Surroundings:
     devices: int
     reserved_today: int = 0  # promises aux rappels repousses, pas encore parties
     urgency: Urgency = NORMAL
+    starts_today: int = 0  # annonces du plan envoyees : comptees a part
+    # Pour une annonce : un rappel de la meme tache vient de partir, ou part maintenant.
+    told: bool = False
+    # Pour un autre rappel : quand l'annonce de la meme tache est partie, il y a moins de
+    # SAME_MOMENT.
+    start_told_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -114,6 +137,14 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
         if signal.level2_done:
             return Decision("done", "tested")
         return Decision("push", "test") if around.devices else Decision("done", "no_device")
+    #    Annonce d'une tache prevue : a l'heure, ou pas du tout ; et jamais en plus d'un autre
+    #    rappel de la meme tache.
+    start = signal.name == PLANNED_START
+    if start and not signal.level2_done:
+        if now >= (signal.snoozed_until or signal.not_before) + START_LATE:
+            return Decision("expire", "too_late")
+        if around.told and (signal.snoozed_until is None or now >= signal.snoozed_until):
+            return Decision("done", "same_task")
     # 4. Niveau 1 : la carte, des que la cause existe.
     if signal.level1_at is None:
         return Decision("app", "new")
@@ -142,6 +173,15 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
         return Decision("done", "sensitive")
     if around.devices == 0:
         return Decision("done", "no_device")
+    #    L'annonce du plan ne connait que son propre plafond ; l'heure passee, rien a attendre.
+    if start:
+        if around.starts_today >= DAILY_START_CEILING:
+            return Decision("done", "starts_ceiling")
+        return Decision("push", "postponed_due" if postponed else "planned")
+    #    Cette tache vient d'etre annoncee : la meme, deux fois de suite, n'apporte rien. Sauf
+    #    l'heure promise apres « Plus tard ».
+    if around.start_told_at is not None and not postponed:
+        return _wait("same_task", around.start_told_at + SAME_MOMENT, signal)
     critical = level == "critical" and not chosen_time
     # 9. Plafond de surete, puis budget du jour (une urgence critique ou ON_TIME le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:

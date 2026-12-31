@@ -91,7 +91,7 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
   const answer = useMutation({
     mutationFn: async (next: "started" | "later") => {
       if (next === "later") setLater(await postponeReminder(reminder.id));
-      else await answerReminder(reminder.id, "close");
+      else await answerReminder(reminder.id, task === null ? "close" : "started");
       // Relu avant d'afficher la suite : la tâche a pu être finie ailleurs entre-temps.
       await queryClient.query({ ...reminderQuery(reminder.id), staleTime: 0 });
       await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });

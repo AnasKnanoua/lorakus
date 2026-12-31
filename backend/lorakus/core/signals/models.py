@@ -12,8 +12,8 @@
 """
 
 import uuid
-from datetime import datetime
-from typing import Any
+from datetime import date, datetime
+from typing import Any, Final
 
 from sqlalchemy import (
     DateTime,
@@ -33,6 +33,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from lorakus.db.base import Base
+
+# Annonce du debut d'une tache prevue (starts.py). Ici, sans dependance : le planning la nomme
+# aussi (deadline.py), alors que la politique, elle, lit le planning.
+PLANNED_START: Final = "core.planned_start"
+
+
+def start_prefix(day: date) -> str:
+    """Debut de la cle des annonces de ce jour de travail."""
+    return f"{PLANNED_START}:{day.isoformat()}:"
 
 
 class SignalRow(Base):

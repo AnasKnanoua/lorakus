@@ -15,7 +15,7 @@ export function useStartTask(task: NextTask) {
     mutationFn: async () => {
       const now = await queryClient.query({ ...nextQuery, staleTime: 0, retry: false });
       const signal = (now.find((t) => t.id === task.id) ?? task).signal_id;
-      if (signal !== null) await answerReminder(signal, "close");
+      if (signal !== null) await answerReminder(signal, "started");
       return signal !== null;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["notifications"] }),

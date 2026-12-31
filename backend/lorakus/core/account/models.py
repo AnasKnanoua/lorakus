@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Text, Uuid, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Text, Uuid, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from lorakus.db.base import Base
@@ -20,4 +20,6 @@ class AccountSettings(Base):
     # Nom IANA (Europe/Paris, Europe/Istanbul...) : seul fuseau utilise pour dire
     # « aujourd'hui », placer un creneau ou donner l'heure au modele (ADR 0018).
     timezone: Mapped[str] = mapped_column(Text)
+    # Une notification au debut de chaque tache d'une journee acceptee (D-AJ, migration 0022).
+    planned_starts: Mapped[bool] = mapped_column(Boolean, server_default=true())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

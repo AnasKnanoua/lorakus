@@ -155,6 +155,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/planned-starts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Planned Starts
+         * @description Les annonces deja pretes sont relues a leur heure : coupe, aucune ne part ; remis, celles
+         *     dont l'heure est passee ne repartent pas.
+         */
+        put: operations["update_planned_starts_api_v1_account_planned_starts_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/settings": {
         parameters: {
             query?: never;
@@ -1638,6 +1659,8 @@ export interface components {
         AccountSettingsOut: {
             /** Default Timezone */
             default_timezone: string;
+            /** Planned Starts */
+            planned_starts: boolean;
             /** Timezone */
             timezone: string;
         };
@@ -2347,6 +2370,11 @@ export interface components {
              */
             starts_at: string;
             task: components["schemas"]["TaskOut"];
+        };
+        /** PlannedStartsIn */
+        PlannedStartsIn: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** PreparationOut */
         PreparationOut: {
@@ -3525,6 +3553,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_planned_starts_api_v1_account_planned_starts_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannedStartsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSettingsOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -4848,7 +4909,7 @@ export interface operations {
             header?: never;
             path: {
                 card_id: string;
-                action: "seen" | "close";
+                action: "seen" | "close" | "started";
             };
             cookie?: never;
         };

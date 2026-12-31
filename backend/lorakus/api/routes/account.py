@@ -2,17 +2,23 @@
 
 Le fuseau horaire : l'interface envoie le fuseau du navigateur et propose de le changer s'il
 differe ; jamais de changement silencieux, car les travaux de nuit (sans navigateur) lisent ce
-reglage.
+reglage. Et l'annonce du debut de chaque tache d'une journee acceptee (D-AJ), a couper ici.
 """
 
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.api.auth import client_ip, current_user
 from lorakus.core.account.clock import DEFAULT_TIMEZONE, MAX_TZ_CHARS, InvalidTimezoneError
-from lorakus.core.account.service import set_timezone, timezone_name
+from lorakus.core.account.service import (
+    planned_starts,
+    set_planned_starts,
+    set_timezone,
+    timezone_name,
+)
 from lorakus.core.identity.service import CurrentUser
 from lorakus.db.database import Database
 
@@ -30,6 +36,7 @@ Db = Annotated[Database, Depends(get_database)]
 class AccountSettingsOut(BaseModel):
     timezone: str
     default_timezone: str
+    planned_starts: bool  # notification au debut de chaque tache d'une journee acceptee
 
 
 class TimezoneIn(BaseModel):
@@ -38,11 +45,24 @@ class TimezoneIn(BaseModel):
     timezone: str = Field(min_length=1, max_length=MAX_TZ_CHARS)
 
 
+class PlannedStartsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+async def _settings(session: AsyncSession) -> AccountSettingsOut:
+    return AccountSettingsOut(
+        timezone=await timezone_name(session),
+        default_timezone=DEFAULT_TIMEZONE,
+        planned_starts=await planned_starts(session),
+    )
+
+
 @router.get("/settings")
 async def read_settings(user: User, database: Db) -> AccountSettingsOut:
     async with database.transaction(user.id) as session:
-        name = await timezone_name(session)
-    return AccountSettingsOut(timezone=name, default_timezone=DEFAULT_TIMEZONE)
+        return await _settings(session)
 
 
 @router.put("/timezone")
@@ -51,9 +71,20 @@ async def update_timezone(
 ) -> AccountSettingsOut:
     try:
         async with database.transaction(user.id) as session:
-            name = await set_timezone(session, user.id, body.timezone, client_ip(request))
+            await set_timezone(session, user.id, body.timezone, client_ip(request))
+            return await _settings(session)
     except InvalidTimezoneError:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Fuseau horaire inconnu."
         ) from None
-    return AccountSettingsOut(timezone=name, default_timezone=DEFAULT_TIMEZONE)
+
+
+@router.put("/planned-starts")
+async def update_planned_starts(
+    body: PlannedStartsIn, request: Request, user: User, database: Db
+) -> AccountSettingsOut:
+    """Les annonces deja pretes sont relues a leur heure : coupe, aucune ne part ; remis, celles
+    dont l'heure est passee ne repartent pas."""
+    async with database.transaction(user.id) as session:
+        await set_planned_starts(session, user.id, body.enabled, client_ip(request))
+        return await _settings(session)

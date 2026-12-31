@@ -10,6 +10,7 @@ verdict.judge, et son effet se limite a l'etat du rappel, comme les boutons de s
 - « c'est fait » a un rappel sans tache (revision du jour) ferme sa carte, comme « OK » ;
 - un report accepte repousse le rappel a l'heure dite, sinon a celle que Lorakus choisit,
   avec une nouvelle notification (postpone.py, D-Y) ;
+- « je m'y mets » : le debut de cette tache n'est plus a annoncer (starts.py) ;
 - jamais rien sur la tache elle-meme.
 
 Chaque reponse est inscrite au journal d'audit : intention et verdict, jamais le texte.
@@ -26,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.identity.service import audit
 from lorakus.core.signals.models import InterventionRow, SignalRow
-from lorakus.core.signals.policy import TEST_SIGNAL
+from lorakus.core.signals.policy import TEST_SIGNAL, WEB_PUSH_ONLY
 from lorakus.core.signals.postpone import (
     Comeback,
     LaterOn,
@@ -38,7 +39,7 @@ from lorakus.core.signals.postpone import (
     standing,
     task_urgency,
 )
-from lorakus.core.signals.service import task_ref
+from lorakus.core.signals.service import mark_started, task_ref
 from lorakus.core.signals.verdict import Intent, Verdict, judge, says_when
 
 # Sur Telegram, une reponse vise le dernier rappel notifie dans ce delai (le message du bot
@@ -124,14 +125,19 @@ async def answerable(
 
 async def last_notified(session: AsyncSession, now: datetime) -> uuid.UUID | None:
     """Le rappel vise par une reponse sur Telegram : le dernier notifie depuis 12 h, encore
-    ouvert ; None sinon."""
+    ouvert ; None sinon. Jamais une annonce du plan : Telegram ne les montre pas, et « c'est
+    fait » viserait une autre tache."""
     return await session.scalar(
         select(SignalRow.id)
         .join(
             InterventionRow,
             (InterventionRow.signal_id == SignalRow.id) & (InterventionRow.level == 2),
         )
-        .where(*_answerable(now), InterventionRow.created_at >= now - TELEGRAM_REPLY_WINDOW)
+        .where(
+            *_answerable(now),
+            SignalRow.name.not_in(WEB_PUSH_ONLY),
+            InterventionRow.created_at >= now - TELEGRAM_REPLY_WINDOW,
+        )
         .order_by(InterventionRow.created_at.desc(), SignalRow.id)
         .limit(1)
     )
@@ -195,6 +201,8 @@ async def answer(
         comeback = standing(row)  # refuse : rien ne change, une heure annoncee tient toujours
     elif standing(row) is not None:  # commence ou fini : l'heure annoncee est annulee
         row.status, row.outcome, row.next_check_at = "done", "answered", None
+    if intent == "started" and context.task is not None:
+        await mark_started(session, context.task.id, now)
     await audit(
         session,
         user_id,

@@ -22,10 +22,23 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 
 | `outcome` | Ce qui se passe |
 | --- | --- |
-| `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure. Jamais pour `revision.daily_session` ni `core.reminder` (« rappelle-moi de… »), qui partent à l'heure choisie (raison `chosen_time`) |
+| `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure. Jamais pour `revision.daily_session` ni `core.reminder` (« rappelle-moi de… »), qui partent à l'heure choisie (raison `chosen_time`), ni pour `core.planned_start` (raison `planned`) |
 | `postponed` | « Plus tard » touché : la notification part à `next_check_at`, l'heure annoncée à l'écran (raison `postponed_due`). Statut `done` : aucune n'était promise (pas d'appareil, ou plus de place avant la fin du rappel) |
-| `budget` | Déjà 3 notifications aujourd'hui (jour local), en comptant celles annoncées après un « Plus tard » ; seuls une urgence critique et un rappel demandé (`core.reminder`, qui n'y compte pas) passent |
-| `ceiling` | Déjà 10 notifications aujourd'hui : plafond de sûreté, aucune exception ; beaucoup de rappels demandés le même jour, sinon une boucle : voir `lorakus_interventions_total` |
+| `budget` | Déjà 3 notifications aujourd'hui (jour local), en comptant celles annoncées après un « Plus tard » ; seuls une urgence critique et un rappel demandé (`core.reminder`, qui n'y compte pas) passent. Les annonces du plan (`core.planned_start`) n'y comptent pas |
+| `ceiling` | Déjà 10 notifications aujourd'hui, sans compter les annonces du plan : plafond de sûreté, aucune exception ; beaucoup de rappels demandés le même jour, sinon une boucle : voir `lorakus_interventions_total` |
+| `same_task` | Un rappel et l'annonce de la même tâche à moins de 30 minutes : un seul part. Statut `active` : le rappel d'échéance partira ensuite ; `done` : l'annonce est abandonnée |
+
+« C'est l'heure : … » (`core.planned_start`, D-AJ) n'attend jamais : à l'heure, ou pas du tout. Pourquoi elle n'est pas partie :
+
+| `outcome` | Ce qui s'est passé |
+| --- | --- |
+| Aucun signal `core.planned_start` | Journée seulement proposée ou acceptée avant la version qui a apporté D-AJ, tâche ajoutée après l'accord, ou tâche déjà annoncée quand les heures ont changé |
+| `too_late` | 10 minutes de retard ou plus : worker arrêté à cette heure-là |
+| `starts_ceiling` | Déjà 10 annonces aujourd'hui (leur propre plafond) |
+| `starts_off` | Coupée page Notifications |
+| `no_device` | Aucun appareil Web Push. Telegram ne compte pas : ces annonces n'y partent jamais, c'est voulu |
+| `subject_gone`, `started` | Tâche finie, supprimée ou déjà commencée |
+| `day_changed`, `slot_taken` | Journée changée ou effacée, ou créneau pris dans l'agenda |
 
 ## Vérifications
 
@@ -72,6 +85,7 @@ dc exec -T worker python -c 'import json, os, urllib.request; t = os.environ["LO
 | `signals.dispatch` absent ou en `failed` dans Procrastinate | Le job plante avant la fin (base injoignable : [api-down](api-down.md)) ou n'est plus enregistré (régression : [deploy-failed](deploy-failed.md)) |
 | `signal_dispatch_crashed` répété pour le même signal | Bogue sur un cas précis (module retiré, sujet supprimé entre deux passages, donnée inattendue) |
 | Une notification annoncée après « Plus tard » n'est pas partie, après un retour à la version d'avant | L'ancienne version ferme les rappels repoussés ; la carte revient dans Ma journée, sans notification |
+| « C'est l'heure » en carte seulement, après un retour à la version d'avant | L'ancienne version applique ses règles communes : carte à l'heure, sans notification |
 | Doublon refusé juste après un déploiement | Deux workers en même temps pendant la bascule ; un seul cas isolé est sans conséquence |
 | Doublon refusé hors déploiement | Bail trop court pour un envoi lent (`LEASE`, 2 minutes) ou bogue de réservation : à corriger |
 | `push_refused` ou `push_transport_failed` sur un appareil, les autres passent | Service de notification de cet appareil indisponible, ou abonnement abîmé : le retirer et le réactiver depuis la page Notifications |
