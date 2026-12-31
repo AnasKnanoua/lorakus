@@ -124,10 +124,11 @@
   - Plafond à part : 10 annonces par jour, hors des 3 et des 10 des autres rappels.
   - Se coupe page Notifications (« Au début de chaque tâche prévue »), allumé d'office.
   - Changer ses heures pendant une tâche ne la fait pas annoncer de nouveau.
+  - Jamais sur Telegram, et une réponse faite là-bas ne vise jamais une annonce.
   - **Limite** : une tâche ajoutée après l'accord n'est pas annoncée ce jour-là, sauf si les heures changent.
   - **Une journée acceptée avant le déploiement n'a pas d'annonce** : il faut changer ses heures, ou l'effacer et l'accepter de nouveau. Sinon, elles commencent à la suivante.
   - **Retour à l'ancien code** (`make rollback`), essayé avec le code de `8cbb69f` sur ce schéma : une carte à l'heure prévue, sans notification (sauf urgence critique), aucune erreur.
-  - Vérifié : 3 540 tests backend ; 487 tests frontend (sur une machine chargée, 2 à 6 d'entre eux ont dépassé leur délai en suite complète ; relancés seuls, ils passent) ; montée et descente de la migration ; 40 mutations, toutes détectées, dont 7 après l'ajout de tests ; Chrome headless contre la vraie API, 390 × 844, clair et sombre, axe sans défaut. **Pas vérifié** : un vrai téléphone, un vrai envoi par Google ou Apple.
+  - Vérifié : 3 546 tests backend ; 487 tests frontend (sur une machine chargée, 2 à 6 d'entre eux ont dépassé leur délai en suite complète ; relancés seuls, ils passent) ; montée et descente de la migration ; 46 mutations, toutes détectées, dont 7 après l'ajout de tests ; Chrome headless contre la vraie API, 390 × 844, clair et sombre, axe sans défaut. **Pas vérifié** : un vrai téléphone, un vrai envoi par Google ou Apple.
 - Devoir sans cours, et un seul cours par code (`feat`, **déploiement** de l'API et de l'interface, migration `academic_0002`, aucune clé), 2026-12-31, D-AI, amendement de l'ADR 0040. Branche `feat/homework-without-course` :
   - Un devoir ou un examen se note sans cours, dans Discuter comme avec « Noter ». Lorakus ne réclame plus que la date. Le cours s'ajoute, se change ou se retire dans « Modifier ».
   - « csec504 », « CSEC 504 » et « CSEC-504 » sont un seul cours. « Maths 1 » et « Maths 11 » restent deux cours.

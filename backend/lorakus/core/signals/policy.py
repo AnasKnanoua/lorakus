@@ -69,6 +69,11 @@ NO_CARD_DELAY: Final = frozenset({"revision.daily_session", USER_REMINDER, PLANN
 # dans les deux sens. Retirer un nom d'ici suffit a le ramener aux regles communes. Le plafond
 # de 10 s'applique toujours.
 ON_TIME: Final = frozenset({USER_REMINDER})
+# Troisieme choix NOMME (D-AJ) : jamais sur Telegram, dont le message ne dit pas de quoi il
+# s'agit. « Un rappel t'attend », en double de la vraie notification, n'apprendrait rien. Telegram
+# ne compte donc pas comme un appareil pour ces signaux, et une reponse faite la-bas ne les vise
+# jamais.
+WEB_PUSH_ONLY: Final = frozenset({PLANNED_START})
 
 Action = Literal["app", "push", "wait", "done", "expire"]
 

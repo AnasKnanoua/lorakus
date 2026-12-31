@@ -36,6 +36,7 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 | `too_late` | 10 minutes de retard ou plus : worker arrêté à cette heure-là |
 | `starts_ceiling` | Déjà 10 annonces aujourd'hui (leur propre plafond) |
 | `starts_off` | Coupée page Notifications |
+| `no_device` | Aucun appareil Web Push. Telegram ne compte pas : ces annonces n'y partent jamais, c'est voulu |
 | `subject_gone`, `started` | Tâche finie, supprimée ou déjà commencée |
 | `day_changed`, `slot_taken` | Journée changée ou effacée, ou créneau pris dans l'agenda |
 

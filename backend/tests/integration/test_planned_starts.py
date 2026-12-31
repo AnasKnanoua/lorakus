@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from test_chat_tools import OTHER_EMAIL, OTHER_PASSWORD
 from test_postpone import later, tags
-from test_reminder_replies import call, create_user, reply
+from test_reminder_replies import APP, CHAT, Model, call, create_user, reply, say
 from test_signals import (
     BASE,
     MONDAY,
@@ -57,15 +57,18 @@ from lorakus.core.planning.service import (
     reopen_task,
     set_estimate,
 )
-from lorakus.core.signals.dispatch import dispatch_due, process
+from lorakus.core.signals.dispatch import TelegramChannel, dispatch_due, process
+from lorakus.core.signals.models import SignalRow
 from lorakus.core.signals.policy import (
     DAILY_PUSH_BUDGET,
     DAILY_PUSH_CEILING,
     DAILY_START_CEILING,
 )
+from lorakus.core.signals.replies import last_notified
 from lorakus.core.signals.service import SignalDraft, emit
 from lorakus.core.signals.starts import accept_day
 from lorakus.core.signals.webpush import VapidKeys
+from lorakus.core.telegram.inbox import PollState
 from lorakus.db.database import Database
 
 pytestmark = pytest.mark.integration
@@ -73,6 +76,7 @@ pytestmark = pytest.mark.integration
 owner = test_chat_tools.owner
 sergent = test_signals.sergent
 vapid = test_signals.vapid
+available = test_telegram.available
 
 SET_DAY = "assistant.set_day"
 STARTS = "/api/v1/account/planned-starts"
@@ -898,22 +902,128 @@ def test_two_accounts_never_mix(owner: TestClient, day: tuple[uuid.UUID, ...]) -
     assert walk(pusher, at(10, 5), at(12)) == ["11:15 C'est l'heure : Rapport"]
 
 
-def test_telegram_still_says_nothing_of_it(
-    owner: TestClient, day: tuple[uuid.UUID, ...], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Meme phrase que pour tout autre rappel : ni titre, ni heure (ADR 0035)."""
-    from lorakus.core.signals.dispatch import TelegramChannel
-
-    bot = test_telegram.FakeBot()
+# -------------------------------------------------------------------- Telegram
+def link_telegram() -> None:
+    """Un compte lie, qui a choisi d'y recevoir les rappels."""
     asyncio.run(
         migrator_sql(
             "INSERT INTO lorakus.core_telegram_links (user_id, chat_id, notify, linked_at) "
-            "SELECT id, 42, true, now() FROM lorakus.core_users"
+            "SELECT id, :chat, true, now() FROM lorakus.core_users",
+            {"chat": CHAT},
         )
     )
-    channel = TelegramChannel(bot, "https://app.lorakus.app")
-    run(lambda db: dispatch_due(db, FakePusher(), at(10), telegram=channel))
-    assert [message for _, message in bot.sent] == [
-        "Lorakus : un rappel t'attend. Ouvre Ma journée : https://app.lorakus.app/today"
-    ]
-    assert "TP 3" not in json.dumps(bot.sent)
+
+
+def with_telegram(bot: test_telegram.FakeBot, pusher: FakePusher | None, now: datetime) -> None:
+    channel = TelegramChannel(bot, APP)
+    run(lambda db: dispatch_due(db, pusher, now, telegram=channel))
+
+
+@pytest.mark.parametrize("phone", [True, False])
+def test_nothing_goes_to_telegram(owner: TestClient, vapid: VapidKeys, phone: bool) -> None:
+    """« Un rappel t'attend », en double et sans dire lequel, n'apprendrait rien (D-AJ)."""
+    if phone:
+        add_device(owner)
+    link_telegram()
+    three_tasks()
+    accept(owner, at(9), "10:00", "20:00")
+    bot, pusher = test_telegram.FakeBot(), FakePusher()
+    for hour, minute in ((10, 0), (11, 15), (13, 45)):
+        with_telegram(bot, pusher, at(hour, minute))
+    assert bot.sent == []
+    assert len(pusher.sent) == (3 if phone else 0)
+    # Telegram seul n'est pas un appareil pour elle : la carte reste dans Ma journee.
+    assert set(outcomes().values()) == {"planned" if phone else "no_device"}
+    assert [c["title"] for c in cards(owner, at(13, 46))] == ["C'est l'heure : Lecture"]
+
+
+def test_a_deadline_reminder_leaving_on_telegram_alone_replaces_the_announcement(
+    owner: TestClient,
+) -> None:
+    """Le retard part a cette minute, par Telegram seul : il est juge avec Telegram, et
+    l'annonce, examinee la premiere, lui laisse la place."""
+    link_telegram()
+    task("Oublié", MONDAY - timedelta(days=1), 60)
+    accept(owner, at(9), "10:00", "12:00")
+    watch(at(10))
+    bot, user = test_telegram.FakeBot(), owner_id()
+    channel = TelegramChannel(bot, APP)
+    [(signal,)] = asyncio.run(
+        migrator_sql("SELECT id FROM lorakus.core_signals WHERE name = 'core.planned_start'")
+    )
+    first = run(lambda db: process(db, None, cast(uuid.UUID, signal), user, at(10), channel))
+    assert first == "same_task" and bot.sent == []
+    with_telegram(bot, None, at(10))
+    assert len(bot.sent) == 1
+    assert [c["title"] for c in cards(owner, at(10, 1))] == ["En retard"]
+
+
+def test_a_deadline_reminder_just_sent_on_telegram_is_enough(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Un seul des deux, quel que soit le canal du premier."""
+    link_telegram()
+    task("Oublié", MONDAY - timedelta(days=1), 60)
+    accept(owner, at(8), "10:00", "12:00")
+    watch(at(9, 45))
+    bot, pusher = test_telegram.FakeBot(), FakePusher()
+    with_telegram(bot, pusher, at(9, 45))
+    assert len(bot.sent) == 1
+    add_device(owner)  # le telephone n'arrive qu'ensuite
+    with_telegram(bot, pusher, at(10))
+    assert pusher.sent == [] and len(bot.sent) == 1
+    assert outcomes() == {"Oublié": "same_task"}
+
+
+def test_later_promises_nothing_with_telegram_alone(owner: TestClient, vapid: VapidKeys) -> None:
+    link_telegram()
+    three_tasks()
+    accept(owner, at(9), "10:00", "20:00")
+    bot, pusher = test_telegram.FakeBot(), FakePusher()
+    with_telegram(bot, pusher, at(10))
+    [card] = cards(owner, at(10, 1))
+    promise = later(owner, card["id"], at(10, 2), "16:00")
+    assert (promise["returns_at"], promise["notify_at"]) == (at(16), None)
+    assert outcomes()["TP 3"] == "postponed_no_device"
+    with_telegram(bot, pusher, at(16))
+    assert bot.sent == [] and pusher.sent == []
+
+
+def test_a_reply_on_telegram_never_aims_at_an_announcement(
+    owner: TestClient, vapid: VapidKeys, available: None
+) -> None:
+    """« C'est fait » vise le rappel que Telegram a montre, pas l'annonce partie apres lui."""
+    add_device(owner)
+    link_telegram()
+    task("Oublié", MONDAY - timedelta(days=1), 60)
+    accept(owner, at(8), "12:00", "20:00")  # Oublié a 12 h, TP 3 a 13 h 15
+    task("TP 3", THURSDAY, 60)
+    accept(owner, at(8, 5), "12:00", "20:30")
+    watch(at(9))
+    bot, pusher = test_telegram.FakeBot(), FakePusher()
+    for hour, minute in ((9, 0), (12, 0), (13, 15)):
+        with_telegram(bot, pusher, at(hour, minute))
+    assert titles(pusher)[-1] == "C'est l'heure : TP 3" and len(bot.sent) == 1
+
+    def aimed() -> str | None:
+        async def go(session: Any, _: uuid.UUID) -> str | None:
+            found = await last_notified(session, at(13, 20))
+            row = None if found is None else await session.get(SignalRow, found)
+            return None if row is None else cast(str, row.title)
+
+        return cast(str | None, seed(go))
+
+    assert aimed() == "En retard"
+    # Le chat, lui, voit toujours l'annonce.
+    listed = call(owner, "assistant.list_reminders", {}, at(13, 20)).json()["result"]
+    assert "C'est l'heure : TP 3" in json.dumps(listed, ensure_ascii=False)
+    # Une vraie reponse, de bout en bout : la carte de TP 3 reste ouverte.
+    model = Model('{"intent": "fait", "hour": null, "day": null}', "Bravo.")
+    assert say(bot, PollState(), "c'est fait", at(13, 21), model) is not None
+    tag = tags(pusher)[-1]
+    seen = asyncio.run(
+        migrator_sql(
+            "SELECT id::text FROM lorakus.core_signals WHERE seen_at = :m", {"m": at(13, 21)}
+        )
+    )
+    assert len(seen) == 1 and seen[0][0] != tag

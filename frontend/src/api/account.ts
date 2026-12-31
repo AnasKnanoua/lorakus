@@ -1,6 +1,7 @@
 /**
- * Reglages du compte : prevenir au debut de chaque tache prevue (D-AJ), et (PR 44) le fuseau horaire, seul fuseau utilise par Lorakus pour dire
- * « aujourd'hui » et pour les travaux de nuit (ADR 0018).
+ * Reglages du compte : prevenir au debut de chaque tache prevue (D-AJ), et le fuseau horaire
+ * (PR 44), seul fuseau utilise par Lorakus pour dire « aujourd'hui » et pour les travaux de
+ * nuit (ADR 0018).
  */
 import { ApiError, api, type Schemas } from "./client";
 

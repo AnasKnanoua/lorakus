@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.identity.service import audit
 from lorakus.core.signals.models import InterventionRow, SignalRow
-from lorakus.core.signals.policy import TEST_SIGNAL
+from lorakus.core.signals.policy import TEST_SIGNAL, WEB_PUSH_ONLY
 from lorakus.core.signals.postpone import (
     Comeback,
     LaterOn,
@@ -125,14 +125,19 @@ async def answerable(
 
 async def last_notified(session: AsyncSession, now: datetime) -> uuid.UUID | None:
     """Le rappel vise par une reponse sur Telegram : le dernier notifie depuis 12 h, encore
-    ouvert ; None sinon."""
+    ouvert ; None sinon. Jamais une annonce du plan : Telegram ne les montre pas, et « c'est
+    fait » viserait une autre tache."""
     return await session.scalar(
         select(SignalRow.id)
         .join(
             InterventionRow,
             (InterventionRow.signal_id == SignalRow.id) & (InterventionRow.level == 2),
         )
-        .where(*_answerable(now), InterventionRow.created_at >= now - TELEGRAM_REPLY_WINDOW)
+        .where(
+            *_answerable(now),
+            SignalRow.name.not_in(WEB_PUSH_ONLY),
+            InterventionRow.created_at >= now - TELEGRAM_REPLY_WINDOW,
+        )
         .order_by(InterventionRow.created_at.desc(), SignalRow.id)
         .limit(1)
     )

@@ -325,7 +325,7 @@ Terminer une tâche retire son rappel. La remettre à faire doit le rendre, sino
 | Un autre rappel de la même tâche au même moment | `same_task` |
 | Déjà 10 annonces ce jour-là | `starts_ceiling` |
 
-- **Titre et durée relus à l'envoi** : une tâche renommée porte son nouveau nom. Titre en texte simple, 120 caractères au plus, comme les autres rappels. Telegram ne dit toujours rien du contenu.
+- **Titre et durée relus à l'envoi** : une tâche renommée porte son nouveau nom. Titre en texte simple, 120 caractères au plus, comme les autres rappels.
 - **10 minutes** : assez pour un redémarrage du worker et un bail repris (2 minutes), moins que le quart d'heure de la grille du plan. La durée de vie de la notification suit la même limite : un téléphone rallumé plus tard ne la reçoit pas.
 - **Même moment : moins de 30 minutes**, le plus petit bloc de travail. Le rappel d'échéance l'emporte s'il est parti, s'il part à cette minute ou s'il est promis après « Plus tard ». Si l'annonce est partie d'abord, le rappel d'échéance attend la fin des 30 minutes.
 - **« OK » sur un rappel d'échéance n'annule pas l'annonce** : il dit « j'ai lu », pas « j'ai commencé ». Changer l'échéance non plus : l'heure acceptée tient.
@@ -333,6 +333,14 @@ Terminer une tâche retire son rappel. La remettre à faire doit le rendre, sino
 - **« Plus tard »** reste dans la journée de travail : jamais le lendemain.
 - **« Je commence »** est maintenant distinct de « OK » dans l'API (action `started`) : il fait aussi taire « toujours pas commencé » pour cette tâche.
 - **Ma journée** ne montre que la dernière annonce : le plan affiche déjà les autres.
+
+### Jamais sur Telegram
+
+Une annonce part en Web Push seulement (`WEB_PUSH_ONLY`, liste nommée et figée par un test). Le message Telegram dit « un rappel t'attend », sans dire lequel : jusqu'à dix fois par jour, en double de la vraie notification, il n'apprendrait rien.
+
+- **Sans appareil Web Push** (Telegram seul) : aucune notification, raison `no_device` ; la carte reste dans Ma journée. « Plus tard » ne promet alors que le retour de la carte.
+- **Répondre sur Telegram** (« c'est fait ») vise le dernier rappel notifié, jamais une annonce : Telegram ne l'a pas montrée, et la réponse porterait sur une autre tâche. Le chat, lui, voit les annonces. **Limite** : répondre sur Telegram à une annonce lue sur le téléphone vise donc le rappel d'avant, s'il y en a un depuis 12 h.
+- **Un rappel d'échéance parti par Telegram seul compte quand même** pour « un seul des deux » : l'annonce de la même tâche, moins de 30 minutes après, ne part pas. L'utilisateur vient d'être prévenu, peu importe par où ; le contraire donnerait deux notifications pour une tâche.
 
 ### Un plafond à part
 

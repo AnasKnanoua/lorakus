@@ -46,6 +46,7 @@ from lorakus.core.signals.policy import (
     SAME_MOMENT,
     START_LATE,
     TEST_SIGNAL,
+    WEB_PUSH_ONLY,
     Decision,
     SignalState,
     Surroundings,
@@ -208,8 +209,9 @@ async def _state(session: AsyncSession, row: SignalRow) -> SignalState:
 
 
 async def _surroundings(
-    session: AsyncSession, row: SignalRow, now: datetime, devices: int
+    session: AsyncSession, row: SignalRow, now: datetime, pushed: int, chats: int
 ) -> Surroundings:
+    """`pushed` : appareils Web Push ; `chats` : 1 si Telegram recoit les rappels."""
     tz = await user_timezone(session)
     today = local_today(now, tz)
     start, next_day = day_bounds(today, tz)
@@ -223,19 +225,22 @@ async def _surroundings(
         pushes_today=await pushes_between(session, start, next_day, "ceiling"),
         budget_used=await pushes_between(session, start, next_day, "budget"),
         reserved_today=sum(start <= moment < next_day for moment in others),
-        devices=devices,
+        devices=pushed if row.name in WEB_PUSH_ONLY else pushed + chats,
         urgency=context.urgency,
         starts_today=await pushes_between(session, start, next_day, "starts") if start_row else 0,
-        told=start_row and await _told(session, row, now, devices),
+        told=start_row and await _told(session, row, now, pushed, chats),
         start_told_at=None
         if start_row
         else await told_at(session, row, now - SAME_MOMENT, starts=True),
     )
 
 
-async def _told(session: AsyncSession, row: SignalRow, now: datetime, devices: int) -> bool:
+async def _told(
+    session: AsyncSession, row: SignalRow, now: datetime, pushed: int, chats: int
+) -> bool:
     """Un autre rappel de la meme tache fait deja le travail de cette annonce : il vient de
-    partir, il est promis dans la demi-heure (« Plus tard »), ou il part a cette minute."""
+    partir, il est promis dans la demi-heure (« Plus tard »), ou il part a cette minute. Lui peut
+    partir sur Telegram : il est juge avec tous ses canaux."""
     if await told_at(session, row, now - SAME_MOMENT, starts=False) is not None:
         return True
     others = await session.scalars(
@@ -254,7 +259,7 @@ async def _told(session: AsyncSession, row: SignalRow, now: datetime, devices: i
             continue
         if await _gone(session, other, now) is not None:
             continue
-        around = await _surroundings(session, other, now, devices)
+        around = await _surroundings(session, other, now, pushed, chats)
         state = await _state(session, other)
         decision = decide(state, around, now)
         if decision.action == "app":  # sa carte nait a cette minute ; et ensuite ?
@@ -377,7 +382,7 @@ async def process(
                 await session.scalar(select(func.count()).select_from(PushSubscriptionRow)) or 0
             )
         chat = await notify_chat(session) if telegram is not None else None
-        around = await _surroundings(session, row, now, pushed + (1 if chat is not None else 0))
+        around = await _surroundings(session, row, now, pushed, 0 if chat is None else 1)
         decision = decide(await _state(session, row), around, now)
         if decision.action == "app":
             await _intervene(session, row, 1, decision, _record(decision, around), now)
@@ -408,7 +413,7 @@ async def process(
     # Decision enregistree et validee : l'envoi se fait hors de la transaction.
     results = await _send_all(pusher, devices, payload, ttl) if pusher is not None else {}
     extra: list[str] = []
-    if telegram is not None and chat is not None:
+    if telegram is not None and chat is not None and row.name not in WEB_PUSH_ONLY:
         extra.append(await telegram.notify(chat, test))
     async with database.transaction(user_id) as session:
         await _account(session, intervention, results, now, extra)

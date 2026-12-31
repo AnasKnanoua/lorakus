@@ -288,9 +288,9 @@ async def open_tasks_among(session: AsyncSession, ids: set[uuid.UUID]) -> set[uu
 async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
     """Cartes du niveau 1 a montrer maintenant : les plus fortes d'abord, 3 au plus. Le dernier
     rappel demande (« rappelle-moi de… ») passe devant : il vient de partir, et un message
-    Telegram ne dit rien d'autre que « ouvre Ma journée ». Pour la meme raison, l'annonce du plan
-    vient ensuite, mais la derniere seulement : l'heure des precedentes est passee, et le plan
-    les montre deja.
+    Telegram ne dit rien d'autre que « ouvre Ma journée ». L'annonce du plan vient ensuite :
+    c'est ce qu'il y a a faire maintenant. La derniere seulement : l'heure des precedentes est
+    passee, et le plan les montre deja.
 
     Une carte dont la tache a ete terminee ou supprimee entre-temps n'est plus montree,
     sans attendre que le job la retire (lecture seule ici)."""

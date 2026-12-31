@@ -46,6 +46,7 @@ from lorakus.core.signals.policy import (
     NO_CARD_DELAY,
     ON_TIME,
     TEST_SIGNAL,
+    WEB_PUSH_ONLY,
 )
 from lorakus.core.signals.service import card_state, task_ref
 from lorakus.core.signals.urgency import NORMAL, Urgency, assess
@@ -178,7 +179,7 @@ async def _promise(
     if row.data_class == "sensitive":
         return "postponed_sensitive"
     devices = await session.scalar(select(func.count()).select_from(PushSubscriptionRow))
-    if not devices and await notify_chat(session) is None:
+    if not devices and (row.name in WEB_PUSH_ONLY or await notify_chat(session) is None):
         return "postponed_no_device"
     task, moment = context.task, at
     # L'annonce d'une tache prevue ne vaut que ce jour-la : pas de place, pas de lendemain.

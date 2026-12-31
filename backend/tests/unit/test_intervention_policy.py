@@ -26,6 +26,7 @@ from lorakus.core.signals.policy import (
     START_LATE,
     TEST_SIGNAL,
     USER_REMINDER,
+    WEB_PUSH_ONLY,
     Decision,
     SignalState,
     Surroundings,
@@ -140,6 +141,11 @@ def test_the_list_of_signals_outside_the_budget_is_frozen() -> None:
     """Second choix, distinct (D-AA) : hors du budget du jour, pour ce seul nom."""
     assert frozenset({"core.reminder"}) == ON_TIME
     assert ON_TIME <= NO_CARD_DELAY
+
+
+def test_the_list_of_signals_never_sent_to_telegram_is_frozen() -> None:
+    """Troisieme choix (D-AJ) : seulement en Web Push, pour ce seul nom."""
+    assert frozenset({"core.planned_start"}) == WEB_PUSH_ONLY
 
 
 def test_an_asked_reminder_comes_on_time_beyond_the_budget() -> None:
