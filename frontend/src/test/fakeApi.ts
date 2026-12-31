@@ -47,6 +47,7 @@ export interface FakeFact {
 export interface FakeState {
   /** Prévenir au début de chaque tâche prévue ; `Fail` : l'enregistrer échoue. */
   plannedStarts: boolean;
+  freeTimeInvites: boolean;
   plannedStartsFail: boolean;
   loggedIn: boolean;
   password: string;
@@ -302,6 +303,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     exportBody: { format: 1, account: { email: "anas@example.com" } },
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     plannedStarts: true,
+    freeTimeInvites: true,
     plannedStartsFail: false,
     calendarsEnabled: true,
     subscriptions: [],
@@ -379,7 +381,12 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       timezone: state.timezone,
       default_timezone: "Europe/Paris",
       planned_starts: state.plannedStarts,
+      free_time_invites: state.freeTimeInvites,
     });
+    if (path === "/api/v1/account/free-time-invites" && request.method === "PUT") {
+      state.freeTimeInvites = (body as { enabled: boolean }).enabled;
+      return json(200, account());
+    }
     if (path === "/api/v1/account/planned-starts" && request.method === "PUT") {
       if (state.plannedStartsFail) return json(503, { detail: "Indisponible." });
       state.plannedStarts = (body as { enabled: boolean }).enabled;
@@ -834,6 +841,10 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (opened && request.method === "GET") {
       const detail = state.reminderDetails.get(opened[1] ?? "");
       return detail ? json(200, detail) : json(404, { detail: "Carte inconnue." });
+    }
+    // « Je commence » sans rappel : seulement noté.
+    if (/^\/api\/v1\/planning\/tasks\/[^/]+\/started$/.test(path) && request.method === "POST") {
+      return new Response(null, { status: 204 });
     }
     const undone = /^\/api\/v1\/planning\/tasks\/([^/]+)\/reopen$/.exec(path);
     if (undone && request.method === "POST") {

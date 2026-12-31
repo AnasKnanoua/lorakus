@@ -39,7 +39,7 @@ from lorakus.core.signals.postpone import (
     standing,
     task_urgency,
 )
-from lorakus.core.signals.service import mark_started, task_ref
+from lorakus.core.signals.service import hold_task, mark_started, task_ref
 from lorakus.core.signals.verdict import Intent, Verdict, judge, says_when
 
 # Sur Telegram, une reponse vise le dernier rappel notifie dans ce delai (le message du bot
@@ -164,6 +164,8 @@ async def answer(
 ) -> Answer:
     """Juge la reponse et l'applique au rappel. ReminderNotFoundError si rien a repondre."""
     await lock_budget(session, user_id)
+    if intent == "started":
+        await hold_task(session, signal_id)  # avant le rappel : voir hold_task
     row = await session.scalar(
         select(SignalRow).where(SignalRow.id == signal_id, *_answerable(now)).with_for_update()
     )

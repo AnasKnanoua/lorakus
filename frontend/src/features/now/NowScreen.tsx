@@ -25,7 +25,8 @@ import { WhatNext } from "./WhatNext";
  * « Commence maintenant » (PR 65a) : ce qu'ouvre une notification. Une seule chose, sa date,
  * et trois réponses : « Je commence » (le rappel se tait), « Plus tard » (une nouvelle
  * notification, à l'heure que Lorakus choisit ou à une autre), « J'ai fini » (le temps passé, puis
- * « Annuler » quelques secondes).
+ * « Annuler » quelques secondes). Une chose proposée pendant le temps libre (D-AK) en a une
+ * quatrième, discrète : « Pas aujourd'hui », et plus aucune n'est proposée ce jour-là.
  *
  * Un rappel sans tâche (« rappelle-moi de… ») a les mêmes réponses, sans « Je commence ».
  * Sans rappel, le même écran répond à « Quoi faire ? » (PR 65b, WhatNext).
@@ -76,7 +77,7 @@ function Arrival({ id }: { id: string }) {
   return <Answer reminder={reminder.data} />;
 }
 
-type Step = "asked" | "started" | "finished";
+type Step = "asked" | "started" | "refused" | "finished";
 
 function Answer({ reminder }: { reminder: ReminderDetail }) {
   const queryClient = useQueryClient();
@@ -89,20 +90,21 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
   const { state, task } = reminder;
 
   const answer = useMutation({
-    mutationFn: async (next: "started" | "later") => {
+    mutationFn: async (next: "started" | "later" | "refused") => {
       if (next === "later") setLater(await postponeReminder(reminder.id));
-      else await answerReminder(reminder.id, task === null ? "close" : "started");
+      else await answerReminder(reminder.id, next === "refused" || task === null ? "close" : "started");
       // Relu avant d'afficher la suite : la tâche a pu être finie ailleurs entre-temps.
       await queryClient.query({ ...reminderQuery(reminder.id), staleTime: 0 });
       await queryClient.invalidateQueries({ queryKey: ["notifications", "cards"] });
       return next;
     },
     onSuccess: (next) => {
-      if (next === "started") setStep("started");
+      if (next !== "later") setStep(next);
     },
   });
 
   if (step === "finished") return <Message title="C'est terminé. Bravo." />;
+  if (step === "refused") return <Message title="D'accord.">Plus aucune proposition avant demain.</Message>;
   if (state === "gone") return <Message title="Cette tâche n'existe plus.">Elle a été supprimée depuis ce rappel.</Message>;
   if (task !== null && state === "done") return <Message title="C'est déjà terminé.">{task.title}</Message>;
   if (later !== null && !answer.isPending) {
@@ -128,6 +130,18 @@ function Answer({ reminder }: { reminder: ReminderDetail }) {
   );
   const footer = (
     <div className="flex flex-wrap items-center justify-center gap-1">
+      {reminder.invitation && state === "open" && (
+        <Button
+          variant="quiet"
+          size="sm"
+          disabled={answer.isPending}
+          onClick={() => {
+            answer.mutate("refused");
+          }}
+        >
+          Pas aujourd'hui
+        </Button>
+      )}
       {timeZone && <WhyDialog reminder={reminder} timeZone={timeZone} />}
       <DayLink />
     </div>

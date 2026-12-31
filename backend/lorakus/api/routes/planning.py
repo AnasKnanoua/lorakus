@@ -42,9 +42,11 @@ from lorakus.core.planning.service import (
     TaskStateError,
     TaskView,
     complete_task,
+    get_task,
     reopen_task,
 )
 from lorakus.core.planning.today import TodayView, read_today
+from lorakus.core.signals.service import mark_started
 from lorakus.core.signals.starts import cancel_day
 from lorakus.core.signals.suggestions import suggest
 from lorakus.db.database import Database
@@ -354,6 +356,18 @@ async def finish_task(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tâche inconnue.") from None
     except TaskStateError:
         pass  # deja terminee (appel rejoue, ou finie depuis le chat) : rien a refaire
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/tasks/{task_id}/started", status_code=status.HTTP_204_NO_CONTENT)
+async def start_task(task_id: uuid.UUID, user: User, database: Db, now: Now) -> Response:
+    """« Je commence » sans rappel a fermer. Une etape compte pour sa tache entiere."""
+    try:
+        async with database.transaction(user.id) as session:
+            task = await get_task(session, task_id)
+            await mark_started(session, task.parent_id or task.id, now)
+    except TaskNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tâche inconnue.") from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

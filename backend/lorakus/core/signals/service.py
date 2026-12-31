@@ -30,10 +30,13 @@ from lorakus.core.planning.days import current_day
 from lorakus.core.planning.models import Task
 from lorakus.core.planning.service import TaskNotFoundError, TaskView, clean_line, get_task
 from lorakus.core.signals.models import (
+    FREE_TIME,
     PLANNED_START,
+    STARTERS,
     InterventionRow,
     PushSubscriptionRow,
     SignalRow,
+    invite_prefix,
     start_prefix,
 )
 from lorakus.core.signals.policy import TEST_SIGNAL, USER_REMINDER
@@ -58,6 +61,7 @@ CardState = Literal["gone", "done", "closed", "over", "open"]
 
 MAX_LIFETIME: Final = timedelta(days=14)
 MAX_FACTS: Final = 12
+MAX_TITLE: Final = 120
 MAX_CARDS: Final = 3  # cartes affichees a la fois (ADR 0028)
 MAX_DEVICES: Final = 10
 TEST_LIFETIME: Final = timedelta(minutes=10)
@@ -109,6 +113,23 @@ class SignalDraft:
     created_at: datetime | None = None  # None : l'heure de la base
 
 
+def short_title(line: str) -> str:
+    """Tient dans le titre d'un signal, coupe d'un « … » au besoin."""
+    return line if len(line) <= MAX_TITLE else line[: MAX_TITLE - 1].rstrip() + "…"
+
+
+def fact_rows(facts: Sequence[Fact]) -> list[dict[str, Any]]:
+    return [
+        {
+            "label": clean_line(f.label, 60),
+            "value": clean_line(f.value, 200),
+            "source": clean_line(f.source, 60),
+            "measured": f.measured,
+        }
+        for f in facts
+    ]
+
+
 def _checked(module: str, draft: SignalDraft) -> dict[str, Any]:
     if not SIGNAL_NAME.fullmatch(draft.name) or draft.name.split(".", 1)[0] != module:
         raise InvalidSignalError(f"signal '{draft.name}' : doit commencer par '{module}.'")
@@ -129,19 +150,11 @@ def _checked(module: str, draft: SignalDraft) -> dict[str, Any]:
             "data_class": draft.data_class,
             "subject_ref": draft.subject_ref,
             "dedup_key": clean_line(draft.dedup_key, 200, "cle"),
-            "title": clean_line(draft.title, 120),
+            "title": clean_line(draft.title, MAX_TITLE),
             "body": clean_line(draft.body, 400, "texte"),
             "firm_body": None if draft.firm_body is None else clean_line(draft.firm_body, 400),
             "rule": clean_line(draft.rule, 300, "regle"),
-            "facts": [
-                {
-                    "label": clean_line(f.label, 60),
-                    "value": clean_line(f.value, 200),
-                    "source": clean_line(f.source, 60),
-                    "measured": f.measured,
-                }
-                for f in draft.facts
-            ],
+            "facts": fact_rows(draft.facts),
             "url": draft.url,
             "not_before": draft.not_before,
             "expires_at": draft.expires_at,
@@ -152,8 +165,12 @@ def _checked(module: str, draft: SignalDraft) -> dict[str, Any]:
 
 
 # Retire parce que sa cause avait disparu (tache terminee, commencee...), pas par un choix de
-# l'utilisateur : si la cause revient (tache remise a faire), le meme rappel revient.
-CAUSE_GONE: Final = frozenset({"no_longer_due", "subject_gone", "day_changed"})
+# l'utilisateur : si la cause revient (tache remise a faire), le meme rappel revient. `not_now` :
+# une proposition du temps libre qui ne valait plus au moment de partir ; `day_given` : la
+# journee acceptee qui l'avait remplacee a pu etre effacee depuis.
+CAUSE_GONE: Final = frozenset(
+    {"no_longer_due", "subject_gone", "day_changed", "not_now", "day_given"}
+)
 
 
 async def emit(session: AsyncSession, user_id: uuid.UUID, module: str, draft: SignalDraft) -> bool:
@@ -290,7 +307,8 @@ async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
     rappel demande (« rappelle-moi de… ») passe devant : il vient de partir, et un message
     Telegram ne dit rien d'autre que « ouvre Ma journée ». L'annonce du plan vient ensuite :
     c'est ce qu'il y a a faire maintenant. La derniere seulement : l'heure des precedentes est
-    passee, et le plan les montre deja.
+    passee, et le plan les montre deja. De meme, une seule proposition du temps libre, apres tout
+    le reste ; repondue, les precedentes ne reviennent pas.
 
     Une carte dont la tache a ete terminee ou supprimee entre-temps n'est plus montree,
     sans attendre que le job la retire (lecture seule ici)."""
@@ -314,7 +332,7 @@ async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
     )
     rows = list(
         await session.scalars(
-            visible.where(SignalRow.name != PLANNED_START)
+            visible.where(SignalRow.name.not_in(STARTERS))
             .order_by(SignalRow.strength.desc(), SignalRow.created_at, SignalRow.id)
             .limit(20)
         )
@@ -335,8 +353,18 @@ async def list_cards(session: AsyncSession, now: datetime) -> list[CardView]:
         .limit(1)
     )
     start = await session.scalar(visible.where(SignalRow.id == last_start))
+    last_invite = (
+        select(SignalRow.id)
+        .where(SignalRow.name == FREE_TIME, SignalRow.status.in_(("active", "done")))
+        .order_by(SignalRow.not_before.desc(), SignalRow.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    invite = await session.scalar(visible.where(SignalRow.id == last_invite))
     first = [row for row in (asked, start) if row is not None]
     rows = [*first, *(row for row in rows if row not in first)]
+    if invite is not None:
+        rows.append(invite)
     open_ids = await open_tasks_among(
         session, {ref for row in rows if (ref := task_ref(row.subject_ref)) is not None}
     )
@@ -356,6 +384,7 @@ class CardDetail:
     card: CardView
     state: CardState
     returns_at: datetime | None  # « Plus tard » : quand la carte revient, si elle revient
+    invitation: bool  # une chose proposee pendant le temps libre (free_time.py)
     task: TaskView | None
     today: date  # jour local du compte, pour les jours restants
 
@@ -393,6 +422,7 @@ async def get_card(session: AsyncSession, signal_id: uuid.UUID, now: datetime) -
         card=CardView(row.id, row.module, row.title, row.body, row.url, row.created_at),
         state=state,
         returns_at=until if returns else None,
+        invitation=row.name == FREE_TIME,
         task=task,
         today=local_today(now, await user_timezone(session)),
     )
@@ -403,6 +433,8 @@ async def act_on_card(
 ) -> bool:
     """Vue (affichee), fermee (« OK ») ou « Je commence » ; False si inconnue. « Plus tard » :
     postpone.py. La politique n'escalade plus une carte vue, sauf si elle a ete repoussee."""
+    if action == "started" and (task := await hold_task(session, signal_id)) is not None:
+        await mark_started(session, task, now)
     values: dict[str, Any] = {"seen_at": func.coalesce(SignalRow.seen_at, now)}
     if action != "seen":
         values["closed_at"] = func.coalesce(SignalRow.closed_at, now)
@@ -410,32 +442,43 @@ async def act_on_card(
         update(SignalRow)
         .where(SignalRow.id == signal_id, SignalRow.name != TEST_SIGNAL)
         .values(**values)
-        .returning(SignalRow.subject_ref)
+        .returning(SignalRow.id)
     )
-    row = result.first()
-    if row is None:
-        return False
-    if action == "started" and (task := task_ref(row[0])) is not None:
-        await mark_started(session, task, now)
-    return True
+    return result.first() is not None
+
+
+async def hold_task(session: AsyncSession, signal_id: uuid.UUID) -> uuid.UUID | None:
+    """La tache de ce rappel, verrouillee ; None : rappel inconnu, ou sans tache. A demander
+    AVANT le rappel lui-meme : la veille des echeances (hold_due_dates, puis emit) prend aussi la
+    tache d'abord, et deux ordres differents s'attendraient l'un l'autre."""
+    ref = await session.scalar(select(SignalRow.subject_ref).where(SignalRow.id == signal_id))
+    task = task_ref(ref)
+    if task is not None:
+        await session.execute(
+            select(Task.id).where(Task.id == task).with_for_update(key_share=True)
+        )
+    return task
 
 
 async def mark_started(session: AsyncSession, task_id: uuid.UUID, now: datetime) -> None:
-    """L'utilisateur s'est mis a cette tache. Son debut n'est plus a annoncer, et ses autres
-    rappels comptent comme vus : « toujours pas commence » serait faux. Une heure promise apres
-    « Plus tard » tient toujours, sauf pour l'annonce elle-meme.
+    """L'utilisateur s'est mis a cette tache (la tache entiere, jamais une etape). Son debut n'est
+    plus a annoncer ni a proposer, et ses autres rappels comptent comme vus : « toujours pas
+    commence » serait faux. Une heure promise apres « Plus tard » tient toujours, sauf pour ces
+    deux-la. L'heure reste sur la tache : rien n'est propose pendant qu'il y travaille.
 
     Pour la journee en cours seulement : celle de demain, deja acceptee, garde ses annonces.
     L'issue `started` reste sur la ligne : changer ses heures ne la fait pas revenir (starts.py).
+    Une proposition deja fermee (« Pas aujourd'hui ») reste un refus.
     """
     day = await current_day(session, now, await user_timezone(session))
     mine = (
         SignalRow.subject_ref == f"task:{task_id}",
         SignalRow.status.in_(("active", "done")),
     )
+    await session.execute(update(Task).where(Task.id == task_id).values(started_at=now))
     await session.execute(
         update(SignalRow)
-        .where(*mine, SignalRow.name != PLANNED_START)
+        .where(*mine, SignalRow.name.not_in(STARTERS))
         .values(seen_at=func.coalesce(SignalRow.seen_at, now))
     )
     waiting = SignalRow.status == "active"
@@ -443,8 +486,13 @@ async def mark_started(session: AsyncSession, task_id: uuid.UUID, now: datetime)
         update(SignalRow)
         .where(
             *mine,
-            SignalRow.name == PLANNED_START,
-            SignalRow.dedup_key.startswith(start_prefix(day), autoescape=True),
+            or_(
+                SignalRow.dedup_key.startswith(start_prefix(day), autoescape=True),
+                and_(
+                    SignalRow.dedup_key.startswith(invite_prefix(day), autoescape=True),
+                    SignalRow.closed_at.is_(None),
+                ),
+            ),
         )
         .values(
             closed_at=func.coalesce(SignalRow.closed_at, now),

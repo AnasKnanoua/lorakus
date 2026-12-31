@@ -37,11 +37,21 @@ from lorakus.db.base import Base
 # Annonce du debut d'une tache prevue (starts.py). Ici, sans dependance : le planning la nomme
 # aussi (deadline.py), alors que la politique, elle, lit le planning.
 PLANNED_START: Final = "core.planned_start"
+# Une chose a commencer pendant le temps libre (free_time.py), nommee ici pour la meme raison.
+FREE_TIME: Final = "core.free_time"
+# Ces deux-la disent « commence », pas « n'oublie pas » : comptes a part des rappels, dans les deux
+# sens (policy.py), et etrangers a une echeance qui change (deadline.py).
+STARTERS: Final = frozenset({PLANNED_START, FREE_TIME})
 
 
 def start_prefix(day: date) -> str:
     """Debut de la cle des annonces de ce jour de travail."""
     return f"{PLANNED_START}:{day.isoformat()}:"
+
+
+def invite_prefix(day: date) -> str:
+    """Debut de la cle des propositions de ce jour ; la suite est la tache : une fois par jour."""
+    return f"{FREE_TIME}:{day.isoformat()}:"
 
 
 class SignalRow(Base):

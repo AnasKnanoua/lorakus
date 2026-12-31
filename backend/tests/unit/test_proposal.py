@@ -22,6 +22,7 @@ from lorakus.core.planning.proposal import (
     Wishes,
     choose,
     explain,
+    free_until,
     warn,
 )
 from lorakus.core.planning.service import AgendaView, TaskView
@@ -98,6 +99,25 @@ def test_meals_stay_free() -> None:
     assert shown(at(11, 20), work)[2] == [("TP", "11:30", "12:30"), ("TP", "13:30", "14:30")]
     assert shown(at(12, 40), work)[1].startswith("13:30")  # pendant le repas : apres
     assert shown(at(18, 20), work)[2] == [("TP", "18:30", "19:30"), ("TP", "20:30", "21:30")]
+
+
+def test_free_until_follows_the_same_hours() -> None:
+    """Lu par la proposition du temps libre (D-AK) : libre maintenant, et jusqu'a quand."""
+
+    def until(hour: int, minute: int = 0, agenda: list[AgendaView] | None = None) -> str | None:
+        found = free_until(at(hour, minute), DAY, ANKARA, agenda or [])
+        return None if found is None else clock(found)
+
+    assert [until(9, 59), until(10), until(12, 29), until(12, 30)] == [None, "12:30", "12:30", None]
+    assert [until(13, 29), until(13, 30), until(19, 30)] == [None, "19:30", None]
+    assert [until(20, 30), until(21), until(21, 1)] == ["22:00", "22:00", None]
+    lesson = [event((15, 0), (16, 0))]
+    assert [until(14, 59, lesson), until(15, 0, lesson)] == ["15:00", None]
+    assert [until(16, 29, lesson), until(16, 30, lesson)] == [None, "19:30"]
+    early = [event((8, 0), (9, 45))]  # fini avant 10 h : la demi-heure compte quand meme
+    assert [until(10, 14, early), until(10, 15, early)] == [None, "12:30"]
+    assert until(11, 0, [all_day()]) == "12:30"  # un jour ferie n'occupe rien
+    assert free_until(at(10), TOMORROW, ANKARA, []) is None
 
 
 def test_half_an_hour_of_rest_follows_a_class() -> None:

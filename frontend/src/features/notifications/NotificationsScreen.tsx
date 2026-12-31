@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { setPlannedStarts } from "@/api/account";
+import { setFreeTimeInvites, setPlannedStarts } from "@/api/account";
 import { ApiError } from "@/api/client";
 import { registerDevice, removeDevice, sendTestNotification, type PushDevice } from "@/api/notifications";
 import { Button } from "@/components/ui/button";
@@ -46,8 +46,8 @@ export function NotificationsScreen() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const starts = useMutation({
-    mutationFn: setPlannedStarts,
+  const choice = useMutation({
+    mutationFn: ({ save, on }: { save: typeof setPlannedStarts; on: boolean }) => save(on),
     onMutate: () => {
       setNotice(null);
     },
@@ -225,23 +225,35 @@ export function NotificationsScreen() {
               <RowSwitch
                 title="Au début de chaque tâche prévue"
                 checked={account.data.planned_starts}
-                disabled={starts.isPending}
-                onChange={(next) => {
-                  starts.mutate(next);
+                disabled={choice.isPending}
+                onChange={(on) => {
+                  choice.mutate({ save: setPlannedStarts, on });
+                }}
+              />
+              <RowSwitch
+                title="Quand tu as du temps libre"
+                checked={account.data.free_time_invites}
+                disabled={choice.isPending}
+                onChange={(on) => {
+                  choice.mutate({ save: setFreeTimeInvites, on });
                 }}
               />
             </List>
           )}
           <Card className="mt-2.5 flex flex-col gap-3">
             <p>
-              Un rappel apparaît d'abord dans <strong className="font-semibold">Ma journée</strong>. Une notification
+              Du temps libre, un jour sans journée acceptée : Lorakus te propose une seule chose à commencer. Entre 10 h
+              et 21 h, trois fois au plus.
+            </p>
+            <p>
+              Un autre rappel apparaît d'abord dans <strong className="font-semibold">Ma journée</strong>. Une notification
               ne part que s'il n'a pas été vu : après 24 heures, 3 heures si l'échéance approche, tout de suite si le
               temps manque. Une seule fois par rappel, et une fois de plus à chaque « Plus tard ». Seul le rappel de
               révision part à l'heure que tu as choisie, sans ce délai.
             </p>
             <p>
-              Elle peut arriver à toute heure, même la nuit ou pendant un cours. Trois par jour au plus, sauf rappel
-              critique, rappel que tu as demandé ou début d'une tâche prévue.
+              Elle peut arriver à toute heure, même la nuit ou pendant un cours. Trois par jour au plus, sans compter les
+              rappels critiques, ceux que tu as demandés et les deux réglages ci-dessus.
             </p>
           </Card>
         </Group>

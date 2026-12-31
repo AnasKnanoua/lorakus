@@ -120,13 +120,13 @@ describe("commencer", () => {
     expect(await heading("C'est parti.")).toHaveFocus();
   });
 
-  it("sans rappel, n'enregistre rien et ne parle pas de rappel", async () => {
+  it("sans rappel, dit au serveur ce qui est commencé et ne parle pas de rappel", async () => {
     const { state, user } = ask([PROJECT]);
     await heading(PROJECT.title);
     await user.click(button("Je commence"));
     await heading("C'est parti.");
     expect(screen.queryByText(/rappel/)).toBeNull();
-    expect(posts(state)).toEqual([]);
+    expect(posts(state)).toEqual([`/api/v1/planning/tasks/${PROJECT.id}/started`]);
   });
 
   it("la tâche affichée se met à jour, sans jamais être remplacée sous le doigt", async () => {

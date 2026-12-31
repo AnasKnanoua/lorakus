@@ -1,7 +1,8 @@
-"""Job unique de la politique d'intervention (MODULE_SYSTEM.md §11, ADR 0042).
+"""Jobs de la politique d'intervention (MODULE_SYSTEM.md §11, ADR 0042).
 
-Chaque minute, il examine les signaux dus de TOUS les utilisateurs. Aucun minuteur par
-utilisateur. Importe par le worker, qui l'enregistre a son demarrage.
+`signals.dispatch`, chaque minute, examine les signaux dus de TOUS les utilisateurs ;
+`signals.free_time`, toutes les 5 minutes, emet la proposition du temps libre (D-AK). Aucun
+minuteur par utilisateur. Importes par le worker, qui les enregistre a son demarrage.
 """
 
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ import structlog
 from lorakus.core.jobs.port import JobContext, periodic
 from lorakus.core.outbound import OutboundHttp
 from lorakus.core.signals.dispatch import TelegramChannel, WebPusher, dispatch_due
+from lorakus.core.signals.free_time import invite_due
 from lorakus.core.signals.webpush import VapidKeys
 from lorakus.core.telegram.setup import bot as telegram_bot
 from lorakus.settings import get_settings
@@ -49,3 +51,12 @@ async def dispatch(ctx: JobContext, payload: dict[str, Any]) -> None:
     outcomes = await dispatch_due(ctx.database, pusher(), datetime.now(UTC), telegram=telegram())
     if outcomes:
         log.info("signals_dispatch_round", **outcomes)
+
+
+# Decale : la veille des echeances (toutes les 10 minutes pile) et l'envoi de ses rappels passent
+# avant, et la proposition les voit.
+@periodic("signals.free_time", cron="3-59/5 * * * *")
+async def propose_free_time(ctx: JobContext, payload: dict[str, Any]) -> None:
+    outcomes = await invite_due(ctx.database, datetime.now(UTC))
+    if outcomes:
+        log.info("free_time_round", **outcomes)

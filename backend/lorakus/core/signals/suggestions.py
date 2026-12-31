@@ -63,6 +63,10 @@ class Suggestion:
     starts_at: datetime | None = None  # son premier bloc du plan ; None : pas dans le plan
     planned: str | None = None  # quand, en une phrase ; None : maintenant, ou pas de place
 
+    @property
+    def group(self) -> uuid.UUID:
+        return _group(self.task)
+
 
 def _group(task: TaskView) -> uuid.UUID:
     """Le travail dont fait partie cette tache : la tache entiere, meme si elle n'est pas dans la
@@ -176,10 +180,9 @@ async def _reminders(
     return found
 
 
-async def suggest(
-    session: AsyncSession, now: datetime
-) -> list[tuple[Suggestion, uuid.UUID | None]]:
-    """Cinq propositions au plus, chacune avec le rappel que « Je commence » doit fermer."""
+async def ranked(session: AsyncSession, now: datetime) -> list[Suggestion]:
+    """Toutes les taches ouvertes, la premiere a faire d'abord. Lue aussi par la proposition du
+    temps libre (free_time.py) : la notification et l'ecran ne disent jamais deux choses."""
     tz = await user_timezone(session)
     today = local_today(now, tz)
     view = await read_today(session, now)  # la meme lecture que « Ma journee »
@@ -187,7 +190,13 @@ async def suggest(
     last = max((t.due_on for t in tasks if t.due_on is not None), default=today)
     agenda = await agenda_for_days(session, today, max(1, (last - today).days + 1), tz)
     blocks = view.plan.blocks or (view.following.blocks if view.following is not None else ())
-    ranked = rank(now, tasks, agenda, tz)
-    best = follow(now, ranked, blocks, view.tasks, agenda, tz)[:MAX_SUGGESTIONS]
+    return follow(now, rank(now, tasks, agenda, tz), blocks, view.tasks, agenda, tz)
+
+
+async def suggest(
+    session: AsyncSession, now: datetime
+) -> list[tuple[Suggestion, uuid.UUID | None]]:
+    """Cinq propositions au plus, chacune avec le rappel que « Je commence » doit fermer."""
+    best = (await ranked(session, now))[:MAX_SUGGESTIONS]
     reminders = await _reminders(session, [s.whole.id for s in best], now)
     return [(s, reminders.get(s.whole.id)) for s in best]

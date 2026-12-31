@@ -22,11 +22,11 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 
 | `outcome` | Ce qui se passe |
 | --- | --- |
-| `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure. Jamais pour `revision.daily_session` ni `core.reminder` (« rappelle-moi de… »), qui partent à l'heure choisie (raison `chosen_time`), ni pour `core.planned_start` (raison `planned`) |
+| `level1_pending`, `level1_pending_high` | La carte attend d'être vue (24 h, ou 3 h si l'échéance approche) ; urgence recalculée chaque heure. Jamais pour `revision.daily_session` ni `core.reminder` (« rappelle-moi de… »), qui partent à l'heure choisie (raison `chosen_time`), ni pour `core.planned_start` (raison `planned`) et `core.free_time` (raison `free_time`) |
 | `postponed` | « Plus tard » touché : la notification part à `next_check_at`, l'heure annoncée à l'écran (raison `postponed_due`). Statut `done` : aucune n'était promise (pas d'appareil, ou plus de place avant la fin du rappel) |
-| `budget` | Déjà 3 notifications aujourd'hui (jour local), en comptant celles annoncées après un « Plus tard » ; seuls une urgence critique et un rappel demandé (`core.reminder`, qui n'y compte pas) passent. Les annonces du plan (`core.planned_start`) n'y comptent pas |
-| `ceiling` | Déjà 10 notifications aujourd'hui, sans compter les annonces du plan : plafond de sûreté, aucune exception ; beaucoup de rappels demandés le même jour, sinon une boucle : voir `lorakus_interventions_total` |
-| `same_task` | Un rappel et l'annonce de la même tâche à moins de 30 minutes : un seul part. Statut `active` : le rappel d'échéance partira ensuite ; `done` : l'annonce est abandonnée |
+| `budget` | Déjà 3 notifications aujourd'hui (jour local), en comptant celles annoncées après un « Plus tard » ; seuls une urgence critique et un rappel demandé (`core.reminder`, qui n'y compte pas) passent. Les annonces du plan (`core.planned_start`) et les propositions du temps libre (`core.free_time`) n'y comptent pas |
+| `ceiling` | Déjà 10 notifications aujourd'hui, sans compter les annonces du plan ni les propositions du temps libre : plafond de sûreté, aucune exception ; beaucoup de rappels demandés le même jour, sinon une boucle : voir `lorakus_interventions_total` |
+| `same_task` | Un rappel (ou une proposition du temps libre) et l'annonce de la même tâche à moins de 30 minutes : un seul part. Statut `active` : le rappel d'échéance partira ensuite ; `done` : l'annonce est abandonnée |
 
 « C'est l'heure : … » (`core.planned_start`, D-AJ) n'attend jamais : à l'heure, ou pas du tout. Pourquoi elle n'est pas partie :
 
@@ -40,6 +40,18 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 | `subject_gone`, `started` | Tâche finie, supprimée ou déjà commencée |
 | `day_changed`, `slot_taken` | Journée changée ou effacée, ou créneau pris dans l'agenda |
 
+« Tu as du temps : … » (`core.free_time`, D-AK) n'est écrite que si elle peut partir : trois par jour au plus, entre 10 h et 21 h. Pourquoi il n'y en a pas :
+
+| `outcome` | Ce qui s'est passé |
+| --- | --- |
+| Aucun signal `core.free_time` | Le plus souvent normal : journée acceptée ou sans travail, pas libre, tâche en cours, moins de 3 h depuis la précédente, « Pas aujourd'hui », rien à faire, réglage coupé ou aucun appareil Web Push. Sinon, voir le job `signals.free_time` (requête plus bas) et `free_time_crashed` dans les journaux |
+| `other_reminder` | Un autre rappel est parti ou part à moins de 30 minutes : elle attend |
+| `not_now` | Plus vraie à l'envoi (cours ajouté, autre tâche plus pressée) ; elle peut revenir plus tard |
+| `too_late` | Repoussée, puis 10 minutes de retard ou plus : worker arrêté à cette heure-là |
+| `day_given`, `invites_off` | Journée donnée entre-temps ; coupée page Notifications |
+| `subject_gone`, `started` | Tâche finie, supprimée ou commencée |
+| `refused`, `invites_ceiling` | Repoussée puis arrêtée par « Pas aujourd'hui » ; déjà trois aujourd'hui |
+
 ## Vérifications
 
 Réponses aux rappels (chat et Telegram, PR 61) : intention, verdict, urgence ; jamais le texte :
@@ -51,7 +63,7 @@ dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select occurred_at, det
 Journaux du worker sur ces sujets :
 
 ```bash
-dc logs --since 2h worker 2>&1 | grep -E 'signal_dispatch_crashed|intervention_duplicate|push_|telegram_' | tail -40
+dc logs --since 2h worker 2>&1 | grep -E 'signal_dispatch_crashed|free_time_crashed|intervention_duplicate|push_|telegram_' | tail -40
 ```
 
 Signaux en cours et dernières interventions (aucun texte de rappel, seulement les états) :
@@ -69,7 +81,7 @@ dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select label, failures,
 Job de relève et d'envoi dans Procrastinate :
 
 ```bash
-dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select task_name, status, count(*), max(scheduled_at) from lorakus.procrastinate_jobs where task_name in ('signals.dispatch', 'telegram.poll') group by 1, 2 order by 1, 2" </dev/null
+dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select task_name, status, count(*), max(scheduled_at) from lorakus.procrastinate_jobs where task_name in ('signals.dispatch', 'signals.free_time', 'telegram.poll') group by 1, 2 order by 1, 2" </dev/null
 ```
 
 État du bot vu par Telegram (le jeton reste dans le conteneur ; seuls l'existence d'un webhook, le nombre de messages en attente et la dernière erreur s'affichent) :

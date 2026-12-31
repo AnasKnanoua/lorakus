@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision. **Complété le 2026-12-25 (PR 65b)** : « Quoi faire ? » utilise la même urgence. **Amendé le 2026-12-25 (D-X) : un cours ou un rendez-vous ne retient plus aucune notification** ; la section 3 et la règle 3 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-25 (D-Y) : « Plus tard » donne une nouvelle notification**, à une heure choisie par des règles. **Amendé le 2026-12-25 (D-AA)** : « rappelle-moi de… », rappel demandé à une heure précise. **Amendé le 2026-12-31 (D-AJ)** : une notification au début de chaque tâche d'une journée acceptée, avec son propre plafond (dernier amendement)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision. **Complété le 2026-12-25 (PR 65b)** : « Quoi faire ? » utilise la même urgence. **Amendé le 2026-12-25 (D-X) : un cours ou un rendez-vous ne retient plus aucune notification** ; la section 3 et la règle 3 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-25 (D-Y) : « Plus tard » donne une nouvelle notification**, à une heure choisie par des règles. **Amendé le 2026-12-25 (D-AA)** : « rappelle-moi de… », rappel demandé à une heure précise. **Amendé le 2026-12-31 (D-AJ)** : une notification au début de chaque tâche d'une journée acceptée, avec son propre plafond. **Amendé le 2026-12-31 (D-AK)** : un jour sans journée acceptée, une chose à commencer pendant le temps libre (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -359,5 +359,77 @@ Essayé avec le code de `8cbb69f` sur le schéma 0022, trois annonces en attente
 ### Limites
 
 - Une tâche ajoutée après l'accord n'est pas annoncée, tant que les heures ne changent pas : les mêmes heures ne s'acceptent pas deux fois (« C'est déjà le cadre de ce jour »).
-- « Je commence » n'est retenu que si la tâche a un rappel ou une annonce ; c'est le cas de toute tâche d'une journée acceptée.
+- « Je commence » n'est retenu que si la tâche a un rappel ou une annonce ; c'est le cas de toute tâche d'une journée acceptée. (Levé par D-AK.)
 - Une tâche commencée sans le dire à Lorakus est annoncée quand même.
+
+## Amendement du 2026-12-31 (D-AK) : une chose à commencer pendant le temps libre
+
+Un jour sans journée acceptée, rien ne disait à l'utilisateur de s'y mettre. Quand il est libre, une notification lui propose maintenant **une seule chose** : « Tu as du temps : TP 3 », « 1 h, à rendre vendredi ». La toucher ouvre « Commence maintenant ». Des règles, sans modèle de langage (D-M).
+
+Un job, `signals.free_time`, regarde toutes les cinq minutes (`signals/free_time.py`) et écrit un signal `core.free_time` quand tout est vrai. `signals.dispatch` **pose la même question une seconde fois juste avant d'envoyer** : si la réponse a changé, rien ne part. Une proposition n'est donc jamais envoyée en retard, même après un redémarrage.
+
+### Quand
+
+| Condition | Précision |
+| --- | --- |
+| Aucune journée donnée ce jour-là | Acceptée, ses tâches sont déjà annoncées (D-AJ). « Je ne travaille pas » : rien |
+| Libre maintenant | Les heures de la proposition (D-AD) : de 10 h à 21 h, hors repas, hors agenda et la demi-heure qui suit |
+| Assez de temps devant lui | Une demi-heure, ou la durée de la chose si elle est plus courte |
+| Pas déjà au travail | Après « Je commence » ou une étape finie, silence pendant la durée qui reste à cette tâche (une demi-heure si toutes ses étapes sont faites) |
+| Aucun autre rappel tout près | Parti il y a moins de 30 minutes, ou à partir dans les 30 qui viennent, quelle que soit sa tâche |
+| Trois par jour local, à 3 heures d'écart | Comptées à part, comme les annonces de D-AJ |
+
+### Quoi
+
+Le premier choix de « Quoi faire ? », lu par la même fonction (`suggestions.ranked`) : la notification et l'écran ne disent jamais deux choses. **Jamais deux fois la même tâche dans la journée** ; ses étapes comptent avec elle. Une étape de projet sans date sort donc à son tour, quand ce qui presse a déjà été proposé. Pour une tâche découpée, la notification dit par où commencer : « Commence par « Choisir le sujet » : 20 min ».
+
+Si « Quoi faire ? » donne une heure plus tard (« Prévu à 13 h 30 »), la proposition l'attend aussi, sauf si la chose tient en entier avant. En pratique, une tâche d'une heure n'est pas proposée quarante minutes avant le repas.
+
+### « Je commence » est retenu, même sans rappel
+
+Une tâche sans rappel commencée depuis « Quoi faire ? » n'était enregistrée nulle part : la proposition suivante l'aurait interrompue. L'heure est maintenant gardée sur la tâche (`core_tasks.started_at`, `POST /api/v1/planning/tasks/{id}/started`). Une journée acceptée ensuite n'annonce pas cette tâche, ce qui lève une limite de D-AJ. Après minuit, pendant une nuit de travail, « Je commence » compte pour la veille.
+
+### « Pas aujourd'hui »
+
+Fermer la proposition veut dire non pour la journée : plus aucune avant demain. Ce geste existait déjà sur la carte de Ma journée (« OK », ×). « Commence maintenant », ouvert par la notification, n'avait rien pour refuser : un bouton discret, « Pas aujourd'hui », y fait la même chose, pour les propositions seulement.
+
+- **Le refus tient quoi que devienne la tâche** : finie, supprimée ou même commencée ensuite, l'écran a dit « plus aucune proposition avant demain ». « J'ai fini » n'est pas un refus.
+- **« Plus tard »** ne refuse pas : la même chose revient à l'heure dite, et aucune autre d'ici là. Quand Lorakus choisit l'heure, c'est une heure libre : hors repas, hors agenda et la demi-heure qui suit, 21 h au plus tard. Une heure donnée par l'utilisateur est tenue telle quelle, jamais après 22 h. Dix minutes de retard, et elle est abandonnée, comme une annonce.
+- **Écarté : la fermer pour trois heures seulement.** Il faudrait dire non trois fois dans la journée.
+- **Écarté : des boutons dans la notification elle-même.** Le service worker n'en a aucun aujourd'hui ; ce serait un changement pour tous les rappels.
+
+### Ce qui l'arrête
+
+| Constat | Raison (`outcome`) |
+| --- | --- |
+| Journée acceptée ou déclarée sans travail | `day_given` (carte retirée aussi) |
+| « Pas aujourd'hui » dit sur une autre, celle-ci étant repoussée | `refused` |
+| Plus libre, au travail, ou autre chose passe avant | `not_now` (elle peut revenir plus tard dans la journée) |
+| Un autre rappel tout près | `other_reminder` (elle attend) |
+| Tâche finie ou supprimée ; commencée | `subject_gone` ; `started` |
+| Déjà trois | `invites_ceiling` |
+| Réglage coupé | `invites_off` |
+| Repoussée, puis 10 minutes de retard ou plus (worker arrêté) | `too_late` |
+
+La carte disparaît à 22 h : rien ne reste affiché le lendemain. Ma journée ne montre que la dernière. La notification elle-même expire avec le temps libre, une heure au plus : un téléphone rallumé le soir ne la reçoit pas.
+
+### À part, et jamais sur Telegram
+
+Comme D-AJ : `WEB_PUSH_ONLY`, hors des 3 du jour et du plafond de 10, dans les deux sens. Un point diffère : elle cède à **tout** autre rappel, pas seulement à celui de la même tâche. Une seule règle joue dans l'autre sens, celle de D-AJ : une tâche proposée il y a moins de 30 minutes n'est pas annoncée une seconde fois (`same_task`). Sans appareil Web Push, elle n'est même pas écrite.
+
+### Réglage
+
+« Quand tu as du temps libre », page Notifications, à côté de « Au début de chaque tâche prévue », allumé d'office (`core_account_settings.free_time_invites`, migration 0023, `PUT /api/v1/account/free-time-invites`).
+
+### Retour à la version d'avant
+
+Essayé avec le code de `7a0fd39` sur le schéma 0023, une proposition en attente. Aucune erreur : l'ancien code affiche la carte dans Ma journée, **sans notification** (`level1_pending`), et n'en écrit pas d'autre. Si la tâche est en urgence critique, il la notifie tout de suite et la compte dans son plafond de 10. D'après la lecture de ce code, elle peut alors partir aussi par Telegram, comme une proposition déjà repoussée ; ces deux cas n'ont pas été essayés. Au retour du nouveau code, la proposition reprend ses règles et part au prochain moment libre.
+
+### Limites
+
+- **Un projet sans étape ouverte n'est pas proposé** (« reprends tel projet »). Le Core ne connaît que les tâches. Il faudrait que le module Projets déclare ses projets à reprendre, et que « Quoi faire ? » les montre aussi, sinon la notification et l'écran diraient deux choses.
+- Un événement de toute la journée dans l'agenda n'occupe aucune heure, comme pour les heures proposées.
+- Une heure promise après « Plus tard » est tenue même si une autre tâche a été commencée ou si un autre rappel part au même moment. Donnée par l'utilisateur, elle l'est aussi pendant un repas ou un cours.
+- Dans le chat, « pas aujourd'hui » en réponse à une proposition peut être compris comme « Plus tard ». Le bouton, lui, est sans ambiguïté.
+- Un rappel demandé à la dernière minute, après la proposition, peut la suivre de près.
+- Une tâche commencée sans le dire, ou dite seulement dans le chat alors qu'elle n'a pas de rappel, n'impose pas le silence.

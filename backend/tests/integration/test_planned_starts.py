@@ -825,6 +825,7 @@ def test_cut_nothing_leaves_and_put_back_nothing_late_leaves(
         "timezone": "Europe/Paris",
         "default_timezone": "Europe/Paris",
         "planned_starts": False,
+        "free_time_invites": True,
     }
     assert owner.put(STARTS, json={"enabled": "peut-être"}).status_code == 422
     assert owner.put(STARTS, json={"enabled": True, "x": 1}).status_code == 422

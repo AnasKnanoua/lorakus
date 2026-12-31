@@ -89,14 +89,18 @@ def choose(
     frame: DayFrame | None,
     planned: Sequence[datetime] = (),
     has_task: bool = True,
+    avoid: Sequence[Interval] = (),
+    latest: datetime | None = None,
 ) -> Later | None:
     """L'heure du retour, et pourquoi elle. `agenda` va jusqu'a l'expiration ; `planned` : les
-    notifications deja promises ; `has_task` : faux pour la revision du jour (5 minutes)."""
-    last = last_moment(expires_at)
+    notifications deja promises ; `has_task` : faux pour la revision du jour (5 minutes) ;
+    `avoid` et `latest` : les moments a eviter et le plus tardif, pour une proposition du temps
+    libre."""
+    last = min(last_moment(expires_at), latest or expires_at)
     # Une echeance deja passee n'impose plus aucune heure limite.
     limit = due_end if due_end is not None and now < due_end else None
     need = min(estimate or ASSUMED_MINUTES, ASSUMED_MINUTES) if has_task else MIN_SLOT_MINUTES
-    pauses = [] if frame is None else [Interval(p.start, p.end) for p in frame.breaks]
+    pauses = [*avoid, *(Interval(p.start, p.end) for p in (frame.breaks if frame else ()))]
 
     def in_time(moment: datetime) -> bool:
         return moment <= last and (

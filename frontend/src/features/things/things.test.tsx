@@ -178,7 +178,7 @@ describe("mes choses", () => {
     expect(first.queryByText("À faire en premier")).toBeNull();
   });
 
-  it("commencer sans rappel n'enregistre rien ; une panne se dit et se réessaie", async () => {
+  it("commencer sans rappel le dit au serveur ; une panne se dit et se réessaie", async () => {
     const api = installFakeApi({ loggedIn: true, next: [REPORT] });
     renderApp("/");
     const user = userEvent.setup();
@@ -189,7 +189,9 @@ describe("mes choses", () => {
     api.next = [REPORT];
     await user.click(screen.getByRole("button", { name: "Je commence" }));
     expect(await screen.findByText("C'est parti")).toBeVisible();
-    expect(api.requests.filter((r) => r.method === "POST")).toEqual([]);
+    expect(api.requests.filter((r) => r.method === "POST").map((r) => r.path)).toEqual([
+      `/api/v1/planning/tasks/${REPORT.id}/started`,
+    ]);
   });
 
   it("garde la même place en attendant, sans rien à faire et après une panne, et réessaie", async () => {
