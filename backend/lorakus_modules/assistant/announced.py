@@ -11,6 +11,9 @@ l'empecher : apres la reponse, le service
   cartes : ni texte, ni lecture, ni action directe ;
 - sinon, ecrit qu'aucune carte n'est affichee.
 
+Une carte deja annoncee n'est pas annoncee deux fois : au tour suivant, un texte qui n'est QU'UNE
+annonce (`BARE`) n'est pas affiche. Tout autre texte l'est en entier.
+
 Le modele peut recopier un texte externe (rapport, agenda, souvenir) qui annonce une carte : ce
 texte ne decide de rien. Il faut les mots de l'utilisateur, et la carte ne contient que le
 resultat du calcul du plan. Le modele choisit toujours les options de cet outil (« pas avant »),
@@ -70,6 +73,17 @@ _SHOWN: Final = re.compile(
     rf"\b(affiche|confirme|confirmer|valide|valider|confirm) {_CARD}\b|"
     r"\bcarte\b.*\b((est|reste) (affichee|prete)|s'affiche)\b"
 )
+# Une annonce et rien d'autre, sans accents ni virgule. Une liste fermee, comparee au texte entier.
+BARE: Final = (
+    "voici ce que je te propose",
+    "voici ce que je te propose a confirmer ci-dessous",
+    "a confirmer ci-dessous",
+    *(f"confirme{it} ci-dessous" for it in ("", "-la", "-le", "-les")),
+    *(f"tu peux {it}confirmer ci-dessous" for it in ("", "la ", "le ", "les ", "tout ")),
+    *(f"tu peux confirmer {it} ci-dessous" for it in ("la carte", "les cartes")),
+)
+# « Ne confirme pas encore la carte ci-dessous » : le feu vert qui suit doit s'afficher.
+_NOT_YET: Final = re.compile(r"\b(ne|pas|attends?|avant|sauf)\b|\bn'|\?")
 _AGREED: Final = re.compile(r"\bca te (va|convient) ?\?")
 
 # Ce que l'utilisateur ecrit : une question ne demande rien, meme avec « organiser » dedans.
@@ -133,11 +147,14 @@ _AS_IS: Final = re.compile(
 _LEAD: Final = re.compile(r"((non|oui|ok|et|mais|alors|bon|plutot|finalement)\b[ ,]*)+")
 
 
+def _plain(text: str) -> str:
+    folded = unicodedata.normalize("NFKD", text.replace("\u2019", "'").lower())
+    return "".join(c for c in folded if not unicodedata.combining(c))
+
+
 def _sentences(text: str) -> list[str]:
     """Phrases en minuscules, sans accents, avec leur ponctuation finale."""
-    folded = unicodedata.normalize("NFKD", text.replace("\u2019", "'").lower())
-    plain = "".join(c for c in folded if not unicodedata.combining(c))
-    return [found.group().strip() for found in _SENTENCE.finditer(plain)]
+    return [found.group().strip() for found in _SENTENCE.finditer(_plain(text))]
 
 
 def asks_for_a_plan(message: str) -> bool:
@@ -203,6 +220,17 @@ def plan_of_reports(message: str, consultations: Sequence[Consultation]) -> dict
 def announces_card(text: str) -> bool:
     """Le texte dit qu'une carte est affichee (« confirme ci-dessous », « voici la carte »)."""
     return any(_SHOWN.search(s) and not _NOT_ONE.search(s) for s in _sentences(text))
+
+
+def already_announced(text: str) -> bool:
+    """Ce qui est deja lu annonce la carte, sans aucune reserve : le redire n'apprend rien."""
+    return announces_card(text) and _NOT_YET.search(_plain(text)) is None
+
+
+def only_announces(text: str, *, so_far: bool = False) -> bool:
+    """Le texte entier n'est qu'une annonce ; so_far : son debut, encore en train d'arriver."""
+    said = " ".join(_plain(text).replace(",", " ").split()).rstrip(" .!")
+    return any(bare.startswith(said) for bare in BARE) if so_far else said in BARE
 
 
 def asks_to_confirm_plan(text: str) -> bool:

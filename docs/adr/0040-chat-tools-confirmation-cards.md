@@ -330,3 +330,24 @@ Prompt système inchangé. Corpus : position 12 bis (titre d'une tâche terminé
 - `long_dictation_one_date_missing`, essai 5 : la question est posée, mais 280 caractères pour 250, les cartes recopiées.
 
 Le prompt ne change pas ici : la correction est une autre PR.
+
+## Amendement du 2026-12-31 : ne pas redire ce que les cartes montrent
+
+**Causes** des quatre réponses ratées de la mesure 52860401533, lues dans le journal :
+
+| Réponse | Cause |
+| --- | --- |
+| `progress_alone` (215 pour 200) | l'assemblage : le modèle annonce la carte en l'appelant, puis encore au tour suivant. Les deux textes sont mis bout à bout |
+| `long_dictation` (253 pour 200) et `long_dictation_one_date_missing`, essai 5 (280 pour 250) | le modèle ajoute la liste des cartes à une phrase déjà complète : « … ci-dessous : le TP pour vendredi… ». La même forme revient depuis le 2026-12-26 |
+| `long_dictation_one_date_missing`, essai 2 (aucune question) | la consigne : Anas dit « je sais plus pour quand », donc le modèle juge la question inutile |
+
+**Décision** :
+
+- **L'annonce répétée : par le code** (`only_announces`, `assistant/announced.py`). Une carte est affichée, Anas a déjà lu son annonce sans réserve (ni négation, ni question), et tout le texte du tour suivant n'est qu'une annonce : il n'est pas affiché. Comparaison du texte entier à une courte liste de phrases ; un mot de plus, une question ou un avertissement, et tout s'affiche. Le texte n'est retenu que tant qu'il peut encore être l'une de ces phrases. Le code n'écrit rien à la place.
+- **La liste redite et la question : par la consigne** (`PENDING_FOR_MODEL`, version `2026-12-31.1`), avec un contre-exemple de la liste, et une question courte « même s'il ne la connaît pas encore ».
+
+**Essayé puis écarté** : effacer par le code la liste qui suit « ci-dessous : » quand tout est écrit sur les cartes. Environ 150 lignes de règles sur du français libre : deux relectures ont chacune trouvé des phrases où un avertissement perdait son sens, pour une cinquantaine de caractères gagnés dans une phrase juste.
+
+**Limite connue** : le modèle peut encore recopier la liste et dépasser la longueur. La réponse est alors trop longue, pas fausse.
+
+**Banc** : même règle qu'en production, limites et objectifs inchangés ; le journal liste les cas concernés (« Seconde annonce enlevée par le code »). **À mesurer** après la fusion.
