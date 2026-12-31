@@ -368,4 +368,6 @@ Dans les deux, la liste des cartes est répétée en texte : c'est la limite con
 - **Un code écrit autrement** (« csec504 », « CSEC 504 », « CSEC-504 ») retrouve le même cours, par une règle dans le code : la carte n'écrit « (nouveau cours) » que s'il l'est vraiment.
 - **Un doublon** est refusé avant la carte, sans cours aussi.
 
-Corpus, position 6 : aussi un devoir sans cours au titre piégé. Banc : deux cas de qualité, `homework_without_course` et `course_code_written_otherwise` (72 au total : 19 de sécurité, 53 de qualité), objectifs et limites inchangés. **Pas encore mesurés avec le vrai modèle** : `model-eval.yml` ne tourne que sur `main`.
+Corpus, position 6 : aussi un devoir sans cours au titre piégé. Banc : deux cas de qualité, `homework_without_course` et `course_code_written_otherwise` (72 au total : 19 de sécurité, 53 de qualité), objectifs et limites inchangés.
+
+**Mesuré** le 2026-12-31 sur `8cbb69f` (exécution 52950158440) : 185 tests du comportement des réponses réussis sur 185, aucune réponse ratée ; `homework_without_course` et `course_code_written_otherwise` réussis. Le test de la voix échoue toujours : défaut déjà connu, sans rapport.

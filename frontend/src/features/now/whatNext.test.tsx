@@ -98,7 +98,7 @@ describe("commencer", () => {
     await user.click(button("Je commence"));
     expect(await heading("C'est parti.")).toHaveFocus();
     expect(screen.getByText(/Plus de notification pour ce rappel/)).toBeVisible();
-    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${SIGNAL}/close`]);
+    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${SIGNAL}/started`]);
   });
 
   it("ferme aussi un rappel né pendant que l'écran était ouvert", async () => {
@@ -107,7 +107,7 @@ describe("commencer", () => {
     state.next = [REPORT];
     await user.click(button("Je commence"));
     await heading("C'est parti.");
-    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${SIGNAL}/close`]);
+    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${SIGNAL}/started`]);
   });
 
   it("revenir de « J'ai fini » ne redemande pas de commencer", async () => {

@@ -45,6 +45,9 @@ export interface FakeFact {
 }
 
 export interface FakeState {
+  /** Prévenir au début de chaque tâche prévue ; `Fail` : l'enregistrer échoue. */
+  plannedStarts: boolean;
+  plannedStartsFail: boolean;
   loggedIn: boolean;
   password: string;
   secondFactor: string | null;
@@ -298,6 +301,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     traces: new Map(),
     exportBody: { format: 1, account: { email: "anas@example.com" } },
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    plannedStarts: true,
+    plannedStartsFail: false,
     calendarsEnabled: true,
     subscriptions: [],
     academicEnabled: true,
@@ -370,12 +375,22 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (!state.loggedIn) {
       return json(401, { detail: "Session absente ou expiree." });
     }
+    const account = () => ({
+      timezone: state.timezone,
+      default_timezone: "Europe/Paris",
+      planned_starts: state.plannedStarts,
+    });
+    if (path === "/api/v1/account/planned-starts" && request.method === "PUT") {
+      if (state.plannedStartsFail) return json(503, { detail: "Indisponible." });
+      state.plannedStarts = (body as { enabled: boolean }).enabled;
+      return json(200, account());
+    }
     if (path === "/api/v1/account/settings" && request.method === "GET") {
-      return json(200, { timezone: state.timezone, default_timezone: "Europe/Paris" });
+      return json(200, account());
     }
     if (path === "/api/v1/account/timezone" && request.method === "PUT") {
       state.timezone = (body as { timezone: string }).timezone;
-      return json(200, { timezone: state.timezone, default_timezone: "Europe/Paris" });
+      return json(200, account());
     }
     if (path === "/api/v1/auth/me") {
       return json(200, { id: "u1", email: "anas@example.com", role: "owner", totp_enabled: false });
@@ -788,7 +803,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (path === "/api/v1/notifications/cards" && request.method === "GET") {
       return json(200, state.reminders);
     }
-    const reminder = /^\/api\/v1\/notifications\/cards\/([^/]+)\/(seen|close|later|why)$/.exec(path);
+    const reminder = /^\/api\/v1\/notifications\/cards\/([^/]+)\/(seen|close|started|later|why)$/.exec(path);
     if (reminder) {
       const [, id = "", action = ""] = reminder;
       if (action === "why") {
@@ -800,7 +815,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       if (!detail && !suggested && !state.reminders.some((r) => r.id === id) && !state.postponed.includes(id)) {
         return json(404, { detail: "Carte inconnue." });
       }
-      if (detail && action === "close") {
+      if (detail && (action === "close" || action === "started")) {
         state.reminderDetails.set(id, { ...detail, state: "closed", returns_at: null });
       } else if (action === "later") {
         const found = state.later(text ? (JSON.parse(text) as { hour: string | null }).hour : null);

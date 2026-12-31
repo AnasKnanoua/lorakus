@@ -10,6 +10,7 @@ verdict.judge, et son effet se limite a l'etat du rappel, comme les boutons de s
 - « c'est fait » a un rappel sans tache (revision du jour) ferme sa carte, comme « OK » ;
 - un report accepte repousse le rappel a l'heure dite, sinon a celle que Lorakus choisit,
   avec une nouvelle notification (postpone.py, D-Y) ;
+- « je m'y mets » : le debut de cette tache n'est plus a annoncer (starts.py) ;
 - jamais rien sur la tache elle-meme.
 
 Chaque reponse est inscrite au journal d'audit : intention et verdict, jamais le texte.
@@ -38,7 +39,7 @@ from lorakus.core.signals.postpone import (
     standing,
     task_urgency,
 )
-from lorakus.core.signals.service import task_ref
+from lorakus.core.signals.service import mark_started, task_ref
 from lorakus.core.signals.verdict import Intent, Verdict, judge, says_when
 
 # Sur Telegram, une reponse vise le dernier rappel notifie dans ce delai (le message du bot
@@ -195,6 +196,8 @@ async def answer(
         comeback = standing(row)  # refuse : rien ne change, une heure annoncee tient toujours
     elif standing(row) is not None:  # commence ou fini : l'heure annoncee est annulee
         row.status, row.outcome, row.next_check_at = "done", "answered", None
+    if intent == "started" and context.task is not None:
+        await mark_started(session, context.task.id, now)
     await audit(
         session,
         user_id,

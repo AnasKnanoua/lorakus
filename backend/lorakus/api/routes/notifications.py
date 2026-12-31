@@ -2,8 +2,9 @@
 
 - Cartes (niveau 1) : `GET /cards` (3 au plus), et ce que l'utilisateur en fait :
   `POST /cards/{id}/seen` (affichee), `/close` (« OK ») : plus de notification pour cette
-  cause ; `/later` (« Plus tard ») : une nouvelle notification, a l'heure que Lorakus choisit
-  ou a celle donnee, et la reponse dit ce qui va vraiment se passer (D-Y).
+  cause ; `/started` (« Je commence ») : ni pour le debut de sa tache (D-AJ) ; `/later`
+  (« Plus tard ») : une nouvelle notification, a l'heure que Lorakus choisit ou a celle donnee,
+  et la reponse dit ce qui va vraiment se passer (D-Y).
   `GET /cards/{id}/why` : la regle, les faits et chaque decision (scenario 7), aussi pour une
   notification deja recue.
   `GET /cards/{id}` : un seul rappel et sa tache, meme ferme ou expire ; c'est l'ecran
@@ -26,6 +27,7 @@ from lorakus.core.identity.service import CurrentUser
 from lorakus.core.signals.postpone import TooLateError, postpone_card
 from lorakus.core.signals.service import (
     MAX_DEVICES,
+    CardAction,
     CardDetail,
     CardState,
     DeviceView,
@@ -248,7 +250,7 @@ async def later(
 @router.post("/cards/{card_id}/{action}", status_code=status.HTTP_204_NO_CONTENT)
 async def act(
     card_id: uuid.UUID,
-    action: Literal["seen", "close"],
+    action: CardAction,
     user: User,
     database: Db,
     now: Now,

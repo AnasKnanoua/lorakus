@@ -340,6 +340,7 @@ def test_account_timezone_api(owner: TestClient) -> None:
     assert owner.get("/api/v1/account/settings").json() == {
         "timezone": "Europe/Paris",
         "default_timezone": "Europe/Paris",
+        "planned_starts": True,
     }
     for bad in ("Mars/Olympus", "../etc/passwd", ""):
         assert owner.put("/api/v1/account/timezone", json={"timezone": bad}).status_code == 422
@@ -354,6 +355,7 @@ def test_account_timezone_api(owner: TestClient) -> None:
 def test_account_settings_need_a_session(api: TestClient) -> None:
     assert api.get("/api/v1/account/settings").status_code == 401
     assert api.put("/api/v1/account/timezone", json={"timezone": "Europe/Paris"}).status_code == 401
+    assert api.put("/api/v1/account/planned-starts", json={"enabled": False}).status_code == 401
 
 
 def test_my_data_contains_tasks_agenda_and_timezone(owner: TestClient) -> None:

@@ -4,7 +4,8 @@ Chaque minute, `signals.dispatch` reserve les signaux dont le prochain examen es
 (fonction SECURITY DEFINER, qui ne rend que des identifiants), puis, pour chacun, sous la RLS
 de son utilisateur :
 
-1. verifie que la cause existe encore (module toujours active, tache toujours ouverte) ;
+1. verifie que la cause existe encore (module toujours active, tache toujours ouverte ; pour
+   l'annonce d'une tache prevue, tout ce que dit starts.refresh) ;
 2. rassemble ce qu'il faut a la politique (urgence, budget, appareils : ADR 0044) ;
 3. applique la decision : carte (niveau 1), notification (niveau 2), attente, fin, expiration.
 
@@ -21,7 +22,7 @@ Aucun appel a un modele de langage : les rappels continuent si le fournisseur d'
 import json
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 
@@ -35,10 +36,24 @@ from lorakus.core.account.clock import day_bounds, local_today
 from lorakus.core.account.service import user_timezone
 from lorakus.core.modules.models import UserModule
 from lorakus.core.outbound import OutboundError, OutboundHttp, PostResult
-from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
-from lorakus.core.signals.policy import TEST_SIGNAL, Decision, SignalState, Surroundings, decide
+from lorakus.core.signals.models import (
+    PLANNED_START,
+    InterventionRow,
+    PushSubscriptionRow,
+    SignalRow,
+)
+from lorakus.core.signals.policy import (
+    SAME_MOMENT,
+    START_LATE,
+    TEST_SIGNAL,
+    Decision,
+    SignalState,
+    Surroundings,
+    decide,
+)
 from lorakus.core.signals.postpone import lock_budget, promised, pushes_between, task_urgency
 from lorakus.core.signals.service import open_tasks_among, task_ref
+from lorakus.core.signals.starts import refresh, told_at
 from lorakus.core.signals.webpush import VapidKeys, check_endpoint, encrypt
 from lorakus.core.telegram.service import notify_chat
 from lorakus.db.database import Database
@@ -198,21 +213,58 @@ async def _surroundings(
     tz = await user_timezone(session)
     today = local_today(now, tz)
     start, next_day = day_bounds(today, tz)
-    others = await promised(session, row.id, budget=True)
+    others = await promised(session, row.id, "budget")
+    start_row = row.name == PLANNED_START
     # Urgence : seulement pour un signal lie a une tache qui a une echeance (meme calcul que
     # pour juger une reponse a un rappel : postpone.task_urgency).
     context = await task_urgency(session, row, now)
     return Surroundings(
         next_day_start=next_day,
-        pushes_today=await pushes_between(session, start, next_day, budget=False),
-        budget_used=await pushes_between(session, start, next_day, budget=True),
+        pushes_today=await pushes_between(session, start, next_day, "ceiling"),
+        budget_used=await pushes_between(session, start, next_day, "budget"),
         reserved_today=sum(start <= moment < next_day for moment in others),
         devices=devices,
         urgency=context.urgency,
+        starts_today=await pushes_between(session, start, next_day, "starts") if start_row else 0,
+        told=start_row and await _told(session, row, now, devices),
+        start_told_at=None
+        if start_row
+        else await told_at(session, row, now - SAME_MOMENT, starts=True),
     )
 
 
-async def _gone(session: AsyncSession, row: SignalRow) -> str | None:
+async def _told(session: AsyncSession, row: SignalRow, now: datetime, devices: int) -> bool:
+    """Un autre rappel de la meme tache fait deja le travail de cette annonce : il vient de
+    partir, il est promis dans la demi-heure (« Plus tard »), ou il part a cette minute."""
+    if await told_at(session, row, now - SAME_MOMENT, starts=False) is not None:
+        return True
+    others = await session.scalars(
+        select(SignalRow).where(
+            SignalRow.subject_ref == row.subject_ref,
+            SignalRow.name != PLANNED_START,
+            SignalRow.status == "active",
+            SignalRow.closed_at.is_(None),
+            SignalRow.next_check_at < now + SAME_MOMENT,
+        )
+    )
+    for other in others.all():
+        if other.postponements > 0 and other.next_check_at is not None:
+            return True
+        if other.next_check_at is None or other.next_check_at > now:
+            continue
+        if await _gone(session, other, now) is not None:
+            continue
+        around = await _surroundings(session, other, now, devices)
+        state = await _state(session, other)
+        decision = decide(state, around, now)
+        if decision.action == "app":  # sa carte nait a cette minute ; et ensuite ?
+            decision = decide(replace(state, level1_at=now), around, now)
+        if decision.action == "push":
+            return True
+    return False
+
+
+async def _gone(session: AsyncSession, row: SignalRow, now: datetime) -> str | None:
     """Raison de retirer un signal dont la cause n'existe plus, ou None."""
     if row.module != "core":
         enabled = await session.scalar(
@@ -223,6 +275,8 @@ async def _gone(session: AsyncSession, row: SignalRow) -> str | None:
     ref = task_ref(row.subject_ref)
     if ref is not None and not await open_tasks_among(session, {ref}):
         return "subject_gone"
+    if row.name == PLANNED_START:
+        return await refresh(session, row, now)
     return None
 
 
@@ -310,7 +364,7 @@ async def process(
         if row.next_check_at is not None and row.next_check_at > now:
             row.locked_until = None  # repousse depuis qu'il a ete reserve : son heure est dite
             return "skipped"
-        gone = await _gone(session, row)
+        gone = await _gone(session, row, now)
         if gone is not None:
             row.status, row.outcome = "withdrawn", gone
             row.next_check_at = row.locked_until = None
@@ -342,6 +396,10 @@ async def process(
             "tag": str(row.id),
         }
         ttl = max(60, min(MAX_TTL_S, int((row.expires_at - now).total_seconds())))
+        if row.name == PLANNED_START:
+            # Un telephone rallume plus tard ne la recoit pas : « c'est l'heure » serait faux.
+            late = (row.snoozed_until or row.not_before) + START_LATE
+            ttl = max(1, int((late - now).total_seconds()))
         row.locked_until = None
         # Notification de test : fini apres l'envoi. Sinon, plus rien a decider (une par cause).
         row.status, row.outcome, row.next_check_at = "done", decision.reason, None

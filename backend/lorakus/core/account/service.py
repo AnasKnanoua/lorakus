@@ -1,4 +1,4 @@
-"""Lecture et changement du fuseau de l'utilisateur.
+"""Lecture et changement des réglages du compte : fuseau, annonces du plan.
 
 Les fonctions recoivent une session deja liee a l'utilisateur (RLS) : elles s'executent dans
 la transaction de l'appelant.
@@ -45,3 +45,25 @@ async def set_timezone(
     )
     await audit(session, user_id, "account.timezone_update", "success", ip, None)
     return name
+
+
+async def planned_starts(session: AsyncSession) -> bool:
+    """Prevenir au debut de chaque tache d'une journee acceptee (par defaut : oui)."""
+    value = await session.scalar(select(AccountSettings.planned_starts))
+    return True if value is None else value
+
+
+async def set_planned_starts(
+    session: AsyncSession, user_id: uuid.UUID, enabled: bool, ip: str | None = None
+) -> None:
+    await session.execute(
+        pg_insert(AccountSettings)
+        .values(user_id=user_id, timezone=DEFAULT_TIMEZONE, planned_starts=enabled)
+        .on_conflict_do_update(
+            index_elements=[AccountSettings.user_id],
+            set_={"planned_starts": enabled, "updated_at": func.now()},
+        )
+    )
+    await audit(
+        session, user_id, "account.planned_starts_update", "success", ip, {"enabled": enabled}
+    )

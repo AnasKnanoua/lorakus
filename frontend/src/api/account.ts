@@ -1,5 +1,5 @@
 /**
- * Reglages du compte (PR 44) : le fuseau horaire, seul fuseau utilise par Lorakus pour dire
+ * Reglages du compte : prevenir au debut de chaque tache prevue (D-AJ), et (PR 44) le fuseau horaire, seul fuseau utilise par Lorakus pour dire
  * « aujourd'hui » et pour les travaux de nuit (ADR 0018).
  */
 import { ApiError, api, type Schemas } from "./client";
@@ -18,6 +18,15 @@ export async function setTimezone(timezone: string): Promise<AccountSettings> {
   const { data, response, error } = await api.PUT("/api/v1/account/timezone", {
     body: { timezone },
   });
+  if (data === undefined) {
+    throw new ApiError(response.status, error);
+  }
+  return data;
+}
+
+/** Une notification au début de chaque tâche d'une journée acceptée. */
+export async function setPlannedStarts(enabled: boolean): Promise<AccountSettings> {
+  const { data, response, error } = await api.PUT("/api/v1/account/planned-starts", { body: { enabled } });
   if (data === undefined) {
     throw new ApiError(response.status, error);
   }

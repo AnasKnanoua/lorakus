@@ -99,7 +99,7 @@ describe("répondre", () => {
     const title = await heading("C'est parti.");
     expect(title).toHaveFocus();
     expect(screen.getByText(/Plus de notification pour ce rappel/)).toBeVisible();
-    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/close`]);
+    expect(posts(state)).toEqual([`/api/v1/notifications/cards/${ID}/started`]);
   });
 
   it("« Plus tard » dit l'heure du retour, dans le fuseau du compte", async () => {

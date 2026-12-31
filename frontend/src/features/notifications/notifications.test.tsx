@@ -105,6 +105,40 @@ describe("notifications", () => {
     expect(results.violations).toEqual([]);
   });
 
+  it("coupe et remet les notifications au début des tâches prévues", async () => {
+    fakeBrowser();
+    const state = installFakeApi({ loggedIn: true, pushKey: SERVER_PUBLIC });
+    renderApp("/notifications");
+    const user = userEvent.setup();
+    const starts = () => screen.getByRole("switch", { name: "Au début de chaque tâche prévue" });
+
+    expect(await screen.findByRole("switch", { name: "Au début de chaque tâche prévue" })).toBeChecked();
+    await user.click(starts());
+    await waitFor(() => {
+      expect(starts()).not.toBeChecked();
+    });
+    expect(state.plannedStarts).toBe(false);
+    await user.click(starts());
+    await waitFor(() => {
+      expect(starts()).toBeChecked();
+    });
+    expect(state.requests.filter((r) => r.method === "PUT").map((r) => [r.path, r.body])).toEqual([
+      ["/api/v1/account/planned-starts", { enabled: false }],
+      ["/api/v1/account/planned-starts", { enabled: true }],
+    ]);
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+
+  it("dit que le choix n'a pas été enregistré, et le laisse comme avant", async () => {
+    fakeBrowser();
+    installFakeApi({ loggedIn: true, pushKey: SERVER_PUBLIC, plannedStartsFail: true });
+    renderApp("/notifications");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "Au début de chaque tâche prévue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ton choix n'a pas pu être enregistré.");
+    expect(screen.getByRole("switch", { name: "Au début de chaque tâche prévue" })).toBeChecked();
+  });
+
   it("explique un refus du navigateur sans rien envoyer", async () => {
     fakeBrowser({ answer: "denied" });
     const state = installFakeApi({ loggedIn: true, pushKey: SERVER_PUBLIC });

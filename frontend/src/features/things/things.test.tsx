@@ -165,7 +165,7 @@ describe("mes choses", () => {
     );
     expect(first.queryByRole("button")).toBeNull();
     expect(api.requests.filter((r) => r.method === "POST").map((r) => r.path)).toEqual([
-      "/api/v1/notifications/cards/s1/close",
+      "/api/v1/notifications/cards/s1/started",
     ]);
   });
 

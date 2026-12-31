@@ -13,13 +13,17 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from lorakus.core.account.clock import day_bounds
+from lorakus.core.signals.models import PLANNED_START
 from lorakus.core.signals.policy import (
     DAILY_PUSH_BUDGET,
     DAILY_PUSH_CEILING,
+    DAILY_START_CEILING,
     LEVEL1_IGNORED_AFTER,
     NO_CARD_DELAY,
     ON_TIME,
     PENDING_RECHECK,
+    SAME_MOMENT,
+    START_LATE,
     TEST_SIGNAL,
     USER_REMINDER,
     Decision,
@@ -110,7 +114,10 @@ REVISION = replace(CARD, name="revision.daily_session")
 def test_the_list_of_signals_without_card_delay_is_frozen() -> None:
     """Une exception NOMMEE (ADR 0044, D-V) : un signal de plus ici est une decision ecrite.
     Aucun niveau d'urgence n'est assoupli pour elle."""
-    assert frozenset({"revision.daily_session", "core.reminder"}) == NO_CARD_DELAY
+    assert (
+        frozenset({"revision.daily_session", "core.reminder", "core.planned_start"})
+        == NO_CARD_DELAY
+    )
     assert {
         "normal": timedelta(hours=24),
         "high": timedelta(hours=3),
@@ -159,6 +166,60 @@ def test_asked_reminders_do_not_silence_the_others() -> None:
     assert decide(CARD, around(pushes=5, asked=2), LATER).reason == "budget"
     full = around(pushes=DAILY_PUSH_CEILING, asked=DAILY_PUSH_CEILING)
     assert decide(CARD, full, LATER).reason == "ceiling"
+
+
+# ----------------------------------- annonce du debut d'une tache prevue (D-AJ)
+START = replace(SIGNAL, name=PLANNED_START, not_before=at(14), expires_at=at(20))
+ANNOUNCED = replace(START, level1_at=at(14))
+
+
+def test_a_planned_start_comes_at_its_hour_and_never_as_critical() -> None:
+    assert decide(START, around(), at(13, 59)) == Decision("wait", "not_yet", at(14))
+    assert decide(START, around(), at(14)) == Decision("app", "new")
+    levels: tuple[Level, ...] = ("normal", "high", "critical")
+    for level in levels:
+        assert decide(ANNOUNCED, around(level=level), at(14)) == Decision("push", "planned")
+    assert decide(replace(ANNOUNCED, level2_done=True), around(), at(14)).reason == "escalated"
+
+
+def test_a_planned_start_is_on_time_or_not_at_all() -> None:
+    """Meme sa carte ne nait plus : « c'est l'heure » serait faux."""
+    last = at(14) + START_LATE
+    assert decide(START, around(), last - timedelta(seconds=1)).action == "app"
+    assert decide(ANNOUNCED, around(), last - timedelta(seconds=1)).action == "push"
+    for signal in (START, ANNOUNCED):
+        assert decide(signal, around(), last) == Decision("expire", "too_late")
+    # Repoussee, son heure est celle de « Plus tard ».
+    later = replace(ANNOUNCED, snoozed_until=at(16), seen_at=at(14, 5))
+    assert decide(later, around(), at(15)) == Decision("wait", "postponed", at(16))
+    assert decide(later, around(), at(16, 9)) == Decision("push", "postponed_due")
+    assert decide(later, around(), at(16, 10)) == Decision("expire", "too_late")
+
+
+def test_planned_starts_and_reminders_never_hold_each_other_back() -> None:
+    """Deux plafonds distincts (D-AJ) : chacun plein, l'autre part."""
+    full = replace(
+        around(level="critical", pushes=DAILY_PUSH_CEILING), starts_today=DAILY_START_CEILING - 1
+    )
+    assert decide(ANNOUNCED, full, at(14)) == Decision("push", "planned")
+    assert decide(CARD, full, LATER).reason == "ceiling"
+    many = replace(around(level="critical"), starts_today=DAILY_START_CEILING)
+    assert decide(ANNOUNCED, many, at(14)) == Decision("done", "starts_ceiling")
+    assert decide(CARD, many, LATER) == Decision("push", "critical")
+    assert decide(ASKED, many, LATER) == Decision("push", "chosen_time")
+    assert (DAILY_START_CEILING, PLANNED_START in ON_TIME) == (10, False)
+
+
+def test_one_task_gives_one_notification_at_a_time() -> None:
+    told = replace(around(), told=True)
+    assert decide(START, told, at(14)) == Decision("done", "same_task")
+    assert decide(START, told, at(13)).reason == "not_yet"
+    # L'annonce partie la premiere : le rappel d'echeance attend une demi-heure, puis part.
+    just = replace(around(level="critical"), start_told_at=LATER)
+    assert decide(CARD, just, LATER) == Decision("wait", "same_task", LATER + SAME_MOMENT)
+    # Une heure promise apres « Plus tard » est tenue.
+    promised = replace(CARD, seen_at=at(9), snoozed_until=LATER)
+    assert decide(promised, just, LATER) == Decision("push", "postponed_due")
 
 
 def test_an_asked_reminder_stops_like_any_other() -> None:
@@ -288,6 +349,10 @@ def test_the_policy_is_told_nothing_about_sleep_activity_or_classes() -> None:
         "devices",
         "reserved_today",
         "urgency",
+        # Annonce d'une tache prevue (D-AJ) : son compte, et les autres rappels de sa tache.
+        "starts_today",
+        "told",
+        "start_told_at",
     }
 
 

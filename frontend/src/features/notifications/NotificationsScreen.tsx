@@ -1,11 +1,12 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { setPlannedStarts } from "@/api/account";
 import { ApiError } from "@/api/client";
 import { registerDevice, removeDevice, sendTestNotification, type PushDevice } from "@/api/notifications";
 import { Button } from "@/components/ui/button";
-import { Card, Group, List, Row, RowButton } from "@/components/ui/list";
+import { Card, Group, List, Row, RowButton, RowSwitch } from "@/components/ui/list";
 import { Page } from "@/components/ui/page";
 import { Placeholder } from "@/components/ui/placeholder";
 import { TopBar } from "@/features/chat/layout";
@@ -44,6 +45,19 @@ export function NotificationsScreen() {
   const [thisEndpoint, setThisEndpoint] = useState<string | null | undefined>(support === "supported" ? undefined : null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+
+  const starts = useMutation({
+    mutationFn: setPlannedStarts,
+    onMutate: () => {
+      setNotice(null);
+    },
+    onSuccess: (saved) => {
+      queryClient.setQueryData(accountSettingsQuery.queryKey, saved);
+    },
+    onError: () => {
+      setNotice({ kind: "alert", text: "Ton choix n'a pas pu être enregistré. Réessaie." });
+    },
+  });
 
   useEffect(() => {
     if (support !== "supported") return;
@@ -206,7 +220,19 @@ export function NotificationsScreen() {
         )}
 
         <Group title="Quand Lorakus te prévient">
-          <Card className="flex flex-col gap-3">
+          {account.data && (
+            <List>
+              <RowSwitch
+                title="Au début de chaque tâche prévue"
+                checked={account.data.planned_starts}
+                disabled={starts.isPending}
+                onChange={(next) => {
+                  starts.mutate(next);
+                }}
+              />
+            </List>
+          )}
+          <Card className="mt-2.5 flex flex-col gap-3">
             <p>
               Un rappel apparaît d'abord dans <strong className="font-semibold">Ma journée</strong>. Une notification
               ne part que s'il n'a pas été vu : après 24 heures, 3 heures si l'échéance approche, tout de suite si le
@@ -215,7 +241,7 @@ export function NotificationsScreen() {
             </p>
             <p>
               Elle peut arriver à toute heure, même la nuit ou pendant un cours. Trois par jour au plus, sauf rappel
-              critique.
+              critique, rappel que tu as demandé ou début d'une tâche prévue.
             </p>
           </Card>
         </Group>

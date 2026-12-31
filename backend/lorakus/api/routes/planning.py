@@ -31,7 +31,7 @@ from sqlalchemy import text
 from lorakus.api.auth import client_ip, current_user
 from lorakus.core.identity.service import CurrentUser
 from lorakus.core.modules.registry import ModuleRegistry
-from lorakus.core.planning.days import BREAK_LABEL, BreakKind, DayFrame, clear_frame
+from lorakus.core.planning.days import BREAK_LABEL, BreakKind, DayFrame
 from lorakus.core.planning.groups import TaskGroup, groups_of
 from lorakus.core.planning.planner import DayPlan
 from lorakus.core.planning.service import (
@@ -45,6 +45,7 @@ from lorakus.core.planning.service import (
     reopen_task,
 )
 from lorakus.core.planning.today import TodayView, read_today
+from lorakus.core.signals.starts import cancel_day
 from lorakus.core.signals.suggestions import suggest
 from lorakus.db.database import Database
 
@@ -323,7 +324,7 @@ async def next_tasks(user: User, database: Db, now: Now) -> list[NextTaskOut]:
 async def remove_day(day: date, request: Request, user: User, database: Db) -> Response:
     """Efface le cadre d'un jour : Lorakus en propose un de nouveau."""
     async with database.transaction(user.id) as session:
-        removed = await clear_frame(session, user.id, day, client_ip(request))
+        removed = await cancel_day(session, user.id, day, client_ip(request))
     if not removed:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Aucun cadre pour ce jour.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

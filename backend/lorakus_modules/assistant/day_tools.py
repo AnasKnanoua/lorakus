@@ -36,7 +36,6 @@ from lorakus.core.planning.days import (
     day_off,
     frame_lines,
     get_frame,
-    set_frame,
 )
 from lorakus.core.planning.proposal import Wishes
 from lorakus.core.planning.service import (
@@ -48,6 +47,7 @@ from lorakus.core.planning.service import (
     set_estimate,
 )
 from lorakus.core.planning.today import read_day
+from lorakus.core.signals.starts import accept_day
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
 from lorakus_modules.assistant.announced import NO_CARD_YET
 from lorakus_modules.assistant.prompts import inert
@@ -289,7 +289,7 @@ async def _day_summary(call: ToolCall, args: DayIn) -> str:
 
 async def _day(call: ToolCall, args: DayIn) -> dict[str, Any]:
     frame, _, _ = await _frame(call, args)
-    await set_frame(call.session, call.user_id, frame, source_ref=call.origin)
+    await accept_day(call.session, call.user_id, frame, call.ports.clock(), source_ref=call.origin)
     return {
         "message": "Journée enregistrée. Relis le plan avec l'outil du plan du jour avant "
         "d'en parler."

@@ -1,6 +1,6 @@
 # ADR-0044 — Rappels intelligents : quand prévenir, sans plage de travail à donner
 
-- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision. **Complété le 2026-12-25 (PR 65b)** : « Quoi faire ? » utilise la même urgence. **Amendé le 2026-12-25 (D-X) : un cours ou un rendez-vous ne retient plus aucune notification** ; la section 3 et la règle 3 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-25 (D-Y) : « Plus tard » donne une nouvelle notification**, à une heure choisie par des règles. **Amendé le 2026-12-25 (D-AA)** : « rappelle-moi de… », rappel demandé à une heure précise (dernier amendement)
+- **Statut** : Accepté (2026-12-13, choix du propriétaire sur le sommeil et le budget, PR 60) — remplace la décision D1 de l'ADR 0042 (D-M). **Amendé le 2026-12-24 (D-T) : le sommeil et l'inactivité ne retiennent plus rien** ; la section 1 et la règle 2 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-24 (D-V)** : une exception nommée au délai après la carte, pour le seul rappel de révision. **Complété le 2026-12-25 (PR 65b)** : « Quoi faire ? » utilise la même urgence. **Amendé le 2026-12-25 (D-X) : un cours ou un rendez-vous ne retient plus aucune notification** ; la section 3 et la règle 3 du niveau 2 ne s'appliquent plus. **Amendé le 2026-12-25 (D-Y) : « Plus tard » donne une nouvelle notification**, à une heure choisie par des règles. **Amendé le 2026-12-25 (D-AA)** : « rappelle-moi de… », rappel demandé à une heure précise. **Amendé le 2026-12-31 (D-AJ)** : une notification au début de chaque tâche d'une journée acceptée, avec son propre plafond (dernier amendement)
 - **Date** : 2026-12-13
 - **Revue prévue** : à la recette de la v0.5.0 (deux semaines de rappels réels) ; puis quand l'apprentissage des heures habituelles sera étudié
 
@@ -296,3 +296,60 @@ Terminer une tâche retire son rappel. La remettre à faire doit le rendre, sino
 - Une tâche commencée puis laissée suit la même règle.
 
 **Limites** : un rappel déjà créé garde l'ancien nom après une correction du titre, sur sa carte et dans sa notification : son texte est écrit une fois.
+
+## Amendement du 2026-12-31 (D-AJ) : une notification au début d'une tâche prévue
+
+« C'est l'heure : TP 3 », « 1 h ». Quand l'utilisateur a accepté ses heures (la carte), Lorakus prévient au début de chaque tâche du plan. La toucher ouvre « Commence maintenant ». Aucune IA, ni dans la décision, ni dans le texte (D-M).
+
+### Les heures acceptées sont gardées
+
+À la confirmation, le plan du jour est calculé une fois et chaque tâche donne un signal `core.planned_start`, prêt pour son heure (`signals/starts.py`). Ni table, ni job de plus : `signals.dispatch` passe déjà chaque minute.
+
+- **Une annonce par tâche**, à son premier bloc. Les étapes d'une tâche comptent ensemble.
+- **La clé du signal dit le jour, la tâche et l'heure** : deux passages, un redémarrage ou la même heure acceptée de nouveau n'envoient rien deux fois.
+- **Changer ou effacer la journée** retire les annonces de l'ancienne dans la même transaction. Une journée seulement proposée n'en crée aucune.
+- **Changer ses heures pendant une tâche ne la fait pas annoncer de nouveau.** Le nouveau plan la remet « maintenant », donc à une autre heure (10 h 15 au lieu de 10 h). Déjà annoncée, elle ne l'est encore que si le nouveau plan la repousse vraiment : plus d'un quart d'heure après l'accord, et au moins 30 minutes après l'annonce. Déjà commencée, elle ne l'est plus de la journée. Défaut trouvé par la relecture de sécurité, avant la fusion.
+
+**Écarté : relire le plan à chaque passage.** Le plan repart toujours de « maintenant ». Une tâche pas encore marquée finie y reste en tête : la suivante ne serait jamais annoncée. La même raison fait que « Ma journée » peut afficher une heure plus tardive que celle de la notification ; c'est l'heure acceptée qui est annoncée.
+
+### À l'heure dite, la vérité du moment l'emporte
+
+| Constat à l'envoi | Raison (`outcome`) |
+| --- | --- |
+| Tâche finie ou supprimée | `subject_gone` |
+| « Je commence », « je m'y mets » dans le chat, ou une étape finie ce jour-là depuis l'accord | `started` |
+| Journée effacée ou changée | `day_changed` |
+| Un événement de l'agenda occupe maintenant ce créneau | `slot_taken` |
+| Réglage coupé | `starts_off` |
+| 10 minutes de retard ou plus | `too_late` |
+| Un autre rappel de la même tâche au même moment | `same_task` |
+| Déjà 10 annonces ce jour-là | `starts_ceiling` |
+
+- **Titre et durée relus à l'envoi** : une tâche renommée porte son nouveau nom. Titre en texte simple, 120 caractères au plus, comme les autres rappels. Telegram ne dit toujours rien du contenu.
+- **10 minutes** : assez pour un redémarrage du worker et un bail repris (2 minutes), moins que le quart d'heure de la grille du plan. La durée de vie de la notification suit la même limite : un téléphone rallumé plus tard ne la reçoit pas.
+- **Même moment : moins de 30 minutes**, le plus petit bloc de travail. Le rappel d'échéance l'emporte s'il est parti, s'il part à cette minute ou s'il est promis après « Plus tard ». Si l'annonce est partie d'abord, le rappel d'échéance attend la fin des 30 minutes.
+- **« OK » sur un rappel d'échéance n'annule pas l'annonce** : il dit « j'ai lu », pas « j'ai commencé ». Changer l'échéance non plus : l'heure acceptée tient.
+- **Tâche finie par erreur puis remise à faire** (D-AH) avant son heure : annoncée. Déjà annoncée : jamais une seconde fois pour cette heure.
+- **« Plus tard »** reste dans la journée de travail : jamais le lendemain.
+- **« Je commence »** est maintenant distinct de « OK » dans l'API (action `started`) : il fait aussi taire « toujours pas commencé » pour cette tâche.
+- **Ma journée** ne montre que la dernière annonce : le plan affiche déjà les autres.
+
+### Un plafond à part
+
+Les annonces ne comptent ni dans les 3 du jour, ni dans le plafond de 10. Elles ont le leur : **10 par jour local**, tous les plans du jour ensemble. Leur nombre ne peut donc jamais retenir un rappel urgent ou demandé, ni l'inverse : c'est vrai par construction, et testé dans les deux sens. Seule exception, voulue : la règle des 30 minutes, pour le rappel d'échéance **de la même tâche**. Au pire, 20 notifications dans la journée, au lieu de 10.
+
+**Écarté** : compter les annonces dans le plafond de 10 en réservant des places aux rappels urgents et demandés. Le nombre de places aurait été deviné, et une journée chargée aurait quand même fini par faire attendre l'un ou l'autre.
+
+### Réglage
+
+« Au début de chaque tâche prévue », page Notifications, allumé d'office (`core_account_settings.planned_starts`, migration 0022, `PUT /api/v1/account/planned-starts`). Le réglage est lu à l'heure de l'annonce : coupé, rien ne part, même déjà préparé ; rallumé, rien ne part en retard.
+
+### Retour à la version d'avant
+
+Essayé avec le code de `8cbb69f` sur le schéma 0022, trois annonces en attente. Aucune erreur : l'ancien code affiche la carte à l'heure prévue, **sans notification**, car il applique ses règles communes (carte d'abord). Il n'envoie que si la tâche est en urgence critique ; cette notification compte alors dans son plafond de 10. Il ne connaît ni le réglage, ni les retraits : une journée changée pendant ce temps laisse les anciennes cartes. Au retour du nouveau code, les annonces passées expirent sans bruit et les suivantes partent à l'heure.
+
+### Limites
+
+- Une tâche ajoutée après l'accord n'est pas annoncée, tant que les heures ne changent pas : les mêmes heures ne s'acceptent pas deux fois (« C'est déjà le cadre de ce jour »).
+- « Je commence » n'est retenu que si la tâche a un rappel ou une annonce ; c'est le cas de toute tâche d'une journée acceptée.
+- Une tâche commencée sans le dire à Lorakus est annoncée quand même.
