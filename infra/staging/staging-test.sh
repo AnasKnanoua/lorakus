@@ -75,6 +75,22 @@ deploy_new() {
   grep -q '^LORAKUS_WEB_IMAGE=' "$LORAKUS_ROOT/release.env" || fail "image web absente de la version en service"
 }
 
+# « Partager » sans service worker (D-AL, ADR 0038) : la page qui dit de recommencer, rien dans
+# l'adresse. La version en service peut etre anterieure a cette regle (zap.yml teste main avec
+# l'outillage de la PR ; redeploiement d'une ancienne version) : on lit le Caddyfile de SON commit.
+check_share_fallback() {
+  local url=https://$STAGING_HOST/partage caddyfile code
+  caddyfile=$(git -C "$LORAKUS_ROOT/app" show "$(release_commit):infra/web/Caddyfile") \
+    || fail "Caddyfile de la version en service illisible"
+  if ! grep -qE '^[[:space:]]*path /partage$' <<<"$caddyfile"; then
+    echo "SAUTE : partage sans service worker, la version $(release_commit) est anterieure a la regle /partage"
+    return 0
+  fi
+  code=$(curl -sk -o /dev/null -w '%{http_code} %{redirect_url}' --form-string text=temoin-partage "$url")
+  [ "$code" = "303 $url" ] || fail "partage sans service worker : $code au lieu de 303 $url"
+  echo "OK : partage sans service worker (303 vers la page qui dit de recommencer)"
+}
+
 # Acces public par Caddy, avec le certificat de la CA locale (LORAKUS_TLS=internal).
 check_public_access() {
   local https=https://$STAGING_HOST headers code
@@ -90,9 +106,7 @@ check_public_access() {
   code=$(curl -sk -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' \
     -H 'Content-Type: application/json' -d '{}' "$https/api/v1/auth/login")
   [ "$code" = "403" ] || fail "ecriture d'une autre origine : code $code au lieu de 403"
-  # « Partager » sans service worker : la page qui dit de recommencer, rien dans l'adresse (D-AL).
-  code=$(curl -sk -o /dev/null -w '%{http_code} %{redirect_url}' --form-string text=temoin-partage "$https/partage")
-  [ "$code" = "303 $https/partage" ] || fail "partage sans service worker : $code"
+  check_share_fallback
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $STAGING_HOST" http://127.0.0.1/)
   [ "$code" = "308" ] || fail "HTTP -> HTTPS : code $code au lieu de 308"
   echo "OK : acces public par Caddy (HTTPS, en-tetes, origine, redirection)"
