@@ -14,13 +14,16 @@ from lorakus.core.agents.contract import (
 )
 from lorakus.core.agents.orchestrator import Consultation
 from lorakus_modules.assistant.announced import (
+    BARE,
     NO_CARD_SHOWN,
     NO_NEW_CARD,
+    already_announced,
     announces_card,
     asks_for_a_change,
     asks_for_a_plan,
     asks_to_confirm_plan,
     missing_card,
+    only_announces,
     plan_card,
     plan_of_reports,
     worth_a_second_try,
@@ -296,3 +299,55 @@ def test_only_a_request_is_worth_a_second_try(message: str, asks: bool) -> None:
 def test_a_reply_that_waits_for_an_answer_is_not_tried_again(reply: str, worth: bool) -> None:
     assert announces_card(reply)
     assert worth_a_second_try("Ajoute le DM de maths", reply) is worth
+
+
+SHORT = "Voici ce que je te propose, à confirmer ci-dessous."
+
+
+@pytest.mark.parametrize(
+    ("reply", "bare"),
+    [
+        (SHORT, True),  # le vrai modele, 2026-12-30
+        ("Tu peux la confirmer ci-dessous !", True),
+        (" Confirme-les ci-dessous.\n", True),
+        ("À confirmer ci-dessous", True),
+        (f"{SHORT} C'est pour quel jour ?", False),
+        ("Tu peux confirmer ci-dessous ?", False),
+        ("Voici ce que je te propose, à confirmer ci-dessous : le TP pour vendredi.", False),
+        ("Voici ce que je te propose, à confirmer ci-dessous, sauf le DM.", False),
+        ("Il manque la date. Tu peux confirmer ci-dessous.", False),
+        ("Voici ce", False),  # coupe : jamais pris pour une annonce entiere
+        ("", False),
+    ],
+)
+def test_only_a_whole_bare_announcement_counts(reply: str, bare: bool) -> None:
+    assert only_announces(reply) is bare
+
+
+def test_a_text_is_held_only_while_it_may_be_a_bare_announcement() -> None:
+    def held(text: str) -> int:
+        """Nombre de caracteres retenus avant d'afficher."""
+        return next(
+            (n for n in range(1, len(text)) if not only_announces(text[:n], so_far=True)), len(text)
+        )
+
+    assert held(SHORT) == len(SHORT)
+    assert held("Le DM de maths, c'est pour quand ?") == 1
+    assert held("Voici ta semaine") == len("Voici t")
+    assert held(f"{SHORT} Et le DM ?") == len(f"{SHORT} E")
+    # Chaque forme annonce bien une carte, ou n'apprend rien.
+    assert all(announces_card(b) or b == "voici ce que je te propose" for b in BARE)
+
+
+@pytest.mark.parametrize(
+    ("reply", "known"),
+    [
+        ("Je te propose de noter ça. Tu peux confirmer la carte ci-dessous.", True),
+        ("Ne confirme pas encore la carte ci-dessous, je vérifie ton agenda.", False),
+        ("Attends avant de confirmer la carte ci-dessous.", False),
+        ("Je te montre la carte ci-dessous ?", False),
+        ("Je te propose de noter ça.", False),
+    ],
+)
+def test_a_reserve_is_not_an_announcement(reply: str, known: bool) -> None:
+    assert already_announced(reply) is known

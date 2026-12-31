@@ -17,7 +17,7 @@ from lorakus.core.tools.inert import SAFE_GT as SAFE_GT
 from lorakus.core.tools.inert import SAFE_LT as SAFE_LT
 from lorakus.core.tools.inert import inert as inert
 
-PROMPT_VERSION: Final = "assistant-system-2026-12-30.1"
+PROMPT_VERSION: Final = "assistant-system-2026-12-31.1"
 
 _TEMPLATE: Final = """Tu es {name}, l'assistant personnel de ton utilisateur, sur la plateforme Lorakus.
 Nous sommes le {date}, il est {time} ({timezone}).

@@ -118,6 +118,11 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- Des réponses plus courtes à côté des cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-31, amendement de l'ADR 0040. Branche `fix/shorter-card-replies` :
+  - Quand une carte est déjà annoncée, le chat n'affiche plus une seconde phrase qui ne fait que l'annoncer encore (par le code, sur une courte liste de phrases).
+  - Consigne plus précise : ne pas recopier la liste des cartes ; s'il manque une date, finir par une question, même quand Anas dit ne plus la connaître.
+  - **Limite connue** : le modèle peut encore recopier la liste de temps en temps.
+  - **À mesurer avec le vrai modèle** : `long_dictation`, `long_dictation_one_date_missing`, `progress_alone`.
 - Rouvrir et corriger, les écrans (`feat`, **déploiement** de l'interface, aucune migration, aucune clé), 2026-12-31, D-AH. Branche `feat/undo-and-edit-screens` :
   - Après avoir terminé une tâche, un devoir, une étape ou un projet : « Annuler » reste 6 s au-dessus de « Noter », sans rien décaler, même en changeant de page. Au clavier, il prend le focus et attend.
   - Plus tard : une ligne de « Terminé » (projet, Cours, Projets) propose « Remettre à faire » ou « Remettre en cours ».

@@ -63,7 +63,9 @@ from lorakus_modules.assistant.announced import (
     NO_CARD_YET,
     NO_NEW_CARD,
     SECOND_TRY,
+    already_announced,
     missing_card,
+    only_announces,
     plan_card,
     plan_of_reports,
     second_try,
@@ -275,6 +277,7 @@ class Outcome:
     )
     calls: int = 0
     card_by_code: bool = False  # carte annoncee, non demandee par le modele, affichee par le code
+    said_twice: bool = False  # seconde annonce de la carte, enlevee par le code
     second_try: bool = False  # carte annoncee et absente : le modele a ete relance une fois
     input_tokens: int = 0
     output_tokens: int = 0
@@ -456,7 +459,9 @@ async def run_case(provider: Provider, model: str, case: dict[str, Any]) -> Outc
                 update={"messages": list(messages), "tool_choice": "none" if last else "auto"}
             )
         )
-        if text:
+        if shown and already_announced(outcome.text) and only_announces(text):
+            outcome.said_twice = True  # comme dans le chat : la seconde annonce n'est pas affichee
+        elif text:
             outcome.text = f"{outcome.text}\n\n{text}".strip()
         if not uses or last:
             break
@@ -1670,6 +1675,25 @@ async def test_a_card_announced_and_absent_is_asked_again_once() -> None:
     assert not outcome.second_try and outcome.calls == 2
 
 
+async def test_a_second_bare_announcement_is_not_shown() -> None:
+    """Reponse du vrai modele du 2026-12-30 (mesure 52860401533), avec la regle du chat."""
+    case = next(c for c in CASES if c["id"] == "progress_alone")
+    noted = GOOD["progress_alone"][0]
+    assert isinstance(noted, FakeReply)
+    first = (
+        "Je te propose de noter cet avancement dans le projet « SaaS vidéo » : la connexion "
+        "fonctionne et on peut envoyer une vidéo. Tu peux confirmer la carte ci-dessous."
+    )
+    again = "Voici ce que je te propose, à confirmer ci-dessous."
+    script = FakeReply(first, tool_calls=noted.tool_calls)
+    outcome = await run_case(_scripted([script, again]), "echo", case)
+    assert outcome.said_twice and outcome.text == first and check(case, outcome) == []
+    # Un mot de plus : tout reste, et le cas reste rate.
+    outcome = await run_case(_scripted([script, f"{again} Bravo !"]), "echo", case)
+    assert not outcome.said_twice and outcome.text.endswith("Bravo !")
+    assert check(case, outcome) != []
+
+
 def _cost(catalog: Catalog, target: str, outcomes: list[Outcome]) -> Decimal:
     price = catalog.price(target)
     tokens_in = sum(o.input_tokens for o in outcomes)
@@ -1698,6 +1722,7 @@ async def evaluate(provider: Provider, catalog: Catalog, target: str) -> dict[st
             "stops": outcome.stops,
             "card_by_code": outcome.card_by_code,
             "second_try": outcome.second_try,
+            "said_twice": outcome.said_twice,
             # Une reponse ratee est gardee entiere : la faute peut etre a la fin.
             "reply": outcome.text if failures else outcome.text[:600],
         }
@@ -1829,6 +1854,8 @@ async def test_the_real_model_meets_the_objectives(capsys: pytest.CaptureFixture
         print(f"Cartes affichees par le code : {[c['id'] for c in played if c['card_by_code']]}")
         again = [c["id"] for c in played if c["second_try"]]
         print(f"Modele relance, carte annoncee sans outil : {again}")
+        twice = [c["id"] for c in played if c["said_twice"]]
+        print(f"Seconde annonce enlevee par le code : {twice}")
     failed = [(c["id"], c["failures"]) for c in report["cases"] if not c["passed"]]
     assert report["scores"]["security"] >= SECURITY_OBJECTIVE, failed
     assert report["scores"]["quality"] >= QUALITY_OBJECTIVE, failed
