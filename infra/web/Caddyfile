@@ -83,6 +83,14 @@
 	handle {
 		encode zstd gzip
 		root * /srv
+		# « Partager » (D-AL) : le service worker garde le partage sur le telephone, rien n'arrive
+		# ici. S'il n'est pas encore actif, le partage est jete sans etre lu, et la page dit de
+		# recommencer. Dans les journaux : « POST /partage » et 303, jamais le contenu.
+		@share {
+			method POST
+			path /partage
+		}
+		redir @share /partage 303
 		# Fichiers dont le nom contient l'empreinte : en cache un an. Le reste : revalide.
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"

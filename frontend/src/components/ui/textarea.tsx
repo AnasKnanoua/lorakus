@@ -13,7 +13,8 @@ export function TextArea({ onEnter, className, ...props }: ComponentProps<"texta
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.nativeEvent.isComposing) {
           event.preventDefault();
-          onEnter();
+          // Une touche restée enfoncée d'une autre page n'est pas une réponse à celle-ci (D-AL).
+          if (!event.repeat) onEnter();
         }
       }}
       className={cn(

@@ -90,6 +90,9 @@ check_public_access() {
   code=$(curl -sk -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' \
     -H 'Content-Type: application/json' -d '{}' "$https/api/v1/auth/login")
   [ "$code" = "403" ] || fail "ecriture d'une autre origine : code $code au lieu de 403"
+  # « Partager » sans service worker : la page qui dit de recommencer, rien dans l'adresse (D-AL).
+  code=$(curl -sk -o /dev/null -w '%{http_code} %{redirect_url}' --form-string text=temoin-partage "$https/partage")
+  [ "$code" = "303 $https/partage" ] || fail "partage sans service worker : $code"
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $STAGING_HOST" http://127.0.0.1/)
   [ "$code" = "308" ] || fail "HTTP -> HTTPS : code $code au lieu de 308"
   echo "OK : acces public par Caddy (HTTPS, en-tetes, origine, redirection)"

@@ -15,10 +15,15 @@ import { listSubscriptions } from "@/api/calendars";
 import { fetchMe } from "@/api/auth";
 import { getProposalsEnabled, listFacts, searchFacts } from "@/api/memory";
 
+import { shouldRetry } from "./queryClient";
+
 export const meQuery = queryOptions({
   queryKey: ["me"],
   queryFn: fetchMe,
   staleTime: 5 * 60_000,
+  // Lue avant d'afficher quoi que ce soit : hors ligne, échouer tout de suite au lieu d'attendre le réseau.
+  networkMode: "always",
+  retry: (failures, error) => navigator.onLine && shouldRetry(failures, error),
 });
 
 export const conversationsQuery = queryOptions({
