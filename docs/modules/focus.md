@@ -48,7 +48,7 @@ Chaque fait porte une source lisible et dit s'il est mesuré ou estimé :
 | --- | --- | --- |
 | Ta journée | « Ta journée, telle que tu l'as dite » | oui |
 | Journée proposée | « Plan calculé par Lorakus (règles) » | non : c'est une proposition |
-| Retard, échéance, durée inconnue | « Tâche « … » », ou « Cours « … » » pour une tâche du module `academic` | oui |
+| Retard, échéance, durée inconnue | « Tâche « … » », ou « Devoir ou examen « … » » pour une tâche du module `academic` | oui |
 | Créneau de l'agenda | « Agenda (calendrier importé) » | oui |
 | Créneau proposé | « Plan calculé par Lorakus (règles) » | non : c'est une proposition |
 

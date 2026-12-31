@@ -27,6 +27,7 @@ from lorakus_modules.academic.service import (
     AssessmentView,
     CourseNotFoundError,
     CourseView,
+    InCourse,
     NewAssessment,
     add_assessment,
     add_course,
@@ -82,7 +83,17 @@ class AssessmentBody(BaseModel):
 
 
 class AssessmentIn(AssessmentBody):
-    course_id: uuid.UUID
+    course_id: uuid.UUID | None = None  # sans cours
+
+
+class AssessmentEdit(AssessmentBody):
+    """Le cours absent n'est pas touche (une page chargee avant D-AI ne l'envoie pas) ; `null`
+    le retire."""
+
+    course_id: uuid.UUID | None = None
+
+    def course(self) -> InCourse | None:
+        return InCourse(self.course_id) if "course_id" in self.model_fields_set else None
 
 
 class CompleteIn(BaseModel):
@@ -97,8 +108,8 @@ class AssessmentOut(BaseModel):
     """Une evaluation, avec ce que le serveur sait du temps : retard et jours restants."""
 
     id: uuid.UUID
-    course_id: uuid.UUID
-    course_name: str
+    course_id: uuid.UUID | None
+    course_name: str | None
     kind: Kind
     title: str
     due_on: date
@@ -185,18 +196,25 @@ async def create_assessment(body: AssessmentIn, request: Request, user: User) ->
 
 @router.put("/assessments/{assessment_id}")
 async def change_assessment(
-    assessment_id: uuid.UUID, body: AssessmentBody, request: Request, user: User
+    assessment_id: uuid.UUID, body: AssessmentEdit, request: Request, user: User
 ) -> AssessmentOut:
     try:
         async with _database(request).transaction(user.id) as session:
             today = local_today(datetime.now(UTC), await user_timezone(session))
             check_due(body.due_on, today, allow_past=True)
             view = await update_assessment(
-                session, user.id, assessment_id, body.new(), client_ip(request)
+                session,
+                user.id,
+                assessment_id,
+                body.new(),
+                client_ip(request),
+                course=body.course(),
             )
             return _assessment(view, today)
     except AcademicError as error:
         raise _refused(error) from None
+    except CourseNotFoundError:
+        raise COURSE_NOT_FOUND from None
     except AssessmentNotFoundError:
         raise ASSESSMENT_NOT_FOUND from None
 

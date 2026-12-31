@@ -1775,8 +1775,14 @@ export interface components {
             /** Specialist */
             specialist: string;
         };
-        /** AssessmentBody */
-        AssessmentBody: {
+        /**
+         * AssessmentEdit
+         * @description Le cours absent n'est pas touche (une page chargee avant D-AI ne l'envoie pas) ; `null`
+         *     le retire.
+         */
+        AssessmentEdit: {
+            /** Course Id */
+            course_id?: string | null;
             /**
              * Due On
              * Format: date
@@ -1797,11 +1803,8 @@ export interface components {
         };
         /** AssessmentIn */
         AssessmentIn: {
-            /**
-             * Course Id
-             * Format: uuid
-             */
-            course_id: string;
+            /** Course Id */
+            course_id?: string | null;
             /**
              * Due On
              * Format: date
@@ -1827,13 +1830,10 @@ export interface components {
         AssessmentOut: {
             /** Completed At */
             completed_at: string | null;
-            /**
-             * Course Id
-             * Format: uuid
-             */
-            course_id: string;
+            /** Course Id */
+            course_id: string | null;
             /** Course Name */
-            course_name: string;
+            course_name: string | null;
             /** Days Left */
             days_left: number;
             /**
@@ -3336,7 +3336,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AssessmentBody"];
+                "application/json": components["schemas"]["AssessmentEdit"];
             };
         };
         responses: {

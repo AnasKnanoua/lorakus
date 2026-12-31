@@ -139,7 +139,7 @@ describe("noter un devoir", () => {
     const { api, user, field } = await homework();
     expect(screen.getByLabelText("Quel devoir ?")).toHaveFocus(); // le clavier reste ouvert
     expect(pick("Pour Choisir")).toBeVisible();
-    expect(await screen.findByRole("button", { name: "Cours Choisir" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Cours Aucun" })).toBeVisible();
     await waitFor(() => {
       expect(api.requests.some((r) => r.path.endsWith("/planning/today"))).toBe(true);
     });
@@ -160,26 +160,68 @@ describe("noter un devoir", () => {
     });
   });
 
-  it("ce qui n'est pas dit reste vide, et se demande au moment de noter", async () => {
+  it("la liste des cours pas encore lue ne fait pas perdre le cours écrit", async () => {
+    const api = installFakeApi({ loggedIn: true, courses: [COURSE], today: emptyToday() });
+    const real = globalThis.fetch;
+    let broken = true;
+    vi.stubGlobal("fetch", (input: Request) =>
+      broken && new URL(input.url).pathname.endsWith("/academic/courses")
+        ? Promise.reject(new TypeError("réseau"))
+        : real(input),
+    );
+    renderApp("/");
+    const { user, field } = await openCapture();
+    await user.click(pick("Devoir"));
+    expect(pick("Cours …")).toBeVisible(); // pas « Aucun » : on ne sait pas encore
+    await user.type(field, "TP de stats pour vendredi");
+    await screen.findByRole("button", { name: /^Pour vendredi 20 novembre/ });
+    await user.click(pick("Noter"));
+    // Après les nouvelles tentatives (1 s puis 2 s).
+    expect(await screen.findByRole("alert", {}, { timeout: 8000 })).toBeVisible();
+    expect(posted(api)).toBeUndefined();
+    expect(field).toHaveValue("TP de stats pour vendredi");
+
+    broken = false;
+    await user.click(pick("Noter"));
+    expect(await screen.findByText("Devoir noté")).toBeVisible();
+    expect(posted(api)).toMatchObject({ title: "TP de stats", course_id: "c1" });
+  }, 15_000);
+
+  it("le jour manquant se demande au moment de noter, jamais le cours", async () => {
     const { api, user, field } = await homework();
     await user.type(field, "Exercices 4 à 9");
     expect(pick("Pour Choisir")).toBeVisible();
     await user.click(pick("Noter"));
     expect(posted(api)).toBeUndefined();
 
-    // La date, puis le cours, à la suite.
     const days = within(await screen.findByRole("dialog", { name: "Pour quand ?" }));
     expect(await days.findByRole("button", { name: /^mardi 17 novembre/ })).toBeDisabled();
     await user.click(days.getByRole("button", { name: "Mois suivant" }));
     await user.click(days.getByRole("button", { name: /^vendredi 4 décembre/ }));
-    const courses = within(await screen.findByRole("dialog", { name: "Quel cours ?" }));
-    await user.click(await courses.findByRole("button", { name: "Statistiques" }));
 
     expect(await screen.findByRole("button", { name: /^Pour vendredi 4 décembre/ })).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Quel cours ?" })).toBeNull();
+    expect(pick("Cours Aucun")).toBeVisible();
     expect(posted(api)).toBeUndefined(); // il voit avant de noter
     await user.click(pick("Noter"));
     expect(await screen.findByText("Devoir noté")).toBeVisible();
-    expect(posted(api)).toMatchObject({ title: "Exercices 4 à 9", due_on: "2026-12-04", course_id: "c1" });
+    expect(posted(api)).toMatchObject({ title: "Exercices 4 à 9", due_on: "2026-12-04", course_id: null });
+  });
+
+  it("« Sans cours » l'emporte sur le cours que dit la phrase, jusqu'à ce qu'elle en dise un autre", async () => {
+    const { api, user, field } = await homework({ courses: [COURSE, { id: "c2", name: "CSEC 504" }] });
+    await user.type(field, "Lire un article de stats pour vendredi");
+    await user.click(await screen.findByRole("button", { name: "Cours Statistiques" }));
+    await user.click(await screen.findByRole("button", { name: "Sans cours" }));
+    expect(await screen.findByRole("button", { name: "Cours Aucun" })).toBeVisible();
+    await user.clear(field);
+    await user.type(field, "TP de csec504 pour vendredi");
+    expect(await screen.findByRole("button", { name: "Cours CSEC 504" })).toBeVisible();
+    await user.click(pick("Cours CSEC 504"));
+    await user.click(await screen.findByRole("button", { name: "Sans cours" }));
+    await user.click(await screen.findByRole("button", { name: "Noter" }));
+    expect(await screen.findByText("Devoir noté")).toBeVisible();
+    expect(posted(api)).toMatchObject({ title: "TP de csec504", course_id: null });
   });
 
   it("un appui corrige ce qui est compris ; un jour écrit ensuite le remplace", async () => {
@@ -214,10 +256,14 @@ describe("noter un devoir", () => {
     expect(api.courses.map((c) => c.name)).toEqual(["Statistiques", "Réseaux"]);
   });
 
-  it("sans aucun cours, la question commence par le créer", async () => {
-    const { user } = await homework({ courses: [] });
-    await user.click(await screen.findByRole("button", { name: "Cours Choisir" }));
-    expect(await screen.findByRole("dialog", { name: "Nouveau cours" })).toBeVisible();
+  it("sans aucun cours, un devoir se note quand même ; toucher « Cours » en crée un", async () => {
+    const { api, user, field } = await homework({ courses: [] });
+    await user.click(await screen.findByRole("button", { name: "Cours Aucun" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Nouveau cours" }));
+    await user.click(sheet.getByRole("button", { name: "Fermer" }));
+    await user.type(field, "DM pour vendredi{Enter}");
+    expect(await screen.findByText("Devoir noté")).toBeVisible();
+    expect(posted(api)).toMatchObject({ title: "DM", course_id: null });
   });
 
   it("cours désactivés : mène à la page Cours", async () => {
@@ -251,7 +297,7 @@ describe("noter un devoir", () => {
     await screen.findByRole("dialog", { name: "Pour quand ?" });
     await check();
     await user.click(screen.getByRole("button", { name: "Demain" }));
-    await user.click(await screen.findByRole("button", { name: "Cours Choisir" }));
+    await user.click(await screen.findByRole("button", { name: "Cours Aucun" }));
     await screen.findByRole("dialog", { name: "Quel cours ?" });
     await check();
   });

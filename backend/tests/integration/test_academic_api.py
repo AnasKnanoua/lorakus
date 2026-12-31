@@ -63,7 +63,7 @@ def course(client: TestClient, name: str = "Machine Learning") -> str:
     return str(response.json()["id"])
 
 
-def assessment(client: TestClient, course_id: str, **more: Any) -> dict[str, Any]:
+def assessment(client: TestClient, course_id: str | None, **more: Any) -> dict[str, Any]:
     body = {"course_id": course_id, "title": "TP 2", "due_on": str(today() + timedelta(days=2))}
     response = client.post(f"{BASE}/assessments", json={**body, **more})
     assert response.status_code == 201, response.text
@@ -146,6 +146,37 @@ def test_courses_and_assessments_through_the_api(owner: TestClient) -> None:
     assert owner.delete(f"{BASE}/courses/{ml}").status_code == 204
     assert owner.get(f"{BASE}/courses").json() == [] and done(owner) == []
     assert tasks(owner, "done") == []
+
+
+def test_an_assessment_without_a_course_through_the_api(owner: TestClient) -> None:
+    due = str(today() + timedelta(days=2))
+    # Sans cours, et sans meme en avoir un : le champ absent et `null` disent la meme chose.
+    sent = owner.post(f"{BASE}/assessments", json={"title": "DM", "due_on": due})
+    assert sent.status_code == 201, sent.text
+    mine = sent.json()
+    assert (mine["course_id"], mine["course_name"], mine["title"]) == (None, None, "DM")
+    exam = assessment(owner, None, title="Partiel", kind="exam")
+    assert [a["id"] for a in opened(owner)] == [mine["id"], exam["id"]]
+    assert [t["title"] for t in tasks(owner)] == ["DM", "Partiel"]
+    assert owner.get(f"{BASE}/courses").json() == []
+
+    url = f"{BASE}/assessments/{mine['id']}"
+    ml = course(owner)
+    body = {"title": "DM", "due_on": due}
+    for change, name in (
+        ({"course_id": ml}, "Machine Learning"),
+        ({}, "Machine Learning"),  # une page d'avant n'envoie pas le cours : il reste
+        ({"course_id": None}, None),
+    ):
+        changed = owner.put(url, json={**body, **change})
+        assert changed.status_code == 200 and changed.json()["course_name"] == name
+    assert owner.put(url, json={**body, "course_id": str(uuid.uuid4())}).status_code == 404
+
+    # Termine, il se retrouve et se remet a faire.
+    assert owner.post(f"{url}/complete").status_code == 200
+    assert [a["id"] for a in done(owner)] == [mine["id"]]
+    assert owner.post(f"{url}/reopen").json() == mine
+    assert [a["title"] for a in opened(owner)] == ["DM", "Partiel"]
 
 
 def test_bad_requests_are_refused_in_plain_words(owner: TestClient) -> None:
@@ -235,6 +266,7 @@ def test_another_user_sees_and_touches_nothing(owner: TestClient) -> None:
     for call in (
         lambda: other.post(f"{BASE}/assessments", json={**body, "course_id": ml}),
         lambda: other.put(f"{BASE}/assessments/{mine['id']}", json=body),
+        lambda: other.put(f"{BASE}/assessments/{mine['id']}", json={**body, "course_id": ml}),
         lambda: other.post(f"{BASE}/assessments/{mine['id']}/complete"),
         lambda: other.post(f"{BASE}/assessments/{mine['id']}/reopen"),
         lambda: other.delete(f"{BASE}/assessments/{mine['id']}"),
@@ -351,6 +383,46 @@ def test_the_card_shows_the_absolute_date_and_nothing_is_added_without_a_click(
     assert len(opened(owner)) == 1
 
 
+def test_the_card_of_a_homework_without_a_course_says_so(
+    owner: TestClient, conversation: str
+) -> None:
+    fix_clock(owner, NOW)
+    course(owner, "Algo")  # il a des cours : rien n'est choisi a sa place
+    arguments = {"title": "DM", "due_on": "2026-11-20"}
+    again = FakeReply("", tool_calls=((ADD, arguments),))
+    provider = use_model(owner, again, "Confirme-la.", again, "Déjà là.")
+    [card] = of(send(owner, conversation, "J'ai un DM pour vendredi"), "card")
+    assert card["summary"] == (
+        "Ajouter un devoir : « DM »\n"
+        "Sans cours\n"
+        "Échéance : vendredi 20 novembre 2026 (dans 2 jours)"
+    )
+    assert opened(owner) == []
+    assert confirm(owner, card) == 200
+    [created] = opened(owner)
+    assert (created["title"], created["course_id"], created["course_name"]) == ("DM", None, None)
+    assert [t["title"] for t in tasks(owner)] == ["DM"]
+    assert [c["name"] for c in owner.get(f"{BASE}/courses").json()] == ["Algo"]
+    # Le meme, redemande : refuse avant toute carte.
+    assert of(send(owner, conversation, "Ajoute-le encore"), "card") == []
+    refused = requests(provider)[3].messages[-1].tool_results[0]
+    assert refused.is_error and "déjà notée" in refused.content
+
+
+def test_a_course_code_written_otherwise_adds_to_the_same_course(
+    owner: TestClient, conversation: str
+) -> None:
+    fix_clock(owner, NOW)
+    known = course(owner, "CSEC 504")
+    arguments = {"course": "csec504", "title": "TP 3", "due_on": "2026-11-20"}
+    use_model(owner, FakeReply("", tool_calls=((ADD, arguments),)), "Confirme-la.")
+    [card] = of(send(owner, conversation, "Le TP 3 de csec504 pour vendredi"), "card")
+    assert card["summary"].split("\n")[1] == "Cours : CSEC 504"
+    assert confirm(owner, card) == 200
+    assert [c["id"] for c in owner.get(f"{BASE}/courses").json()] == [known]
+    assert [a["course_id"] for a in opened(owner)] == [known]
+
+
 def test_an_exam_in_a_known_course_reuses_the_course(owner: TestClient, conversation: str) -> None:
     fix_clock(owner, NOW)
     ml = course(owner, "Machine Learning")
@@ -448,7 +520,7 @@ def test_an_assessment_already_open_shows_no_card(owner: TestClient, conversatio
     # Faite : la meme demande est refusee avant toute carte (casse ignoree par le service).
     assert of(send(owner, conversation, "Ajoute-le encore"), "card") == []
     refused = requests(provider)[5].messages[-1].tool_results[0]
-    assert refused.is_error and "déjà dans tes cours" in refused.content
+    assert refused.is_error and "déjà notée" in refused.content
     assert len(opened(owner)) == 1 and len(tasks(owner)) == 1
 
 

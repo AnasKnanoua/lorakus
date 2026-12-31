@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import {
@@ -22,6 +22,9 @@ import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { cn } from "@/lib/cn";
 import { duration, hoursToMinutes, localDay, longDate, minutesToHours, relativeDay, weight } from "@/lib/format";
+import { coursesQuery } from "@/lib/queries";
+
+import { CourseSheet } from "./CourseSheet";
 
 export interface OpenAssessment {
   item: Assessment;
@@ -48,7 +51,7 @@ export function AssessmentSheet({
           return (
             <ReopenSheet
               title={item.title}
-              about={`${item.course_name}. Terminé ${longDate(localDay(item.completed_at ?? ""))}.`}
+              about={`${item.course_name === null ? "" : `${item.course_name}. `}Terminé ${longDate(localDay(item.completed_at ?? ""))}.`}
               onReopen={() => reopenAssessment(item.id)}
               onDone={close}
             />
@@ -75,10 +78,10 @@ function About({ item, onShow }: { item: Assessment; onShow: (next: OpenAssessme
     item.course_name,
     item.estimate_minutes !== null && duration(item.estimate_minutes),
     item.weight !== null && `coefficient ${weight(item.weight)}`,
-  ];
+  ].filter(Boolean);
   return (
     <Sheet title={item.title}>
-      <p className="mt-1.5 text-ink-muted [overflow-wrap:anywhere]">{facts.filter(Boolean).join(" · ")}</p>
+      {facts.length > 0 && <p className="mt-1.5 text-ink-muted [overflow-wrap:anywhere]">{facts.join(" · ")}</p>}
       <p className={cn("mt-1", item.overdue ? "text-danger" : "text-ink-muted")}>
         {item.overdue ? "En retard : pour" : "Pour"} {longDate(item.due_on)} ({relativeDay(item.days_left)}).
       </p>
@@ -130,6 +133,10 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
   const [title, setTitle] = useState(item.title);
   const [dueOn, setDueOn] = useState(item.due_on);
   const [dating, setDating] = useState(false);
+  const [course, setCourse] = useState(item.course_id);
+  const [choosing, setChoosing] = useState(false);
+  const courses = useQuery(coursesQuery).data;
+  const courseName = courses?.find(({ id }) => id === course)?.name ?? (course === item.course_id ? item.course_name : null);
   const [hours, setHours] = useState(minutesToHours(item.estimate_minutes));
   const [unclear, setUnclear] = useState(false);
   const hoursField = useRef<HTMLInputElement>(null);
@@ -141,6 +148,7 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
         throw new AcademicRefusedError("Le coefficient doit être plus grand que 0, et de 100 au plus.");
       }
       await updateAssessment(item.id, {
+        course_id: course,
         kind,
         title, // nettoyé par le serveur (une ligne, sans caractère invisible)
         due_on: dueOn,
@@ -190,6 +198,13 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
               setDating(true);
             }}
           />
+          <Choice
+            label="Cours"
+            value={courseName ?? "Aucun"}
+            onPress={() => {
+              setChoosing(true);
+            }}
+          />
         </Choices>
         <DateSheet
           open={dating}
@@ -199,6 +214,15 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
           onPick={(iso) => {
             setDueOn(iso);
             setDating(false);
+          }}
+        />
+        <CourseSheet
+          open={choosing}
+          value={course}
+          onOpenChange={setChoosing}
+          onPick={(id) => {
+            setCourse(id);
+            setChoosing(false);
           }}
         />
         <div className="grid grid-cols-2 gap-3">

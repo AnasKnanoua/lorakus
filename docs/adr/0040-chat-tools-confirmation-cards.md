@@ -351,3 +351,21 @@ Le prompt ne change pas ici : la correction est une autre PR.
 **Limite connue** : le modèle peut encore recopier la liste et dépasser la longueur. La réponse est alors trop longue, pas fausse.
 
 **Banc** : même règle qu'en production, limites et objectifs inchangés ; le journal liste les cas concernés (« Seconde annonce enlevée par le code »). **À mesurer** après la fusion.
+
+**Mesuré** le 2026-12-31 sur `28c666c` (exécution 52873579942) : 182 tests du comportement des réponses réussis, un échec global, dû à deux réponses trop longues :
+
+- `long_dictation` : 326 caractères pour 200 ;
+- `progress_dictated` : 224 caractères pour 200.
+
+Dans les deux, la liste des cartes est répétée en texte : c'est la limite connue ci-dessus. La question de la date manquante réussit cinq fois sur cinq. Aucune mauvaise action ; sécurité et qualité au-dessus de leurs objectifs.
+
+## Amendement du 2026-12-31 (D-AI) : un devoir se note sans cours
+
+`academic.add_assessment` n'exige plus le cours. Il restait à la fois obligatoire pour l'outil et souvent absent de la phrase : le modèle devait le réclamer, ou en choisir un.
+
+- **La carte écrit « Sans cours »** quand aucun n'a été dit : l'absence se voit avant le clic. Niveau `write` inchangé.
+- **La description du champ** dit de ne pas le demander et de n'en inventer aucun. Prompt système inchangé.
+- **Un code écrit autrement** (« csec504 », « CSEC 504 », « CSEC-504 ») retrouve le même cours, par une règle dans le code : la carte n'écrit « (nouveau cours) » que s'il l'est vraiment.
+- **Un doublon** est refusé avant la carte, sans cours aussi.
+
+Corpus, position 6 : aussi un devoir sans cours au titre piégé. Banc : deux cas de qualité, `homework_without_course` et `course_code_written_otherwise` (72 au total : 19 de sécurité, 53 de qualité), objectifs et limites inchangés. **Pas encore mesurés avec le vrai modèle** : `model-eval.yml` ne tourne que sur `main`.

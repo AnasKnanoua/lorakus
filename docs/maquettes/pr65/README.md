@@ -45,7 +45,7 @@ Chacune est utile seule et laisse les écrans existants en état de marche. Un a
 | **65b** « Quoi faire ? » | Un bouton donne une seule chose à faire, et « Autre chose » passe à la suivante | 1 route | 65a | Petite |
 | **Couleurs** Lagon | Les écrans d'aujourd'hui prennent les nouvelles couleurs, sans changer de forme | Rien | D-Z | Petite |
 | **Navigation** | Trois endroits toujours visibles en bas : Noter, Quoi faire, Mes choses. « Réglages » s'ouvre depuis « Mes choses » | Rien | Couleurs | Moyenne |
-| **65c** Devoir sans cours, projet daté | Un devoir se note sans choisir de cours ; un projet peut avoir une date | 1 migration | | Moyenne |
+| **65c** Devoir sans cours (fait, D-AI), projet daté (pas fait) | Un devoir se note sans choisir de cours ; un projet peut avoir une date | 1 migration | | Moyenne |
 | **65d** Tout noter | « Noter » range aussi les devoirs et les projets, avec « Annuler » | Rien | Navigation, 65c | Moyenne |
 | **65e** La feuille | Le nouvel accueil, avec l'orbe pour parler | Rien | 65d | Moyenne |
 | **65f** Mes choses | Les listes et une fiche par chose, au lieu des pages Cours et Projets | 2 routes | Navigation, 65c | Grande |
@@ -99,6 +99,8 @@ Chaque PR demande un déploiement, donc l'accord du propriétaire ; plusieurs pe
 - **Serveur** : rien.
 
 ### 65c : devoir sans cours, projet daté
+
+> **Devoir sans cours : fait le 2026-12-31 (D-AI)**, avec une différence : le cours est facultatif aussi dans l'outil du chat, parce que le propriétaire note surtout en parlant. **Projet daté : pas fait.** Une étape datée existe déjà, en deux gestes.
 
 - **Frontend** : cours facultatif et modifiable dans `features/academic/AcademicScreen.tsx` ; date facultative dans le formulaire de `features/projects/ProjectsScreen.tsx`.
 - **Serveur** :

@@ -28,7 +28,7 @@ const WEEK_DAYS = 7;
 
 /**
  * Cours (PR 46, D-AC) : les devoirs et les examens, du plus pressé au plus lointain. Une ligne dit
- * le strict nécessaire ; la toucher ouvre le reste. « Devoir », en bas, en note un. Chaque
+ * le strict nécessaire, son cours s'il en a un ; la toucher ouvre le reste. « Devoir », en bas, en note un. Chaque
  * évaluation a sa tâche : la terminer ici termine la tâche, et inversement.
  */
 export function AcademicScreen() {
@@ -48,12 +48,6 @@ export function AcademicScreen() {
           <p role="alert" className="text-danger">
             Impossible de charger tes cours. Réessaie dans un instant.
           </p>
-        ) : courses.data.length === 0 ? (
-          <Card>
-            <h2 className="text-lg font-bold">Commence par un cours</h2>
-            <p className="mt-1 mb-4 text-ink-muted">Un devoir ou un examen va toujours avec un cours.</p>
-            <CourseForm />
-          </Card>
         ) : (
           <Assessments open={open.data} courses={courses.data} />
         )}
@@ -107,12 +101,12 @@ function Assessments({ open, courses }: { open: Assessment[]; courses: Course[] 
             <TaskRow
               key={a.id}
               title={a.title}
-              from={a.course_name}
+              from={a.course_name ?? undefined}
               tag={a.kind === "exam" ? "Examen" : undefined}
               detail={a.estimate_minutes === null ? undefined : duration(a.estimate_minutes)}
               time={shortDay(a.due_on, a.days_left)}
               lateTime={a.overdue}
-              kind={given.get(a.course_id) ?? "course"}
+              kind={(a.course_id && given.get(a.course_id)) || "course"}
               onFinish={() => {
                 setShown({ item: a, step: "finish" });
               }}
@@ -176,8 +170,19 @@ function Courses({ items, given }: { items: Course[]; given: Map<string, Kind> }
   const refresh = useRefresh();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<Course | null>(null);
+  const add = (
+    <RowButton
+      onClick={() => {
+        setAdding(true);
+      }}
+    >
+      <Plus aria-hidden="true" />
+      Ajouter un cours
+    </RowButton>
+  );
   return (
     <>
+      {items.length === 0 && <List label="Mes cours">{add}</List>}
       <Fold title="Mes cours" count={items.length}>
         {items.map((course) => (
           <Row
@@ -198,14 +203,7 @@ function Courses({ items, given }: { items: Course[]; given: Map<string, Kind> }
             }
           />
         ))}
-        <RowButton
-          onClick={() => {
-            setAdding(true);
-          }}
-        >
-          <Plus aria-hidden="true" />
-          Ajouter un cours
-        </RowButton>
+        {add}
       </Fold>
       <Dialog.Root open={adding} onOpenChange={setAdding}>
         <Sheet title="Ajouter un cours">

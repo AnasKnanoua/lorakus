@@ -186,7 +186,7 @@ export interface FakeCourse {
 
 export interface FakeAssessment {
   id: string;
-  course_id: string;
+  course_id: string | null;
   kind: "assignment" | "exam";
   title: string;
   due_on: string;
@@ -906,11 +906,11 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${state.academicToday}T00:00:00Z`)) / 86_400_000);
   const assessmentOut = (a: FakeAssessment) => ({
     ...a,
-    course_name: state.courses.find((c) => c.id === a.course_id)?.name ?? "",
+    course_name: state.courses.find((c) => c.id === a.course_id)?.name ?? null,
     overdue: a.status === "open" && daysLeft(a.due_on) < 0,
     days_left: daysLeft(a.due_on),
   });
-  const duplicate = (courseId: string, title: string, due: string, except?: string) =>
+  const duplicate = (courseId: string | null, title: string, due: string, except?: string) =>
     state.assessments.some(
       (a) =>
         a.id !== except &&
@@ -937,7 +937,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     }
     if (path === "/api/v1/academic/courses" && method === "POST") {
       const name = (body as { name: string }).name.trim();
-      if (state.courses.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+      const key = (text: string) => text.toLowerCase().replace(/(\p{L})[\s-]+(?=\d)/gu, "$1");
+      if (state.courses.some((c) => key(c.name) === key(name))) {
         return json(422, { detail: "Tu as déjà un cours de ce nom." });
       }
       const created: FakeCourse = { id: nextId(), name };
@@ -963,7 +964,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     }
     if (path === "/api/v1/academic/assessments" && method === "POST") {
       const b = body as Omit<FakeAssessment, "id" | "status" | "completed_at">;
-      if (!state.courses.some((c) => c.id === b.course_id)) return json(404, { detail: "Cours introuvable." });
+      if (b.course_id && !state.courses.some((c) => c.id === b.course_id)) return json(404, { detail: "Cours introuvable." });
       if (duplicate(b.course_id, b.title, b.due_on)) return json(422, DUPLICATE);
       const created: FakeAssessment = { ...b, id: nextId(), status: "open", completed_at: null };
       state.assessments.push(created);
@@ -988,8 +989,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         return json(200, assessmentOut(found));
       }
       if (method === "PUT") {
-        const b = body as Pick<FakeAssessment, "kind" | "title" | "due_on" | "weight" | "estimate_minutes">;
-        if (duplicate(found.course_id, b.title, b.due_on, found.id)) return json(422, DUPLICATE);
+        const b = body as Pick<FakeAssessment, "course_id" | "kind" | "title" | "due_on" | "weight" | "estimate_minutes">;
+        if (duplicate(b.course_id, b.title, b.due_on, found.id)) return json(422, DUPLICATE);
         Object.assign(found, b);
         return json(200, assessmentOut(found));
       }

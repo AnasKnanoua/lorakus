@@ -4,6 +4,7 @@ Tout s'execute en lorakus_app, sous la RLS : un test qui passerait en proprietai
 tables ne prouverait rien.
 """
 
+import asyncio
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -39,17 +40,20 @@ from lorakus_modules.academic.service import (
     AssessmentNotFoundError,
     CourseNotFoundError,
     DuplicateAssessmentError,
+    InCourse,
     NewAssessment,
     add_assessment,
     add_course,
     check_due,
     complete_assessment,
+    course_groups,
     course_key,
     delete_assessment,
     delete_course,
     find_course,
     list_assessments,
     list_courses,
+    reopen_assessment,
     update_assessment,
 )
 from lorakus_modules.academic.tools import format_weight
@@ -133,6 +137,60 @@ def test_course_key_folds_case_accents_and_spaces() -> None:
     assert course_key("Réseaux  ET Sécurité") == "reseaux et securite"
     assert course_key("Straße") == "strasse"
     assert course_key("ML") != course_key("Machine Learning")
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("csec504", "CSEC 504", "CSEC-504", "Csec  504", "csec - 504"),
+        ("CSEC 504", "CSEC\u2011504", "CSEC\u2013504"),
+        ("Maths 1", "maths1", "MATHS-1"),
+        ("Algèbre 2", "algebre2"),
+        ("Info 204 B", "INFO204 b"),
+    ],
+)
+def test_a_course_code_written_differently_is_one_course(names: tuple[str, ...]) -> None:
+    assert len({course_key(name) for name in names}) == 1
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("Maths 1", "Maths 11"),
+        ("Maths 1", "Maths 2"),
+        ("Maths 1", "Maths"),
+        ("Réseaux", "Réseaux avancés"),
+        ("CSEC 504", "CSEC 507"),
+        ("CSEC 504", "CENG 504"),
+        ("CSEC 504", "CSEC 5040"),
+        # Un espace entre deux numeros, ou entre deux mots, compte.
+        ("Algo 1 2", "Algo 12"),
+        ("Algo 1-2", "Algo 12"),
+        ("2 1", "21"),
+        ("Intro IA", "Introia"),
+        # Ce qui n'est ni un espace ni un tiret fait partie du nom.
+        ("C++ 2", "C 2"),
+        ("C# 1", "C 1"),
+        ("Maths 1.1", "Maths 11"),
+    ],
+)
+def test_two_real_courses_are_never_taken_for_one(one: str, other: str) -> None:
+    assert course_key(one) != course_key(other)
+
+
+async def test_a_course_is_found_however_its_code_is_written(
+    database: Database, identity: IdentityService
+) -> None:
+    user = await _owner(identity)
+    async with database.transaction(user) as session:
+        created = await add_course(session, user, "CSEC 504")
+        await add_course(session, user, "CSEC 507")
+        for same in ("csec504", "CSEC-504", "csec 504"):
+            found = await find_course(session, same)
+            assert found is not None and (found.id, found.name) == (created.id, "CSEC 504")
+            with pytest.raises(AcademicError, match="déjà un cours"):
+                await add_course(session, user, same)
+        assert await find_course(session, "CSEC 50") is None
 
 
 async def test_courses_are_limited(
@@ -282,6 +340,163 @@ async def test_too_many_open_tasks_refuse_the_assessment_in_plain_words(
             await add_assessment(session, user, course.id, _homework())
     async with database.transaction(user) as session:
         assert await list_assessments(session) == []  # rien d'ecrit a moitie
+
+
+# ------------------------------------------------------- sans cours (D-AI)
+async def test_an_assessment_without_a_course_lives_like_the_others(
+    database: Database, identity: IdentityService
+) -> None:
+    user = await _owner(identity)
+    async with database.transaction(user) as session:
+        algo = await add_course(session, user, "Algo")
+        await add_assessment(session, user, algo.id, _homework("TP 1", FRIDAY + timedelta(days=1)))
+        created = await add_assessment(session, user, None, _homework("DM"))
+        assert (created.course_id, created.course_name) == (None, None)
+        task = await TASKS.get(session, str(created.id))
+        assert task is not None and (task.title, task.due_on) == ("DM", FRIDAY)  # sans « : »
+        # Dans la liste a sa date, au milieu des autres ; compte pour aucun cours.
+        assert [a.title for a in await list_assessments(session)] == ["DM", "TP 1"]
+        assert [(c.name, c.open_assessments) for c in await list_courses(session)] == [("Algo", 1)]
+        assert await course_groups(session, [str(created.id)]) == {}
+
+        await complete_assessment(session, user, created.id, NOW)
+        [done] = await list_assessments(session, "done")
+        assert (done.id, done.course_name) == (created.id, None)
+        back = await reopen_assessment(session, user, created.id)
+        assert (back.status, back.course_id) == ("open", None)
+        await delete_course(session, user, algo.id)  # n'emporte que les siens
+        assert [a.title for a in await list_assessments(session)] == ["DM"]
+        await delete_assessment(session, user, created.id)
+        assert await list_assessments(session) == [] and await list_tasks(session) == []
+
+
+async def test_without_a_course_two_identical_open_assessments_never_coexist(
+    database: Database, identity: IdentityService
+) -> None:
+    user, other = await _owner(identity), await _second()
+    async with database.transaction(user) as session:
+        algo = await add_course(session, user, "Algo")
+        first = await add_assessment(session, user, None, _homework("DM"))
+        with pytest.raises(DuplicateAssessmentError):
+            await add_assessment(session, user, None, _homework("dm"))
+        # Celui d'un cours n'est pas celui qui n'en a pas.
+        await add_assessment(session, user, algo.id, _homework("DM"))
+        await complete_assessment(session, user, first.id, NOW)
+        await add_assessment(session, user, None, _homework("DM"))
+        with pytest.raises(DuplicateAssessmentError):
+            await reopen_assessment(session, user, first.id)
+    async with database.transaction(other) as session:
+        await add_assessment(session, other, None, _homework("DM"))
+
+
+async def test_the_same_homework_sent_twice_at_once_is_noted_once(
+    database: Database, identity: IdentityService
+) -> None:
+    """Deux appuis en meme temps : le second attend la fin du premier, puis le voit."""
+    user = await _owner(identity)
+
+    async def _again() -> None:
+        async with database.transaction(user) as session:
+            await add_assessment(session, user, None, _homework("DM"))
+
+    async with database.transaction(user) as session:
+        await add_assessment(session, user, None, _homework("DM"))
+        second = asyncio.create_task(_again())
+        await asyncio.sleep(0.5)
+        assert not second.done()  # il attend
+    with pytest.raises(DuplicateAssessmentError):
+        await second
+    async with database.transaction(user) as session:
+        assert len(await list_assessments(session)) == 1
+
+
+async def test_a_homework_moved_while_its_course_is_deleted_keeps_its_task(
+    database: Database, identity: IdentityService
+) -> None:
+    """La suppression attend le deplacement, puis ne touche plus un devoir parti ailleurs."""
+    user = await _owner(identity)
+    async with database.transaction(user) as session:
+        old = await add_course(session, user, "Algo")
+        new = await add_course(session, user, "ML")
+        moved = await add_assessment(session, user, old.id, _homework("DM"))
+
+    async def _delete() -> int:
+        async with database.transaction(user) as session:
+            return await delete_course(session, user, old.id)
+
+    async with database.transaction(user) as session:
+        await update_assessment(session, user, moved.id, _homework("DM"), course=InCourse(new.id))
+        deletion = asyncio.create_task(_delete())
+        await asyncio.sleep(0.5)
+        assert not deletion.done()
+    assert await deletion == 0
+    async with database.transaction(user) as session:
+        assert [a.course_name for a in await list_assessments(session)] == ["ML"]
+        task = await TASKS.get(session, str(moved.id))
+        assert task is not None and task.title == "ML : DM"
+
+
+async def test_the_course_is_given_changed_and_removed_afterwards(
+    database: Database, identity: IdentityService
+) -> None:
+    user, other = await _owner(identity), await _second()
+    async with database.transaction(other) as session:
+        theirs = await add_course(session, other, "Algo")
+    async with database.transaction(user) as session:
+        algo = await add_course(session, user, "Algo")
+        ml = await add_course(session, user, "ML")
+        created = await add_assessment(session, user, None, _homework("DM"))
+        taken = await add_assessment(session, user, ml.id, _homework("DM"))
+        for course, name, title in (
+            (InCourse(algo.id), "Algo", "Algo : DM"),
+            (None, "Algo", "Algo : DM"),  # rien de dit : il garde le sien
+            (InCourse(None), None, "DM"),
+        ):
+            changed = await update_assessment(
+                session, user, created.id, _homework("DM"), course=course
+            )
+            assert changed.course_name == name
+            seen = {a.id: a.course_name for a in await list_assessments(session)}
+            assert seen == {created.id: name, taken.id: "ML"}
+            task = await TASKS.get(session, str(created.id))
+            assert task is not None and task.title == title
+        # Deviendrait le meme que celui de ML.
+        with pytest.raises(DuplicateAssessmentError):
+            await update_assessment(
+                session, user, created.id, _homework("DM"), course=InCourse(ml.id)
+            )
+        for unknown in (theirs.id, uuid.uuid4()):
+            with pytest.raises(CourseNotFoundError):
+                await update_assessment(
+                    session, user, created.id, _homework("DM"), course=InCourse(unknown)
+                )
+        assert {a.id: a.course_name for a in await list_assessments(session)} == {
+            created.id: None,
+            taken.id: "ML",
+        }
+
+
+async def test_twins_left_by_the_migration_can_still_be_corrected(
+    database: Database, identity: IdentityService
+) -> None:
+    """Deux cours reunis par academic_0002 laissent parfois deux devoirs identiques."""
+    user = await _owner(identity)
+    async with database.transaction(user) as session:
+        algo = await add_course(session, user, "Algo")
+        await add_assessment(session, user, algo.id, _homework("TP 2"))
+        twin = await add_assessment(session, user, algo.id, _homework("TP 3"))
+        await session.execute(
+            text("UPDATE lorakus.acad_assessments SET title = 'TP 2' WHERE id = :id"),
+            {"id": twin.id},
+        )
+        session.expire_all()
+        longer = await update_assessment(
+            session, user, twin.id, _homework("TP 2", estimate_minutes=90), course=InCourse(algo.id)
+        )
+        assert longer.estimate_minutes == 90
+        await update_assessment(session, user, twin.id, _homework("TP 2 bis"))
+        with pytest.raises(DuplicateAssessmentError):
+            await update_assessment(session, user, twin.id, _homework("TP 2"))
 
 
 # --------------------------------------------------- corriger, retards

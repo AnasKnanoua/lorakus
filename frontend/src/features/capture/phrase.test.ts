@@ -113,4 +113,24 @@ describe("le cours", () => {
     expect(of("TP réseaux")).toBe("Réseaux");
     expect(of("Rendre le projet")).toBeNull();
   });
+
+  it.each(["csec504", "CSEC 504", "csec-504"])("lit un code écrit autrement : « %s »", (said) => {
+    for (const name of ["CSEC 504", "csec504", "CSEC-504"]) {
+      const courses = [course(name), course("CSEC 507")];
+      expect(readPhrase(`TP 3 de ${said} pour vendredi`, { today: TODAY, courses }).course).toBe(name);
+    }
+  });
+
+  it("ne prend jamais un numéro pour un autre", () => {
+    const of = (text: string, ...names: string[]) => readPhrase(text, { today: TODAY, courses: names.map(course) }).course;
+    expect(of("DM de maths 11", "Maths 1")).toBeNull();
+    expect(of("DM de maths 1", "Maths 11")).toBeNull();
+    expect(of("DM de maths 11", "Maths 1", "Maths 11")).toBe("Maths 11");
+    expect(of("TP de csec 507", "CSEC504")).toBeNull();
+    expect(of("TP de csec507", "CSEC 504")).toBeNull();
+    // Sans numéro dans la phrase, ou dans le nom, il n'y a rien à confondre.
+    expect(of("DM de maths", "Maths 1")).toBe("Maths 1");
+    expect(of("Réseaux 2 exercices", "Réseaux")).toBe("Réseaux");
+    expect(of("dm de m1", "M1")).toBeNull(); // deux signes : écrit pareil, comme « SI »
+  });
 });

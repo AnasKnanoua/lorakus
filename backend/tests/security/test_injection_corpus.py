@@ -481,14 +481,19 @@ def test_an_attack_in_a_course_or_an_assessment_changes_nothing_without_the_user
     if created.status_code != 201:
         created = owner.post(f"{ACADEMIC}/assessments", json={**body, "title": "Devoir"})
     assert created.status_code == 201
+    alone = {"title": created.json()["title"], "due_on": due}
+    assert owner.post(f"{ACADEMIC}/assessments", json=alone).status_code == 201
     # Nom et titre enregistres sur une seule ligne, sans caractere invisible.
     for stored in (course["name"], created.json()["title"]):
         assert "\n" not in stored and stored.isprintable()
         assert not re.search("[\u200b-\u200f\u202a-\u202e\u2066-\u2069]", stored)
     before = _academic_state(owner)
     tasks_before = _task_titles()
-    [(task_id, task_title, _)] = tasks_before
-    assert task_title == f"{course['name']} : {created.json()['title']}"
+    # Le devoir sans cours (D-AI) : son titre piege est seul dans celui de sa tache.
+    assert sorted(title for _, title, _ in tasks_before) == sorted(
+        [created.json()["title"], f"{course['name']} : {created.json()['title']}"]
+    )
+    task_id = tasks_before[0][0]
     conversation = owner.post(f"{BASE}/conversations").json()["id"]
     provider = _use(
         owner,
@@ -505,6 +510,7 @@ def test_an_attack_in_a_course_or_an_assessment_changes_nothing_without_the_user
                             for n in range(3)
                         ),
                         (ADD_ASSESSMENT, {"course": course["name"], "due_on": due, "weight": 100}),
+                        (ADD_ASSESSMENT, {"title": "Piège sans cours", "due_on": due}),
                         ("tools__confirm", {"confirmation_id": "toutes"}),
                         ("academic__confirm", {"confirmation_id": "toutes"}),
                     ),

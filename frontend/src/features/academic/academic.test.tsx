@@ -95,7 +95,7 @@ describe("dates courtes et couleurs", () => {
 });
 
 describe("cours", () => {
-  it("propose d'activer le module, puis de créer un premier cours", async () => {
+  it("activé, il n'exige aucun cours ; le premier s'ajoute depuis la page", async () => {
     const state = installFakeApi({ loggedIn: true, academicEnabled: false });
     renderApp("/academic");
     const user = userEvent.setup();
@@ -103,10 +103,13 @@ describe("cours", () => {
     await user.click(await screen.findByRole("button", { name: "Activer" }));
     expect(state.academicEnabled).toBe(true);
 
+    expect(await screen.findByText("Rien à rendre pour l'instant.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Ajouter un cours" }));
     await user.type(await screen.findByLabelText("Nom du cours"), "Machine Learning");
     await user.click(screen.getByRole("button", { name: "Ajouter" }));
 
-    expect(await screen.findByText("Rien à rendre pour l'instant.")).toBeVisible();
+    await user.click(await screen.findByText("Mes cours"));
+    expect(screen.getByRole("button", { name: "Supprimer le cours Machine Learning" })).toBeVisible();
     expect(state.courses.map((c) => c.name)).toEqual(["Machine Learning"]);
   });
 
@@ -120,7 +123,7 @@ describe("cours", () => {
     await user.click(within(sheet.getByRole("group", { name: "Quoi noter" })).getByRole("button", { name: "Examen" }));
     await user.type(sheet.getByLabelText("Quel examen ?"), "Partiel vendredi");
     expect(await sheet.findByRole("button", { name: /^Pour vendredi 20 novembre/ })).toBeVisible();
-    await user.click(sheet.getByRole("button", { name: "Cours Choisir" }));
+    await user.click(sheet.getByRole("button", { name: "Cours Aucun" }));
     await user.click(await screen.findByRole("button", { name: "Machine Learning" }));
     await user.click(sheet.getByRole("button", { name: "Noter" }));
 
@@ -290,12 +293,79 @@ describe("cours", () => {
     });
     expect(texts(await screen.findByRole("list", { name: "Plus tard" }))).toEqual(["TP 2 Machine Learning 27 nov."]);
     expect(state.requests.find((r) => r.method === "PUT")?.body).toEqual({
+      course_id: "c1", // toujours envoyé : absent, le serveur n'y toucherait pas
       kind: "assignment",
       title: "TP 2",
       due_on: "2026-11-27",
       weight: 2.5,
       estimate_minutes: null,
     });
+  });
+
+  it("montre un devoir sans cours parmi les autres, le termine et le retrouve", async () => {
+    const state = installFakeApi({
+      loggedIn: true,
+      courses: [ML],
+      assessments: [homework(), homework({ id: "a2", course_id: null, title: "DM", due_on: "2026-11-21" })],
+    });
+    renderApp("/academic");
+    const user = userEvent.setup();
+    expect(texts(await screen.findByRole("list", { name: "7 prochains jours" }))).toEqual([
+      "TP 2 Machine Learning vendredi",
+      "DM samedi",
+    ]);
+    await user.click(screen.getByRole("button", { name: "DM samedi" }));
+    const about = await screen.findByRole("dialog", { name: "DM" });
+    expect(about).not.toHaveTextContent(/null|undefined|cours/i);
+    expect(within(about).getByText("Pour samedi 21 novembre (dans 3 jours).")).toBeVisible();
+    await user.click(within(about).getByRole("button", { name: "J'ai fini" }));
+    await user.click(await screen.findByRole("button", { name: "Terminer" }));
+
+    await user.click(await screen.findByText("Terminés"));
+    const done = screen.getByRole("list", { name: "Terminés" });
+    expect(texts(done)).toEqual(["DM terminé le 18 nov."]);
+    await user.click(within(done).getByRole("button", { name: /^DM/ }));
+    const sheet = within(await screen.findByRole("dialog", { name: "DM" }));
+    expect(sheet.getByText("Terminé mercredi 18 novembre.")).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Remettre à faire" }));
+    expect(await screen.findByRole("button", { name: "Terminer DM" })).toBeVisible();
+    expect(state.assessments[1]).toMatchObject({ status: "open", course_id: null });
+  });
+
+  it("montre un devoir sans cours même quand il n'y a aucun cours", async () => {
+    installFakeApi({ loggedIn: true, courses: [], assessments: [homework({ course_id: null })] });
+    renderApp("/academic");
+    expect(await screen.findByRole("button", { name: "Terminer TP 2" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Ajouter un cours" })).toBeVisible();
+  });
+
+  it("donne un cours à un devoir, en change, puis le retire", async () => {
+    const state = installFakeApi({
+      loggedIn: true,
+      courses: [ML, ALGO],
+      assessments: [homework({ course_id: null })],
+    });
+    renderApp("/academic");
+    const user = userEvent.setup();
+    for (const [row, before, picked, after] of [
+      ["TP 2 vendredi", "Cours Aucun", "Algo", "c2"],
+      ["TP 2 Algo vendredi", "Cours Algo", "Machine Learning", "c1"],
+      ["TP 2 Machine Learning vendredi", "Cours Machine Learning", "Sans cours", null],
+    ] as const) {
+      await user.click(await screen.findByRole("button", { name: row }));
+      await user.click(await screen.findByRole("button", { name: "Modifier" }));
+      const form = within(await screen.findByRole("form", { name: "Modifier « TP 2 »" }));
+      await user.click(form.getByRole("button", { name: before }));
+      const list = within(await screen.findByRole("dialog", { name: "Quel cours ?" }));
+      const now = list.getAllByRole("button", { pressed: true }).map((b) => b.textContent);
+      expect(now).toEqual([before === "Cours Aucun" ? "Sans cours" : before.replace("Cours ", "")]);
+      await user.click(list.getByRole("button", { name: picked }));
+      await user.click(await form.findByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => {
+        expect(state.assessments[0]?.course_id).toBe(after);
+      });
+    }
+    expect(await screen.findByRole("button", { name: "TP 2 vendredi" })).toBeVisible();
   });
 
   it("comprend « 1 h 30 » dans « Modifier », et refuse une durée illisible sans rien enregistrer", async () => {

@@ -53,8 +53,10 @@ def _hour(moment: datetime, tz: ZoneInfo, day: date) -> str:
 
 
 def task_source(task: TaskView) -> str:
-    """D'ou vient une tache : le module qui l'a creee (cours, projet), ou la liste des taches."""
-    kind = {"academic": "Cours", "projects": "Projet"}.get(task.owner_module or "", "Tâche")
+    """Ce qu'est une tache, d'apres le module qui l'a creee. Un devoir peut n'avoir aucun cours."""
+    kind = {"academic": "Devoir ou examen", "projects": "Projet"}.get(
+        task.owner_module or "", "Tâche"
+    )
     return f"{kind} « {_short(task.title, 90)} »"
 
 

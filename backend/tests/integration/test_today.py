@@ -448,8 +448,10 @@ def test_a_task_says_its_course_or_project_and_its_open_steps(owner: TestClient)
     assert added.status_code == 201, added.text
     course = owner.post("/api/v1/academic/courses", json={"name": "Machine Learning"}).json()
     homework = {"course_id": course["id"], "kind": "assignment", "title": "TP 2"}
-    noted = owner.post("/api/v1/academic/assessments", json={**homework, "due_on": "2026-11-21"})
-    assert noted.status_code == 201, noted.text
+    alone = {"title": "DM", "estimate_minutes": 30}  # un devoir sans cours (D-AI)
+    for body, due in ((homework, "2026-11-21"), (alone, "2026-11-22")):
+        noted = owner.post("/api/v1/academic/assessments", json={**body, "due_on": due})
+        assert noted.status_code == 201, noted.text
 
     async def _seed(session: Any, user: uuid.UUID) -> None:
         await work(session, user)
@@ -467,6 +469,7 @@ def test_a_task_says_its_course_or_project_and_its_open_steps(owner: TestClient)
         ("Courses", None, 0),
         ("Lorakus : v2 : README", lorakus, 2),
         ("Machine Learning : TP 2", learning, 0),
+        ("DM", None, 0),
     ]
     planned = {b["task"]["title"]: b["task"]["group"] for b in body["plan"]}
     assert planned["Étape 1"] == planned["Étape 2"] == lorakus

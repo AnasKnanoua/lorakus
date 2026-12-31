@@ -10,7 +10,7 @@ import { RowButton } from "@/components/ui/list";
 import { Sheet } from "@/components/ui/sheet";
 import { coursesQuery } from "@/lib/queries";
 
-/** « Quel cours ? » : la liste, le choisi coché, et un nouveau cours sans quitter la feuille. */
+/** « Quel cours ? » : aucun, ou la liste, le choisi coché, et un nouveau cours sans quitter la feuille. */
 export function CourseSheet({
   open,
   value,
@@ -20,7 +20,7 @@ export function CourseSheet({
   open: boolean;
   value: string | null;
   onOpenChange: (open: boolean) => void;
-  onPick: (id: string) => void;
+  onPick: (id: string | null) => void;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -29,7 +29,7 @@ export function CourseSheet({
   );
 }
 
-function Courses({ value, onPick }: { value: string | null; onPick: (id: string) => void }) {
+function Courses({ value, onPick }: { value: string | null; onPick: (id: string | null) => void }) {
   const courses = useQuery(coursesQuery);
   const [asked, setAsked] = useState(false);
   if (asked || courses.data?.length === 0) {
@@ -55,7 +55,7 @@ function Courses({ value, onPick }: { value: string | null; onPick: (id: string)
         </p>
       )}
       <ul aria-label="Cours" className="-mx-4 mt-2">
-        {courses.data?.map(({ id, name }) => (
+        {courses.data && [{ id: null, name: "Sans cours" }, ...courses.data].map(({ id, name }) => (
           <li key={id} className="relative before:absolute before:inset-x-0 before:left-4 before:top-0 before:h-px before:bg-line first:before:hidden">
             <button
               type="button"
