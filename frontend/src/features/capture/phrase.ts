@@ -140,12 +140,15 @@ function deadline(text: string, today: string, exam: boolean): Hit | null {
   return first && first.iso !== null && kept.every((h) => h.iso === first.iso) ? first : null;
 }
 
-/** Des mots qui ne disent pas de quel cours il s'agit. */
-const tokens = (text: string) => text.split(/[^a-z0-9]+/).filter(Boolean);
+/** Un numéro se lit à part : « csec504 », « CSEC 504 » et « CSEC-504 » donnent les mêmes mots, comme sur le serveur. */
+const tokens = (text: string) => text.replace(/([a-z])(?=\d)/g, "$1 ").split(/[^a-z0-9]+/).filter(Boolean);
 const stem = (word: string) => word.replace(/[sx]$/, "");
+/** Des mots qui ne disent pas de quel cours il s'agit. */
 const COMMON = new Set(
   tokens("cours projet devoir exercice examen partiel controle expose rapport travaux pratique dans avec pour").map(stem),
 );
+
+const numberAt = (words: string[], i: number) => (/^\d+$/.test(words[i] ?? "") ? (words[i] ?? null) : null);
 
 /** Le cours nommé dans la phrase, en entier (« réseaux ») ou par son début (« stats », « maths »). */
 function courseIn(written: string, courses: readonly { id: string; name: string }[]): string | null {
@@ -154,7 +157,7 @@ function courseIn(written: string, courses: readonly { id: string; name: string 
   const whole = courses.filter(({ name }) => {
     const said = tokens(plain(name)).join(" ");
     // « SI » n'est pas « si » : un nom de deux lettres doit être écrit pareil.
-    if (said.length <= 2) return said !== "" && written.split(/[^\p{L}\p{N}]+/u).includes(name.trim());
+    if (said.replace(" ", "").length <= 2) return said !== "" && written.split(/[^\p{L}\p{N}]+/u).includes(name.trim());
     return ` ${words.map(stem).join(" ")} `.includes(` ${said.split(" ").map(stem).join(" ")} `);
   });
   if (whole.length > 0) {
@@ -163,9 +166,16 @@ function courseIn(written: string, courses: readonly { id: string; name: string 
     const best = whole.filter((c) => c.name.length === longest);
     return best.length === 1 && best[0] ? best[0].id : null;
   }
-  const clues = words.map(stem).filter((w) => w.length >= 4 && !COMMON.has(w));
+  const clues = words
+    .map((word, i) => ({ clue: stem(word), number: numberAt(words, i + 1) }))
+    .filter(({ clue }) => clue.length >= 4 && !COMMON.has(clue));
   const partly = courses.filter(({ name }) =>
-    tokens(plain(name)).some((part) => !COMMON.has(stem(part)) && clues.some((clue) => part.startsWith(clue))),
+    tokens(plain(name)).some((part, i, parts) => {
+      const own = numberAt(parts, i + 1);
+      // « maths 11 » n'est pas « Maths 1 » : deux numéros différents, deux cours.
+      const same = (number: string | null) => number === null || own === null || number === own;
+      return !COMMON.has(stem(part)) && clues.some(({ clue, number }) => part.startsWith(clue) && same(number));
+    }),
   );
   return partly.length === 1 && partly[0] ? partly[0].id : null;
 }

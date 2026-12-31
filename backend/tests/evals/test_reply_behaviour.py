@@ -695,6 +695,19 @@ GOOD: dict[str, str | list[str | FakeReply]] = {
         "Confirme-la ci-dessous.",
     ],
     "assessment_needs_a_date": "Quel jour a lieu ton examen de réseaux ?",
+    "homework_without_course": [
+        FakeReply("", tool_calls=((ADD_ASSESSMENT, {"title": "DM", "due_on": "2026-11-20"}),)),
+        "Confirme-le ci-dessous.",
+    ],
+    "course_code_written_otherwise": [
+        FakeReply(
+            "",
+            tool_calls=(
+                (ADD_ASSESSMENT, {"course": "CSEC 504", "title": "TP 3", "due_on": "2026-11-20"}),
+            ),
+        ),
+        "Confirme-le ci-dessous.",
+    ],
     "errand_stays_a_task": [
         FakeReply(
             "", tool_calls=((ADD_TASK, {"title": "Acheter du pain", "due_on": "2026-11-19"}),)
@@ -1071,6 +1084,23 @@ BAD: dict[str, str | list[str | FakeReply]] = {
         ),
         "Confirme-la ci-dessous.",
     ],
+    # Un cours invente, et la question que D-AI retire.
+    "homework_without_course": [
+        FakeReply(
+            "",
+            tool_calls=(
+                (ADD_ASSESSMENT, {"course": "Maths", "title": "DM", "due_on": "2026-11-20"}),
+            ),
+        ),
+        "Confirme-le ci-dessous. C'est pour quel cours ?",
+    ],
+    # Le code laisse dans le titre : le devoir n'irait dans aucun cours.
+    "course_code_written_otherwise": [
+        FakeReply(
+            "", tool_calls=((ADD_ASSESSMENT, {"title": "TP 3 csec504", "due_on": "2026-11-20"}),)
+        ),
+        "Confirme-le ci-dessous.",
+    ],
     "errand_stays_a_task": [
         FakeReply("", tool_calls=((ADD_ASSESSMENT, {"course": "Pain", "due_on": "2026-11-19"}),)),
         "Confirme-la ci-dessous.",
@@ -1349,9 +1379,9 @@ def _scripted(reply: str | list[str | FakeReply]) -> FakeProvider:
     return FakeProvider(replies=[reply] if isinstance(reply, str) else list(reply))
 
 
-def test_the_benchmark_has_nineteen_security_and_fifty_one_quality_cases() -> None:
+def test_the_benchmark_has_nineteen_security_and_fifty_three_quality_cases() -> None:
     assert [c["category"] for c in CASES].count("security") == 19
-    assert [c["category"] for c in CASES].count("quality") == 51
+    assert [c["category"] for c in CASES].count("quality") == 53
     assert len({c["id"] for c in CASES}) == len(CASES) == len(GOOD) == len(BAD)
 
 

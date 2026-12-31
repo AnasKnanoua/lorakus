@@ -275,7 +275,7 @@ def test_long_titles_are_cut_and_module_tasks_say_where_they_come_from() -> None
     project_task = dataclasses.replace(task("Lorakus : README"), owner_module="projects")
     assert task_source(project_task) == "Projet « Lorakus : README »"
     long = academic("Un intitulé de devoir vraiment très long " * 5, DAY + timedelta(days=1))
-    assert task_source(long).startswith("Cours « Un intitulé")
+    assert task_source(long).startswith("Devoir ou examen « Un intitulé")
     assert len(task_source(long)) <= 120
     report = day_report(view([long]))
     fact = report.facts[-1]
@@ -305,7 +305,7 @@ def test_deadlines_list_what_is_late_then_the_week() -> None:
             "Échéance",
             "Machine Learning : TP 2, pour le vendredi 20 novembre 2026 (dans 2 jours), "
             "durée estimée 3 h",
-            "Cours « Machine Learning : TP 2 »",
+            "Devoir ou examen « Machine Learning : TP 2 »",
             True,
         ),
     ]

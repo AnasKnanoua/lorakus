@@ -1,6 +1,7 @@
 """Cours et evaluations (PR 46), au-dessus du planning du Core (ADR 0018).
 
-Le module garde le sens metier : un cours, un devoir ou un examen, un coefficient. Chaque
+Le module garde le sens metier : un cours, un devoir ou un examen, un coefficient. Une
+evaluation peut n'avoir aucun cours (D-AI) : elle est alors notee telle quelle. Chaque
 evaluation cree SA tache par le port `ModuleTasks` (`owner_ref` = identifiant de
 l'evaluation) : c'est cette tache que voient la liste des taches, l'assistant et, plus tard,
 le planificateur. Les deux restent d'accord dans les deux sens :
@@ -17,6 +18,7 @@ tache dans la meme transaction que sa propre decision (ADR 0040, regle 7).
 Aucun LLM, aucun appel reseau : des regles et PostgreSQL.
 """
 
+import re
 import unicodedata
 import uuid
 from collections.abc import Sequence
@@ -25,7 +27,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Final, Literal
 
-from sqlalchemy import Text, cast, delete, func, select
+from sqlalchemy import Text, cast, delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.identity.service import audit
@@ -57,6 +59,9 @@ MAX_WEIGHT: Final = Decimal(100)
 # Une echeance plus lointaine (ou plus ancienne) est presque toujours une erreur de saisie.
 MAX_DAYS_AHEAD: Final = 5 * 366
 MAX_DAYS_BEHIND: Final = 366
+
+# « CSEC 504 », « CSEC-504 » : ce qui separe les lettres d'un code de son numero.
+_CODE_GAP: Final = re.compile(r"(?<=[^\W\d_])[\s\-\u2010-\u2015\u2212]+(?=\d)")
 
 KIND_LABEL: Final[dict[str, str]] = {"assignment": "Devoir", "exam": "Examen"}
 
@@ -100,10 +105,17 @@ class NewAssessment:
 
 
 @dataclass(frozen=True)
+class InCourse:
+    """Le cours voulu pour une evaluation corrigee ; `id` a None : sans cours."""
+
+    id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
 class AssessmentView:
     id: uuid.UUID
-    course_id: uuid.UUID
-    course_name: str
+    course_id: uuid.UUID | None  # None : sans cours
+    course_name: str | None
     kind: str
     title: str
     due_on: date
@@ -153,13 +165,17 @@ def clean_title(title: str) -> str:
 
 
 def course_key(name: str) -> str:
-    """Cle de comparaison d'un nom de cours : sans casse, sans accents, espaces regroupes.
+    """Cle de comparaison d'un nom de cours : sans casse, sans accents, espaces regroupes, et le
+    numero colle aux lettres qui le precedent.
 
-    « Réseaux », « reseaux » et « RÉSEAUX » designent le meme cours.
+    « Réseaux » et « RÉSEAUX » designent le meme cours, « csec504 », « CSEC 504 » et « CSEC-504 »
+    aussi. Rien d'autre n'est rapproche : ni deux numeros (« Maths 1 » et « Maths 11 », « Algo 1
+    2 » et « Algo 12 »), ni un nom et son debut (« Réseaux » et « Réseaux avancés »).
+    La migration academic_0002 garde une copie de cette regle.
     """
     decomposed = unicodedata.normalize("NFKD", name)
     bare = "".join(c for c in decomposed if not unicodedata.combining(c))
-    key = " ".join(bare.casefold().split())
+    key = _CODE_GAP.sub("", " ".join(bare.casefold().split()))
     if not key:
         raise AcademicError("Donne un nom à ce cours.")
     return key
@@ -203,12 +219,12 @@ def _checked(new: NewAssessment) -> NewAssessment:
     )
 
 
-def task_title(course_name: str, title: str) -> str:
-    """Titre de la tache du planning : « Machine Learning : Devoir 2 »."""
-    return f"{course_name} : {title}"
+def task_title(course_name: str | None, title: str) -> str:
+    """Titre de la tache du planning : « Machine Learning : Devoir 2 », ou « Devoir 2 »."""
+    return title if course_name is None else f"{course_name} : {title}"
 
 
-def _view(row: Assessment, course_name: str) -> AssessmentView:
+def _view(row: Assessment, course_name: str | None) -> AssessmentView:
     return AssessmentView(
         id=row.id,
         course_id=row.course_id,
@@ -242,7 +258,7 @@ async def list_courses(session: AsyncSession) -> list[CourseView]:
 
 
 async def course_groups(session: AsyncSession, refs: Sequence[str]) -> dict[str, TaskGroup]:
-    """Le cours de chaque tache du planning (manifeste : `task_groups`)."""
+    """Le cours de chaque tache du planning (manifeste : `task_groups`) ; sans cours, aucun."""
     ref = cast(Assessment.id, Text)
     rows = await session.execute(
         select(ref, Course.id, Course.name)
@@ -286,9 +302,9 @@ async def delete_course(
     course = await session.get(Course, course_id, with_for_update=True)
     if course is None:
         raise CourseNotFoundError(course_id)
-    ids = list(
-        await session.scalars(select(Assessment.id).where(Assessment.course_id == course.id))
-    )
+    # Verrouillees : un devoir qui change de cours au meme moment garde sa tache.
+    owned = select(Assessment.id).where(Assessment.course_id == course.id)
+    ids = list(await session.scalars(owned.order_by(Assessment.id).with_for_update()))
     for assessment_id in ids:
         await TASKS.delete(session, str(assessment_id))
     await session.execute(delete(Course).where(Course.id == course.id))  # cascade
@@ -310,7 +326,7 @@ async def list_assessments(
     """Ouvertes : echeance la plus proche d'abord ; terminees : les plus recentes d'abord."""
     query = (
         select(Assessment, Course.name)
-        .join(Course, Course.id == Assessment.course_id)
+        .outerjoin(Course, Course.id == Assessment.course_id)
         .where(Assessment.status == status)
     )
     if status == "open":
@@ -323,15 +339,16 @@ async def list_assessments(
 
 async def find_open_duplicate(
     session: AsyncSession,
-    course_id: uuid.UUID,
+    course_id: uuid.UUID | None,
     title: str,
     due_on: date,
     *,
     except_id: uuid.UUID | None = None,
 ) -> uuid.UUID | None:
-    """Evaluation ouverte du meme cours, de meme titre (casse ignoree) et de meme echeance."""
+    """Evaluation ouverte du meme cours (ou sans cours elle aussi), de meme titre (casse ignoree)
+    et de meme echeance."""
     query = select(Assessment.id).where(
-        Assessment.course_id == course_id,
+        Assessment.course_id.is_not_distinct_from(course_id),
         Assessment.status == "open",
         Assessment.due_on == due_on,
         func.lower(Assessment.title) == func.lower(clean_title(title)),
@@ -344,7 +361,7 @@ async def find_open_duplicate(
 async def _sync_task(
     session: AsyncSession,
     row: Assessment,
-    course_name: str,
+    course_name: str | None,
     estimate_source: EstimateSource = "user",
 ) -> None:
     try:
@@ -371,32 +388,47 @@ async def _check_room(session: AsyncSession) -> None:
         raise AcademicError(f"{MAX_OPEN_ASSESSMENTS} évaluations ouvertes au plus.")
 
 
+async def _hold_course(
+    session: AsyncSession, user_id: uuid.UUID, course_id: uuid.UUID | None
+) -> str | None:
+    """Le nom du cours, verrouille jusqu'a la fin de la transaction : deux ajouts identiques en
+    meme temps se verraient sinon tous les deux seuls. Sans cours, un verrou par compte."""
+    if course_id is None:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"academic.no_course:{user_id}"},
+        )
+        return None
+    course = await session.get(Course, course_id, with_for_update=True)
+    if course is None:
+        raise CourseNotFoundError(course_id)
+    return course.name
+
+
 async def add_assessment(
     session: AsyncSession,
     user_id: uuid.UUID,
-    course_id: uuid.UUID,
+    course_id: uuid.UUID | None,
     new: NewAssessment,
     *,
     source_ref: str | None = None,
     ip: str | None = None,
     estimate_source: EstimateSource = "user",
 ) -> AssessmentView:
-    """Cree une evaluation et sa tache. Jamais deux evaluations ouvertes identiques.
+    """Cree une evaluation, avec ou sans cours, et sa tache. Jamais deux ouvertes identiques.
 
     `estimate_source` : « assistant » si la duree est une estimation de Lorakus que
     l'utilisateur a confirmee (PR 49) ; elle est gardee sur la tache.
     """
     checked = _checked(new)
-    course = await session.get(Course, course_id, with_for_update=True)
-    if course is None:
-        raise CourseNotFoundError(course_id)
+    course_name = await _hold_course(session, user_id, course_id)
     await _check_room(session)
-    if await find_open_duplicate(session, course.id, checked.title, checked.due_on) is not None:
+    if await find_open_duplicate(session, course_id, checked.title, checked.due_on) is not None:
         raise DuplicateAssessmentError
     row = Assessment(
         id=uuid.uuid4(),
         user_id=user_id,
-        course_id=course.id,
+        course_id=course_id,
         kind=checked.kind,
         title=checked.title,
         due_on=checked.due_on,
@@ -408,19 +440,19 @@ async def add_assessment(
     session.add(row)
     await session.flush()
     await session.refresh(row)
-    await _sync_task(session, row, course.name, estimate_source)
+    await _sync_task(session, row, course_name, estimate_source)
     await audit(
         session, user_id, "academic.assessment_add", "success", ip, {"assessment_id": str(row.id)}
     )
-    return _view(row, course.name)
+    return _view(row, course_name)
 
 
-async def _locked(session: AsyncSession, assessment_id: uuid.UUID) -> tuple[Assessment, str]:
+async def _locked(session: AsyncSession, assessment_id: uuid.UUID) -> tuple[Assessment, str | None]:
     row = await session.get(Assessment, assessment_id, with_for_update=True)
     if row is None:
         raise AssessmentNotFoundError(assessment_id)
     name = await session.scalar(select(Course.name).where(Course.id == row.course_id))
-    return row, name or ""
+    return row, name
 
 
 async def update_assessment(
@@ -429,17 +461,32 @@ async def update_assessment(
     assessment_id: uuid.UUID,
     new: NewAssessment,
     ip: str | None = None,
+    *,
+    course: InCourse | None = None,
 ) -> AssessmentView:
-    """Corrige une evaluation ouverte ; sa tache suit (titre, echeance, duree)."""
+    """Corrige une evaluation ouverte ; sa tache suit (titre, echeance, duree).
+
+    `course` : son nouveau cours, ou aucun ; absent, elle garde le sien.
+    """
     checked = _checked(new)
+    # Le nouveau cours, puis l'evaluation, puis sa tache : le meme ordre que `delete_course`.
+    wanted = None if course is None else await _hold_course(session, user_id, course.id)
     row, course_name = await _locked(session, assessment_id)
     if row.status != "open":
         raise AcademicError("Cette évaluation est déjà terminée.")
-    duplicate = await find_open_duplicate(
-        session, row.course_id, checked.title, checked.due_on, except_id=row.id
-    )
-    if duplicate is not None:
-        raise DuplicateAssessmentError
+    course_id = row.course_id
+    if course is not None:
+        course_id, course_name = course.id, wanted
+    # Deux jumelles peuvent exister (cours reunis par academic_0002) : corriger la duree de
+    # l'une reste possible, en creer une nouvelle non.
+    before = (row.course_id, row.title.lower(), row.due_on)
+    if (course_id, checked.title.lower(), checked.due_on) != before:
+        duplicate = await find_open_duplicate(
+            session, course_id, checked.title, checked.due_on, except_id=row.id
+        )
+        if duplicate is not None:
+            raise DuplicateAssessmentError
+    row.course_id = course_id
     row.kind = checked.kind
     row.title = checked.title
     row.due_on = checked.due_on

@@ -11,6 +11,8 @@ export type AssessmentKind = Assessment["kind"];
 
 /** Ce que le formulaire envoie pour creer ou corriger une evaluation. */
 export interface AssessmentDraft {
+  /** `null` : sans cours. */
+  course_id: string | null;
   kind: AssessmentKind;
   title: string;
   due_on: string;
@@ -93,10 +95,8 @@ export async function listAssessments(state: "open" | "done"): Promise<Assessmen
   return data;
 }
 
-export async function addAssessment(courseId: string, draft: AssessmentDraft): Promise<Assessment> {
-  const { data, response, error } = await api.POST("/api/v1/academic/assessments", {
-    body: { course_id: courseId, ...draft },
-  });
+export async function addAssessment(draft: AssessmentDraft): Promise<Assessment> {
+  const { data, response, error } = await api.POST("/api/v1/academic/assessments", { body: draft });
   if (data === undefined) {
     throw refused(response.status, error);
   }

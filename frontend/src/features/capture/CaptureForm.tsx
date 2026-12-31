@@ -20,7 +20,7 @@ import { coursesQuery, todayQuery } from "@/lib/queries";
 import { readPhrase } from "./phrase";
 
 export type Kind = "idea" | "homework" | "exam" | "project";
-type Missing = "due" | "course";
+type Asked = "due" | "course";
 
 /** Ce qui est écrit reste écrit quand la feuille se ferme : rien n'est perdu. */
 export interface Draft {
@@ -28,11 +28,13 @@ export interface Draft {
   text: string;
   /** Choisi au calendrier (AAAA-MM-JJ) : passe avant ce que dit la phrase. Vide : la phrase décide. */
   due: string;
-  /** Choisi dans la liste, de même. */
+  /** Choisi dans la liste, de même ; `NO_COURSE` : sans cours, même si la phrase en nomme un. */
   course: string | null;
   /** Un projet, en une phrase ; facultatif. */
   about: string;
 }
+
+const NO_COURSE = "";
 
 export const EMPTY: Draft = { kind: "idea", text: "", due: "", course: null, about: "" };
 
@@ -80,8 +82,8 @@ function refusal(error: unknown): string {
 
 /**
  * Une phrase, puis « Noter ». D'un devoir ou d'un examen, la phrase dit aussi le jour et le cours
- * (phrase.ts) ; ce qu'elle ne dit pas se demande au moment de noter. La durée se dit plus tard, le
- * serveur en suppose une. `kinds` : ce que la page permet de noter.
+ * (phrase.ts) ; le jour, s'il manque, se demande au moment de noter. Sans cours, c'est noté sans
+ * cours (D-AI). La durée se dit plus tard, le serveur en suppose une. `kinds` : ce que la page permet de noter.
  */
 export function CaptureForm({
   draft,
@@ -104,13 +106,12 @@ export function CaptureForm({
   const courses = useQuery({ ...coursesQuery, enabled: graded }).data ?? [];
   // Le jour vient du serveur (fuseau du compte) ; sans lui, « vendredi » ne se lit pas.
   const today = useQuery({ ...todayQuery, enabled: graded }).data?.day;
-  const reading = (words: string) => readPhrase(words, { today, courses, exam: kind === "exam", corrected: draft.due !== "" });
+  const reading = (words: string, known = courses) =>
+    readPhrase(words, { today, courses: known, exam: kind === "exam", corrected: draft.due !== "" });
   const read = reading(text);
   const due = draft.due || (read.due ?? "");
   const course = draft.course ?? read.course;
-  const missing: Missing | null = !graded ? null : due === "" ? "due" : course === null ? "course" : null;
-  const [opened, setOpened] = useState<Missing | null>(null);
-  const [noting, setNoting] = useState(false);
+  const [opened, setOpened] = useState<Asked | null>(null);
 
   /** Un jour ou un cours écrit après coup remplace celui qui avait été choisi. */
   function write(words: string) {
@@ -123,9 +124,8 @@ export function CaptureForm({
   }
 
   async function submit() {
-    if (missing) {
-      setNoting(true);
-      setOpened(missing);
+    if (graded && due === "") {
+      setOpened("due");
       return;
     }
     setBusy(true);
@@ -133,9 +133,11 @@ export function CaptureForm({
     try {
       if (kind === "idea") await captureText(text);
       else if (kind === "project") await addProject({ name: text.trim(), description: about.trim() || null });
-      else if (course !== null) {
-        const homework = { title: read.title, due_on: due, weight: null, estimate_minutes: null };
-        await addAssessment(course, { kind: kind === "exam" ? "exam" : "assignment", ...homework });
+      else {
+        // Liste des cours pas encore lue : la lire d'abord, sinon le cours écrit serait perdu sans le dire.
+        const said = reading(text, await queryClient.query({ ...coursesQuery, staleTime: "static" }));
+        const homework = { title: said.title, due_on: due, weight: null, estimate_minutes: null };
+        await addAssessment({ course_id: (draft.course ?? said.course) || null, kind: kind === "exam" ? "exam" : "assignment", ...homework });
       }
       onDone(done);
       await Promise.all(again.map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
@@ -200,16 +202,12 @@ export function CaptureForm({
       {graded && (
         <Understood
           due={due}
-          course={course}
+          course={course || null}
           opened={opened}
-          onOpen={(next) => {
-            setNoting(false);
-            setOpened(next);
-          }}
+          onOpen={setOpened}
           onPick={(next) => {
             onChange(next);
-            // Demandé par « Noter » : la question suivante vient à la suite.
-            setOpened(noting && next.due && course === null ? "course" : null);
+            setOpened(null);
           }}
         />
       )}
@@ -227,8 +225,8 @@ function Understood({
 }: {
   due: string;
   course: string | null;
-  opened: Missing | null;
-  onOpen: (next: Missing | null) => void;
+  opened: Asked | null;
+  onOpen: (next: Asked | null) => void;
   onPick: (next: Partial<Draft>) => void;
 }) {
   const courses = useQuery(coursesQuery);
@@ -242,7 +240,7 @@ function Understood({
       </div>
     );
   }
-  const toggle = (which: Missing) => (open: boolean) => {
+  const toggle = (which: Asked) => (open: boolean) => {
     onOpen(open ? which : null);
   };
   return (
@@ -257,7 +255,7 @@ function Understood({
         />
         <Choice
           label="Cours"
-          value={courses.data?.find(({ id }) => id === course)?.name ?? null}
+          value={courses.data ? (courses.data.find(({ id }) => id === course)?.name ?? "Aucun") : "…"}
           onPress={() => {
             onOpen("course");
           }}
@@ -276,7 +274,7 @@ function Understood({
         value={course}
         onOpenChange={toggle("course")}
         onPick={(id) => {
-          onPick({ course: id });
+          onPick({ course: id ?? NO_COURSE });
         }}
       />
     </>

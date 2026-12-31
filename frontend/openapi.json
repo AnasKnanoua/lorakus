@@ -427,9 +427,22 @@
         "title": "AskResponse",
         "type": "object"
       },
-      "AssessmentBody": {
+      "AssessmentEdit": {
         "additionalProperties": false,
+        "description": "Le cours absent n'est pas touche (une page chargee avant D-AI ne l'envoie pas) ; `null`\nle retire.",
         "properties": {
+          "course_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Id"
+          },
           "due_on": {
             "format": "date",
             "title": "Due On",
@@ -481,16 +494,23 @@
           "title",
           "due_on"
         ],
-        "title": "AssessmentBody",
+        "title": "AssessmentEdit",
         "type": "object"
       },
       "AssessmentIn": {
         "additionalProperties": false,
         "properties": {
           "course_id": {
-            "format": "uuid",
-            "title": "Course Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Id"
           },
           "due_on": {
             "format": "date",
@@ -541,8 +561,7 @@
         },
         "required": [
           "title",
-          "due_on",
-          "course_id"
+          "due_on"
         ],
         "title": "AssessmentIn",
         "type": "object"
@@ -563,13 +582,27 @@
             "title": "Completed At"
           },
           "course_id": {
-            "format": "uuid",
-            "title": "Course Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Id"
           },
           "course_name": {
-            "title": "Course Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Name"
           },
           "days_left": {
             "title": "Days Left",
@@ -4411,7 +4444,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AssessmentBody"
+                "$ref": "#/components/schemas/AssessmentEdit"
               }
             }
           },

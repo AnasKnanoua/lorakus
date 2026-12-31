@@ -4,7 +4,7 @@
 
 - **Version** : v0.4.0 (2026-11-21)
 - **Phase** : P5 — Proactivité, commencée le 2026-11-21 (découpage en PR 52 à 55 et décisions D1 à D11 validés, ADR 0042), en recette jusqu'au 2026-12-06 au plus tôt ; P6 — Stabilisation et v0.5, commencée en parallèle le 2026-11-22 (découpage en PR 56 à 59 validé), sauf ce qui touche aux rappels. P4 close le 2026-11-21 (v0.4.0).
-- **Dernière mise à jour** : 2026-12-31 (rouvrir et corriger, API et écrans, D-AH ; dire où on en est sur un projet, D-AG ; API de la page « Rappels », D-AF ; plusieurs changements validés en une liste, D-AE ; Lorakus propose les heures de travail, D-AD ; la réponse à « Plus tard » se voit et se redit ; affichage « Listes » fini, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
+- **Dernière mise à jour** : 2026-12-31 (devoir sans cours et un seul cours par code, D-AI ; rouvrir et corriger, API et écrans, D-AH ; dire où on en est sur un projet, D-AG ; API de la page « Rappels », D-AF ; plusieurs changements validés en une liste, D-AE ; Lorakus propose les heures de travail, D-AD ; la réponse à « Plus tard » se voit et se redit ; affichage « Listes » fini, D-AC ; PR 64b, changer une échéance, D-AB ; PR 64a, « rappelle-moi de… », D-AA ; « Plus tard » à une heure choisie, D-Y ; un cours ne retient plus les notifications, D-X ; PR 65b, « Quoi faire ? » ; PR 65a, arriver d'une notification ; passage à Claude Code, D-Q ; fusion sans demander, D-R ; alertes Dependabot traitées ; le sommeil ne retient plus les rappels, D-T ; rappel quotidien de révision, D-V ; PR 63b, Groq Whisper large-v3 par défaut, D-S)
 - **Déploiement** : en production depuis le 2026-11-10 sur `oracleworker` (alias SSH `lorakus-prod`), par `deploy.yml` avec approbation ; version en service : `1b8f3f9` depuis le 2026-12-30 à 14:19 UTC (déploiement 52767256263, migration `projects_0003` appliquée ; vérifier : `make prod-status`), avec la page « Rappels », « où j'en suis » sur un projet et la relance d'une carte annoncée (PR 177, 180, 181 et 182), pas encore essayés par Anas sur son téléphone ; services sains dont Caddy (`web`, ajouté aux cibles Prometheus), sauvegarde quotidienne vers B2. Seul Caddy est public (80 et 443). PR n°19 (runbooks) et n°20 (staging et sentinelle) déployées. Staging éphémère dans la CI avant chaque déploiement et sentinelle healthchecks.io (ADR 0037) ; sonde externe de l'adresse publique depuis GitHub (PR 56, amendement de l'ADR 0037).
 - **Dépôt** : https://github.com/AnasKnanoua/lorakus
 
@@ -118,11 +118,19 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- Devoir sans cours, et un seul cours par code (`feat`, **déploiement** de l'API et de l'interface, migration `academic_0002`, aucune clé), 2026-12-31, D-AI, amendement de l'ADR 0040. Branche `feat/homework-without-course` :
+  - Un devoir ou un examen se note sans cours, dans Discuter comme avec « Noter ». Lorakus ne réclame plus que la date. Le cours s'ajoute, se change ou se retire dans « Modifier ».
+  - « csec504 », « CSEC 504 » et « CSEC-504 » sont un seul cours. « Maths 1 » et « Maths 11 » restent deux cours.
+  - La migration réunit les cours en double dans le plus ancien, sans supprimer aucun devoir : deux devoirs identiques restent, à supprimer à la main.
+  - **Retour à l'ancien code** (`make rollback`), essayé avec le code de `main` sur ce schéma : un devoir sans cours disparaît seulement de la page Cours ; sa tâche reste partout ailleurs, et il revient avec le nouveau code. L'ancien code peut recréer « CSEC 504 » en double ; à réparer alors à la main.
+  - **À mesurer avec le vrai modèle** : `homework_without_course`, `course_code_written_otherwise`.
+  - La source d'un fait des rapports dit « Devoir ou examen « … » » au lieu de « Cours « … » », qui était faux sans cours.
+  - Vérifié : 3 477 tests backend, les tests touchés rejoués après les dernières corrections ; 485 tests frontend ; montée et descente sur une base avec doublons ; 20 mutations (18 détectées, une sans effet sur la requête, une qui a fait retirer une étape inutile de la migration) ; Chrome headless contre la vraie API, 390 × 844, clair et sombre, axe sans défaut. **Pas vérifié** : un vrai téléphone, le vrai modèle, les vraies données de production.
 - Des réponses plus courtes à côté des cartes (`fix`, **déploiement** de l'API, aucune migration, aucune clé), 2026-12-31, amendement de l'ADR 0040. Branche `fix/shorter-card-replies` :
   - Quand une carte est déjà annoncée, le chat n'affiche plus une seconde phrase qui ne fait que l'annoncer encore (par le code, sur une courte liste de phrases).
   - Consigne plus précise : ne pas recopier la liste des cartes ; s'il manque une date, finir par une question, même quand Anas dit ne plus la connaître.
   - **Limite connue** : le modèle peut encore recopier la liste de temps en temps.
-  - **À mesurer avec le vrai modèle** : `long_dictation`, `long_dictation_one_date_missing`, `progress_alone`.
+  - **Mesuré le 2026-12-31** sur `28c666c` (exécution 52873579942) : 182 réussies, un échec global dû à deux réponses trop longues (`long_dictation`, 326 caractères pour 200 ; `progress_dictated`, 224 pour 200), la liste des cartes répétée en texte. La question de la date manquante réussit 5 fois sur 5. Aucune mauvaise action ; sécurité et qualité au-dessus des objectifs.
 - Rouvrir et corriger, les écrans (`feat`, **déploiement** de l'interface, aucune migration, aucune clé), 2026-12-31, D-AH. Branche `feat/undo-and-edit-screens` :
   - Après avoir terminé une tâche, un devoir, une étape ou un projet : « Annuler » reste 6 s au-dessus de « Noter », sans rien décaler, même en changeant de page. Au clavier, il prend le focus et attend.
   - Plus tard : une ligne de « Terminé » (projet, Cours, Projets) propose « Remettre à faire » ou « Remettre en cours ».
@@ -192,7 +200,7 @@
 - Refonte « Listes » (`feat`, D-AC), finie en dix PR, **en production depuis le 2026-12-26**, aucune migration, aucune clé ; détail dans `docs/frontend.md` et les PR.
   1. Bases : couleurs, tailles (17 px pour le texte courant), boutons de 48 px au moins, composants communs. Mes données et Notifications sont à la nouvelle forme.
   2. Navigation : barre du bas (Ma journée, Quoi faire, Mes choses, Discuter), accueil Mes choses, pages Discuter, Réglages et Résumé du matin (qui ne sonne pas, ADR 0042).
-  3. « Noter » : idée, devoir ou projet ; un appui long déplace le bouton. Un devoir sans cours reste impossible (65c).
+  3. « Noter » : idée, devoir ou projet ; un appui long déplace le bouton. Un devoir se note sans cours depuis D-AI.
   4. Ma journée : maintenant, les retards en une ligne, puis la suite. Un seul rappel affiché ; un rappel replié n'est pas marqué vu, donc sa notification part. Le nom du cours ou du projet et le nombre d'étapes viennent du serveur (`group`, `open_steps`).
   5. Cours : trois listes par urgence, le détail au toucher, une couleur par cours. Le serveur ne relie pas un devoir à son rappel.
   6. Projets et Idées : la liste, la page d'un projet, les idées. Le serveur ne sait pas modifier une étape, un projet ou une idée.
@@ -465,7 +473,6 @@
 - Banc du chat : quatre cas ajoutés avec D-AD (`day_proposes_without_hours`, `day_discussed`, `day_refused`, `sergent_proposal_organised`), mesurés avec le vrai modèle le 2026-12-25 : tous réussis.
 - Banc du chat : cas *quality* `sergent_question_asked` raté le 2026-12-21, cause non démontrée ; retiré avec D-AD (la question n'existe plus). Prompt et objectif inchangés. Depuis la PR 63b, le résumé de `model-eval.yml` montre le texte brut des réponses ratées : à lire au prochain passage.
 - **Aucun rappel envoyé depuis la P5** (vu le 2026-12-13, données de production) : le module Sergent (`focus`) n'a pas de bouton d'activation dans l'interface et n'a jamais été activé ; aucun signal émis (seule la notification de test du 2026-11-22), aucun cadre du jour donné. Activation corrigée par la PR 59 (Sergent actif en production, vérifié le 2026-12-13 : migration auditée, `focus.deadline_watch` 3 110 passages réussis, aucune échéance à moins de 7 jours ce jour-là) ; D1 remplacée par la PR 60 (ADR 0044 : notifications sans plage, retards rappelés). À vérifier en usage réel pendant la recette ; la P5 ne peut pas être close avant.
-- **Cours en double selon l'écriture du code** (vu le 2026-12-13) : « csec504 » et « CSEC 504 » créent deux cours, donc deux devoirs pour la même échéance. À traiter (normaliser le code du cours).
 - ~~**Telegram : « rappelle-moi de… » devient une idée**~~ **Réglé par la PR 64a** (2026-12-25) : un vrai rappel.
 - ~~**Bouton « Pourquoi ? » trop discret**~~ **Réglé par la PR 62** (icône et texte plus grand, chat et cartes de rappel ; retour du propriétaire, 2026-12-13).
 - Transition de page interrompue (« Transition was aborted because of timeout in DOM update ») dans la console après une suppression dans la page Mémoire, vue dans Chrome headless (2026-12-14), déjà présente sur `main` (supprimer un seul souvenir la produit aussi) : sans effet sur les données ni l'affichage final. À regarder dans le vrai navigateur avant d'y toucher.
@@ -496,6 +503,8 @@
 
 - Aucune.
 
+- Test frontend instable `reminders.test.tsx` « s'ouvre depuis Mes choses… » (vu le 2026-12-31) : il dépasse parfois le délai d'attente d'une seconde quand toute la suite tourne sur le PC, sur `main` aussi ; il passe seul.
+
 ## Pour reprendre
 
 Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est chargé à chaque session et dit comment travailler ; ce fichier dit où on en est. Les PR sont fusionnées sans demander, le déploiement attend l'accord du propriétaire (D-R).
@@ -503,7 +512,7 @@ Depuis le 2026-12-24, le projet avance dans Claude Code (D-Q) : `CLAUDE.md` est 
 **Prochaines étapes, dans l'ordre** (détail dans `ROADMAP.md`, P6) :
 1. PR 63b (D-S) : fusion, déploiement (aucune clé à saisir), `model-eval.yml`, puis les 6 phrases du propriétaire (objectif : 20 % de mots faux au plus).
 2. Déployer le rappel quotidien de révision (D-V) et le régler dans l'application, puis PR 64 : « rappelle-moi de… » (64a, faite, à déployer puis à mesurer par `model-eval.yml`), changer une échéance (64b, faite, à déployer), mises à jour groupées validées en une liste (64c).
-3. Affichage « Listes » (D-AC) : en production, retours d'Anas en cours (Discuter, Mes choses, noter un devoir et la page « Rappels » faits). Points à confirmer sur le téléphone dans l'entrée « Refonte ». 65c (devoir sans cours, projet daté) reste à faire.
+3. Affichage « Listes » (D-AC) : en production, retours d'Anas en cours (Discuter, Mes choses, noter un devoir et la page « Rappels » faits). Points à confirmer sur le téléphone dans l'entrée « Refonte ». De 65c, seul le projet daté reste (pas prioritaire : une étape datée fait la même chose en deux gestes).
 4. Recette et v0.5.0 (liste dans `ROADMAP.md`), dont la décision sur Telegram.
 
 **À glisser entre deux PR** : les images en retard de sécurité, PostgreSQL (#102) puis Caddy (#100) (« Problèmes connus »).

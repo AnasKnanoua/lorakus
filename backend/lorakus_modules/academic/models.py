@@ -1,4 +1,4 @@
-"""Tables du module academic (migration academic_0001). RLS forcee.
+"""Tables du module academic (migrations academic_0001 et 0002). RLS forcee.
 
 Le module garde le sens metier (cours, devoir ou examen, coefficient) ; la tache qui en
 decoule vit dans le planning du Core (`core_tasks`, `owner_module = academic`,
@@ -29,7 +29,7 @@ from lorakus.db.base import Base
 
 
 class Course(Base):
-    """Un cours. `name_key` (sans casse ni accents) refuse deux cours de meme nom."""
+    """Un cours. `name_key` (service.course_key) refuse deux cours de meme nom."""
 
     __tablename__ = "acad_courses"
     __table_args__ = (
@@ -66,7 +66,9 @@ class Assessment(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("core_users.id", ondelete="CASCADE")
     )
-    course_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    # None : sans cours (D-AI). La cle composee n'est alors pas verifiee (MATCH SIMPLE) ;
+    # user_id garde la sienne.
+    course_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     kind: Mapped[str] = mapped_column(Text)
     title: Mapped[str] = mapped_column(Text)
     due_on: Mapped[date] = mapped_column(Date)

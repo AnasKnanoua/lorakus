@@ -4,11 +4,11 @@ L'outil est `write` : il ne fait rien de lui-meme. Le ToolRuntime affiche une ca
 TEXTE est ecrit ici, a partir des arguments valides et des donnees de l'utilisateur, jamais
 par le modele. La carte donne l'echeance en date ABSOLUE, calculee dans le fuseau du compte :
 si le modele a mal compris « vendredi », l'utilisateur le voit avant de confirmer. Elle dit
-aussi quand le cours n'existe pas encore (« nouveau cours ») : une faute dans le nom d'un
-cours se voit avant le clic.
+aussi quand le cours n'existe pas encore (« nouveau cours »), ou qu'il n'y en a pas (« Sans
+cours », D-AI) : une faute ou un oubli du modele se voit avant le clic.
 
 Refuses avant toute carte : une date passee ou trop lointaine, une evaluation ouverte
-identique (meme cours, meme titre, meme echeance), un cours de trop.
+identique (meme cours ou sans cours, meme titre, meme echeance), un cours de trop.
 """
 
 import uuid
@@ -50,10 +50,13 @@ DEFAULT_TITLE: Final[dict[str, str]] = {"devoir": "Devoir", "examen": "Examen"}
 class AddAssessmentIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    course: str = Field(
+    course: str | None = Field(
+        default=None,
         min_length=1,
         max_length=MAX_COURSE_CHARS,
-        description="Nom du cours, tel que l'utilisateur le dit (ex. « Machine Learning »).",
+        description="Nom du cours, tel que l'utilisateur le dit (ex. « Machine Learning »). "
+        "Absent s'il n'en dit aucun : le devoir se note sans cours ; ne le demande pas et n'en "
+        "invente pas.",
     )
     kind: KindFr = Field(
         default="devoir", description="« devoir » (travail à rendre) ou « examen »."
@@ -116,25 +119,31 @@ async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
     today = local_today(call.ports.clock(), await user_timezone(call.session))
     new = _new(args)
     try:
-        course_name = clean_course_name(args.course)
+        course_name = None if args.course is None else clean_course_name(args.course)
         title = clean_title(new.title)
         weight = clean_weight(new.weight)
         check_due(new.due_on, today, allow_past=False)
-        course = await find_course(call.session, course_name)
-        if course is None:
+        course = None if course_name is None else await find_course(call.session, course_name)
+        if course_name is not None and course is None:
             count = await call.session.scalar(select(func.count()).select_from(Course))
             if (count or 0) >= MAX_COURSES:
                 raise AcademicError(f"{MAX_COURSES} cours au plus : supprime-en un d'abord.")
         # Avant toute carte : une evaluation deja ouverte et identique n'en montre pas.
-        elif await find_open_duplicate(call.session, course.id, title, new.due_on) is not None:
-            raise AcademicError("Cette évaluation est déjà dans tes cours, avec la même échéance.")
+        elif await find_open_duplicate(
+            call.session, course.id if course else None, title, new.due_on
+        ):
+            raise AcademicError("Cette évaluation est déjà notée, avec la même échéance.")
     except AcademicError as error:
         raise ToolError(str(error)) from None
     what = "un examen" if args.kind == "examen" else "un devoir"
     when = "Date" if args.kind == "examen" else "Échéance"
+    if course is not None:
+        where = f"Cours : {course.name}"
+    else:
+        where = "Sans cours" if course_name is None else f"Cours : {course_name} (nouveau cours)"
     lines = [
         f"Ajouter {what} : « {title} »",
-        f"Cours : {course.name}" if course else f"Cours : {course_name} (nouveau cours)",
+        where,
         f"{when} : {french_date(new.due_on)} ({relative_day(new.due_on, today)})",
     ]
     if new.estimate_minutes is not None:
@@ -148,12 +157,12 @@ async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
 async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
     """Apres le clic : cree le cours s'il manque, puis l'evaluation et sa tache."""
     try:
-        course = await find_course(call.session, args.course)
-        course_id: uuid.UUID = (
-            course.id
-            if course is not None
-            else (await add_course(call.session, call.user_id, args.course)).id
-        )
+        course_id: uuid.UUID | None = None
+        if args.course is not None:
+            course = await find_course(call.session, args.course) or await add_course(
+                call.session, call.user_id, args.course
+            )
+            course_id = course.id
         created = await add_assessment(
             call.session,
             call.user_id,
@@ -172,8 +181,8 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
 TOOLS: Final = [
     ToolSpec(
         "academic.add_assessment",
-        "Propose d'ajouter un devoir ou un examen d'un cours (à préférer à une tâche simple "
-        "dès qu'il s'agit d'un travail à rendre ou d'un examen lié à un cours). Une carte "
+        "Propose d'ajouter un devoir ou un examen, avec ou sans cours (à préférer à une tâche "
+        "simple dès qu'il s'agit d'un devoir à rendre ou d'un examen). Une carte "
         "s'affiche avec la date exacte : rien n'est enregistré tant que l'utilisateur ne l'a "
         "pas confirmée.",
         "write",
