@@ -11,8 +11,8 @@ redemarrage. Dans l'ordre :
 2. pas refusee aujourd'hui (« Pas aujourd'hui », ou « OK » sur la carte), moins de 3 dans la
    journee, 3 heures d'ecart, aucune autre en attente (« Plus tard ») ;
 3. libre maintenant : les heures de la proposition (proposal.free_until) ;
-4. pas deja au travail : apres « Je commence » ou une etape finie, le silence dure le travail
-   qui reste a cette tache ;
+4. pas deja au travail : apres « Je commence » ou une etape finie, le silence dure la prochaine
+   etape ouverte de cette tache, ou toute sa duree si elle n'est pas decoupee ;
 5. le choix de « Quoi faire ? » (suggestions.ranked), sans les taches deja proposees ou
    commencees aujourd'hui. S'il dit d'attendre (« Prevu a 15 h »), ici aussi, sauf si la chose
    tient en entier avant le prochain creneau.
@@ -38,7 +38,7 @@ from lorakus.core.planning.days import current_day, day_began, get_frame, local_
 from lorakus.core.planning.models import Task
 from lorakus.core.planning.planner import ASSUMED_MINUTES, MIN_BLOCK_MINUTES
 from lorakus.core.planning.proposal import closing, free_until
-from lorakus.core.planning.service import agenda_for_days, get_task
+from lorakus.core.planning.service import agenda_for_days, get_task, open_steps
 from lorakus.core.signals.models import FREE_TIME, InterventionRow, SignalRow, invite_prefix
 from lorakus.core.signals.policy import DAILY_INVITE_CEILING, INVITE_SPACING
 from lorakus.core.signals.postpone import lock_budget
@@ -52,7 +52,6 @@ from lorakus.core.signals.service import (
     short_title,
     task_ref,
 )
-from lorakus.core.signals.starts import work_left
 from lorakus.core.signals.suggestions import Suggestion, ranked
 from lorakus.db.database import Database
 
@@ -162,12 +161,16 @@ async def _begun(session: AsyncSession, since: datetime) -> dict[uuid.UUID, date
 
 
 async def _working(session: AsyncSession, begun: dict[uuid.UUID, datetime], now: datetime) -> bool:
+    """Le silence dure ce qu'il a a faire maintenant, depuis le dernier signe : la prochaine etape,
+    pas tout le devoir. Une petite etape cochee a 10 h ne vide donc pas la journee ; la suivante,
+    cochee a son tour, relance le silence."""
     for ident, moment in begun.items():
         task = await get_task(session, ident)
-        if task.subtasks > 0 and task.open_subtasks == 0:
+        steps = await open_steps(session, ident)
+        if task.subtasks > 0 and not steps:
             minutes = MIN_BLOCK_MINUTES  # toutes ses etapes sont faites : reste a la terminer
         else:
-            minutes = (await work_left(session, task)).minutes
+            minutes = (steps[0] if steps else task).estimate_minutes or ASSUMED_MINUTES
         if now < moment + timedelta(minutes=minutes):
             return True
     return False

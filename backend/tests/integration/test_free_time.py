@@ -381,26 +381,51 @@ def test_the_screen_and_the_notification_say_the_same_thing(owner: TestClient) -
 
 
 # ------------------------------------------------------------------ silence
-@pytest.mark.parametrize("how", ["card", "screen", "first step", "step"])
+@pytest.mark.parametrize("how", ["card", "screen"])
 def test_once_started_silence_lasts_as_long_as_the_task(owner: TestClient, how: str) -> None:
     long = task("Mémoire", NEXT_MONDAY, 300)
     free_task("Lecture", 30)
     if how == "card":
         answer(owner, send(at(10)), "started", at(10))
-    elif how == "screen":
+    else:
         on_planning(owner, at(10))
         url = f"/api/v1/planning/tasks/{long}/started"
         assert owner.post(url).status_code == 204
-    elif how == "first step":  # « Quoi faire ? » montre l'etape ; c'est toute la tache qui compte
-        step = free_task("Plan", 30, parent=long)
-        free_task("Écrire", 270, parent=long)
-        on_planning(owner, at(10))
-        assert owner.post(f"/api/v1/planning/tasks/{step}/started").status_code == 204
-    else:
-        step = free_task("Relire", 5, parent=long)
-        free_task("Écrire", 300, parent=long)
-        seed(lambda s, u: complete_task(s, u, step, at(10)))
     assert verdicts(at(14, 59), at(15)) == ["working", "Lecture"]
+
+
+def in_steps(*steps: tuple[str, int | None]) -> list[uuid.UUID]:
+    """Un gros devoir decoupe, et autre chose a proposer ensuite."""
+    long = task("Mémoire", NEXT_MONDAY, 300)
+    free_task("Lecture", 30)
+    return [long, *(free_task(title, minutes, parent=long) for title, minutes in steps)]
+
+
+@pytest.mark.parametrize("which", [0, 1], ids=["whole", "step"])
+def test_started_in_steps_silence_lasts_the_first_one(owner: TestClient, which: int) -> None:
+    """« Commence par « Plan » : 20 min » : le silence dure ces 20 minutes. « Quoi faire ? » nomme
+    l'etape, mais c'est tout le devoir qui est commence : il n'est pas repropose."""
+    ident = in_steps(("Plan", 20), ("Écrire", 280))[which]
+    on_planning(owner, at(10))
+    assert owner.post(f"/api/v1/planning/tasks/{ident}/started").status_code == 204
+    assert verdicts(at(10, 19), at(10, 20)) == ["working", "Lecture"]
+
+
+def test_a_small_step_done_does_not_empty_the_day() -> None:
+    """Et chaque etape finie relance le silence, pour la duree de la suivante."""
+    _, subject, plan, _, _ = in_steps(
+        ("Choisir le sujet", 5), ("Plan", 20), ("Lire", 40), ("Écrire", 235)
+    )
+    seed(lambda s, u: complete_task(s, u, subject, at(10)))
+    assert verdicts(at(10, 19), at(10, 20)) == ["working", "Lecture"]
+    seed(lambda s, u: complete_task(s, u, plan, at(10, 15)))
+    assert verdicts(at(10, 20), at(10, 54), at(10, 55)) == ["working", "working", "Lecture"]
+
+
+def test_a_next_step_without_a_duration_counts_as_an_hour() -> None:
+    _, subject, _ = in_steps(("Choisir le sujet", 5), ("Plan", None))
+    seed(lambda s, u: complete_task(s, u, subject, at(10)))
+    assert verdicts(at(10, 59), at(11)) == ["working", "Lecture"]
 
 
 def test_with_every_step_done_the_silence_is_short(owner: TestClient) -> None:

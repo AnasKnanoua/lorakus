@@ -375,7 +375,7 @@ Un job, `signals.free_time`, regarde toutes les cinq minutes (`signals/free_time
 | Aucune journée donnée ce jour-là | Acceptée, ses tâches sont déjà annoncées (D-AJ). « Je ne travaille pas » : rien |
 | Libre maintenant | Les heures de la proposition (D-AD) : de 10 h à 21 h, hors repas, hors agenda et la demi-heure qui suit |
 | Assez de temps devant lui | Une demi-heure, ou la durée de la chose si elle est plus courte |
-| Pas déjà au travail | Après « Je commence » ou une étape finie, silence pendant la durée qui reste à cette tâche (une demi-heure si toutes ses étapes sont faites) |
+| Pas déjà au travail | Après « Je commence » ou une étape finie, silence pendant la **prochaine étape ouverte** de cette tâche (une heure si sa durée n'est pas connue). Sans étape : toute sa durée. Toutes ses étapes faites : une demi-heure |
 | Aucun autre rappel tout près | Parti il y a moins de 30 minutes, ou à partir dans les 30 qui viennent, quelle que soit sa tâche |
 | Trois par jour local, à 3 heures d'écart | Comptées à part, comme les annonces de D-AJ |
 
@@ -384,6 +384,8 @@ Un job, `signals.free_time`, regarde toutes les cinq minutes (`signals/free_time
 Le premier choix de « Quoi faire ? », lu par la même fonction (`suggestions.ranked`) : la notification et l'écran ne disent jamais deux choses. **Jamais deux fois la même tâche dans la journée** ; ses étapes comptent avec elle. Une étape de projet sans date sort donc à son tour, quand ce qui presse a déjà été proposé. Pour une tâche découpée, la notification dit par où commencer : « Commence par « Choisir le sujet » : 20 min ».
 
 Si « Quoi faire ? » donne une heure plus tard (« Prévu à 13 h 30 »), la proposition l'attend aussi, sauf si la chose tient en entier avant. En pratique, une tâche d'une heure n'est pas proposée quarante minutes avant le repas.
+
+**Pourquoi l'étape, et pas tout le devoir** : la notification dit « Commence par « Choisir le sujet » : 20 min ». Si le silence durait les 5 heures du devoir, une petite étape cochée à 10 h viderait la journée. Chaque étape cochée relance le silence, pour la durée de la suivante. Les annonces d'une journée acceptée (D-AJ) comptent toujours tout le travail qui reste.
 
 ### « Je commence » est retenu, même sans rappel
 
@@ -432,4 +434,5 @@ Essayé avec le code de `7a0fd39` sur le schéma 0023, une proposition en attent
 - Une heure promise après « Plus tard » est tenue même si une autre tâche a été commencée ou si un autre rappel part au même moment. Donnée par l'utilisateur, elle l'est aussi pendant un repas ou un cours.
 - Dans le chat, « pas aujourd'hui » en réponse à une proposition peut être compris comme « Plus tard ». Le bouton, lui, est sans ambiguïté.
 - Un rappel demandé à la dernière minute, après la proposition, peut la suivre de près.
+- S'il continue un devoir découpé sans cocher ses étapes, une autre chose peut lui être proposée une fois passée la durée de l'étape. Les 3 heures d'écart tiennent toujours.
 - Une tâche commencée sans le dire, ou dite seulement dans le chat alors qu'elle n'a pas de rappel, n'impose pas le silence.
