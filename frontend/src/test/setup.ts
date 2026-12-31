@@ -7,6 +7,16 @@ afterEach(() => {
   cleanup();
 });
 
+// L'horloge des tests part du jour du faux serveur (fakeApi.ts) et avance normalement. A l'heure
+// reelle, « 15 novembre » devenait « 15 novembre 2026 » le 1er janvier, et des tests echouaient.
+const RealDate = Date;
+const behind = RealDate.now() - RealDate.parse("2026-11-18T10:00:00Z");
+globalThis.Date = new Proxy(RealDate, {
+  construct: (target, args: unknown[], self) => Reflect.construct(target, args.length === 0 ? [target.now() - behind] : args, self) as Date,
+  apply: (target) => new target(target.now() - behind).toString(),
+  get: (target, key) => (key === "now" ? () => target.now() - behind : (Reflect.get(target, key) as unknown)),
+});
+
 // Les tests cherchent les textes comme on les tape, avec des espaces ordinaires (« Terminer « X » ? »).
 // Les espaces insecables ont leur propre test, sur la vraie fonction : src/typo/spaces.test.tsx.
 vi.mock("@/typo/spaces", async (original) => ({
