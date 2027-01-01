@@ -30,7 +30,7 @@ from lorakus.ai.port import (
     ToolResult,
     ToolUseEvent,
 )
-from lorakus.ai.providers.claude_code import DATA_RULE, ENVIRONMENT_RULE, ClaudeCodeProvider
+from lorakus.ai.providers.claude_code import ADDED_RULES, DATA_RULE, ClaudeCodeProvider
 from lorakus.ai.router import AIInterruptedError, AIUnavailableError, ModelRouter
 from lorakus.ai.testing import FakeProvider
 from lorakus.core.tools.spec import MAX_RESULT_CHARS
@@ -111,7 +111,7 @@ async def test_a_tool_then_its_answer(
     # Entier : au-dela de 50 000 caracteres, Claude Code le remplacerait par un nom de fichier.
     assert block["content"] == [{"type": "text", "text": LONGEST_RESULT}]
     system = json.dumps(api.requests[0]["body"]["system"], ensure_ascii=False)
-    assert json.dumps(ENVIRONMENT_RULE, ensure_ascii=False)[1:-1] in system
+    assert json.dumps(ADDED_RULES, ensure_ascii=False)[1:-1] in system
 
 
 async def test_the_next_call_may_come_before_the_gateway_has_settled(
@@ -259,4 +259,4 @@ async def test_every_message_of_the_bench_goes_through(
             for t in asked.tools
         }, case["id"]
         system = "".join(block["text"] for block in sent["system"])
-        assert asked.system + ENVIRONMENT_RULE in system, case["id"]
+        assert asked.system + ADDED_RULES in system, case["id"]

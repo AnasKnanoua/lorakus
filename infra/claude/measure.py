@@ -43,7 +43,6 @@ def main() -> None:
     for _ in range(ROUNDS):
         turn = {
             "model": "claude-haiku-5-5",
-            "effort": "low",
             "system": "consigne " * 1000,
             "prompt": "Bonjour",
             "max_output_tokens": 8192,

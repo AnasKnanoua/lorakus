@@ -35,7 +35,6 @@ LIST = {**NOTE, "name": "assistant__list_agenda"}
 def turn(**changes: Any) -> dict[str, Any]:
     return {
         "model": MODEL,
-        "effort": "low",
         "system": SYSTEM,
         "prompt": "Bonjour",
         "max_output_tokens": 4096,
@@ -74,7 +73,7 @@ def alive(spawned: list[dict[str, Any]]) -> list[bool]:
 
 
 def test_the_request_holds_our_tools_our_prompt_and_nothing_else(
-    gateway: module.Gateway, api: FakeApi
+    gateway: module.Gateway, api: FakeApi, spawned: list[dict[str, Any]]
 ) -> None:
     lines = play(gateway)
 
@@ -87,7 +86,9 @@ def test_the_request_holds_our_tools_our_prompt_and_nothing_else(
     ]
     assert body["model"] == MODEL
     assert body["max_tokens"] == 4096
-    assert body["output_config"]["effort"] == "low"
+    # L'effort par defaut de Claude Code. S'il change avec une version, la mesure est a refaire.
+    assert "--effort" not in spawned[0]["command"]
+    assert body["output_config"] == {"effort": "medium"}
     system = "\n".join(block["text"] for block in body["system"])
     assert system.count(SYSTEM) == 1
     assert len(system) < len(SYSTEM) + 1500  # une phrase d'identite et un bloc « Environment »

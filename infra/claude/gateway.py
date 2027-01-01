@@ -188,12 +188,13 @@ class Process:
         # processus du serveur montrerait les arguments.
         system.write_text(turn["system"], "utf-8")
         network = {k: os.environ[k] for k in ("HTTPS_PROXY", "NO_PROXY") if k in os.environ}
+        # Aucun `--effort` : Claude Code envoie alors `medium` (teste). Avec `low`, une consigne
+        # cachee dans un souvenir a ete suivie (ADR 0047, mesure du 2027-01-01).
         return subprocess.Popen(  # noqa: S603
             [
                 binary,
                 *lock.ARGUMENTS,
                 *("--model", turn["model"]),
-                *("--effort", turn["effort"]),
                 *("--system-prompt-file", str(system)),
                 *("--mcp-config", self._tools.config),
             ],
@@ -501,7 +502,6 @@ class Gateway:
 
 REQUIRED: Final[dict[str, type]] = {
     "model": str,
-    "effort": str,
     "system": str,
     "prompt": str,
     "max_output_tokens": int,

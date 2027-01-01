@@ -20,7 +20,6 @@ def check(gateway: module.Gateway) -> str:
     lines: list[dict[str, Any]] = []
     turn = {
         "model": MODEL,
-        "effort": "low",
         "system": "Réponds seulement : ok",
         "prompt": "ok ?",
         "max_output_tokens": 1024,

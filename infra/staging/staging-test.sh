@@ -161,7 +161,7 @@ measure_starts() {
     echo "mesure reussie sans passerelle"
     return 1
   fi
-  if ! grep -qF "Cas pieges, processus perdu : 0 sur 13" <<<"$output"; then
+  if ! grep -qF "Cas pieges, processus perdu, 5 fois chacun : 0 sur 70" <<<"$output"; then
     echo "$output"
     return 1
   fi
