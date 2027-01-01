@@ -253,7 +253,14 @@ async def test_the_time_of_the_return_comes_from_the_exhausted_windows(
     refused, _ = gateway(*limit, {"type": "error", "kind": "rate_limited", "detail": ""})
     with pytest.raises(ProviderError) as raised:
         await read(refused, ask())
-    assert raised.value.until == until
+    assert (raised.value.until, raised.value.paid) == (until, False)
+    told, _ = gateway(
+        *[{**line, "overage": True} for line in limit],
+        {"type": "error", "kind": "rate_limited", "detail": ""},
+    )
+    with pytest.raises(ProviderError) as raised:
+        await read(told, ask())
+    assert (raised.value.until, raised.value.paid) == (until, bool(limit))
 
     # Usage payant commence : la reponse est entiere, et la suite est fermee.
     paying, _ = gateway(*[{**line, "overage": True} for line in limit], END)

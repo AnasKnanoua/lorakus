@@ -73,7 +73,7 @@ class ChatAIOut(BaseModel):
     choice: Choice
     answering: Choice | None
     my_claude: MyClaudeState
-    limited_until: datetime | None  # heure donnee par Anthropic, si elle est connue
+    limited_until: datetime | None  # heure du prochain essai, si elle est connue
     api_key: KeyState
 
 

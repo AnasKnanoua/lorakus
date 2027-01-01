@@ -167,6 +167,11 @@ async def test_the_paid_usage_without_a_usable_hour_waits_longer(
     assert (await gate.access(owner)).closed == Closed("limit", NOW + PAID_RETRY)
     clock.now = NOW + PAID_RETRY
     assert await gate.access(owner) == Access(chosen=True)
+    await gate.failed(owner, Closed("limit", until, paid=True))  # dit par une erreur
+    assert (await gate.access(owner)).closed == Closed("limit", clock.now + PAID_RETRY)
+    later = clock.now + timedelta(days=2)
+    await gate.failed(owner, Closed("limit", later, paid=True))  # l'heure d'Anthropic d'abord
+    assert (await gate.access(owner)).closed == Closed("limit", later)
 
 
 @pytest.mark.anyio

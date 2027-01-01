@@ -148,9 +148,12 @@ class ClaudeCodeProvider:
                             return
                         case "error":
                             kind = line["kind"] if line["kind"] in KINDS else "unavailable"
-                            until = _back_at(limit) if kind == "rate_limited" else None
+                            limited = kind == "rate_limited"
                             raise ProviderError(
-                                kind, f"Claude Code : {line['detail']}", until=until
+                                kind,
+                                f"Claude Code : {line['detail']}",
+                                until=_back_at(limit) if limited else None,
+                                paid=limited and bool(limit.get("overage")),
                             )
                         case _:
                             pass

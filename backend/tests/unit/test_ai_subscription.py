@@ -231,6 +231,20 @@ async def test_once_the_key_answers_it_finishes_the_message() -> None:
     assert (len(mine.calls), gate.asked) == (1, 1)
 
 
+async def test_past_the_cap_claude_may_finish_the_message_of_the_key() -> None:
+    """Il etait occupe, la cle a commence puis atteint son plafond."""
+    gate, mine, api = Gate(), claude(), key()
+    events = await ask(router(gate, mine, api, spent="3"), metered_only=True)
+    assert (text(events), api.calls) == ("Bonjour de Claude", [])
+
+
+async def test_the_paid_usage_told_as_an_error_is_noted_as_paid() -> None:
+    gate, mine = Gate(), claude()
+    mine.fail_before = ProviderError("rate_limited", "", paid=True)
+    await ask(router(gate, mine, key()))
+    assert gate.notes == [Closed("limit", None, True)]
+
+
 async def test_at_rest_a_refused_token_is_still_said_as_refused() -> None:
     gate, mine, api = Gate(), claude(), key()
     gate.state = Access(True, None, "refused")

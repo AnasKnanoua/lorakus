@@ -27,7 +27,7 @@ class MyClaudeRow(Base):
     choice: Mapped[str] = mapped_column(Text, server_default="my_claude")
     # Ce que le dernier appel a donne.
     status: Mapped[str] = mapped_column(Text, server_default="untried")
-    # Limite : l'heure du retour donnee par Anthropic. Vide : inconnue.
+    # Limite : l'heure du retour, celle d'Anthropic si elle est utilisable. Vide : inconnue.
     closed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Cet etat a deja ete dit dans le chat.

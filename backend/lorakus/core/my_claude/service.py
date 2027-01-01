@@ -115,6 +115,8 @@ class MyClaudeGate:
 
     async def failed(self, user_id: uuid.UUID, closed: Closed) -> None:
         until = self._usable(closed.until) if closed.reason == "limit" else None
+        if until is None and closed.paid:
+            until = self._clock() + PAID_RETRY
         await self._set(user_id, closed.reason, until)
 
     def _usable(self, until: datetime | None) -> datetime | None:

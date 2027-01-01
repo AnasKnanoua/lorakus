@@ -116,7 +116,8 @@ ClosedReason = Literal["limit", "refused", "down"]
 @dataclass(frozen=True)
 class Closed:
     reason: ClosedReason
-    until: datetime | None = None  # limite : l'heure du retour, si le fournisseur l'a donnee
+    until: datetime | None = None  # limite : l'heure du retour, si elle est connue
+    paid: bool = False  # limite : l'usage payant a commence, un essai se paierait
 
 
 @dataclass(frozen=True)
@@ -266,17 +267,18 @@ class ModelRouter:
         self, user_id: uuid.UUID, task: str, targets: list[str], metered_only: bool
     ) -> _Plan:
         """Ecarte l'abonnement pas choisi ou ferme, puis, plafond atteint, tout le reste."""
+        spent = await self._usage.month_cost(user_id)
+        capped = spent >= self._budget
         access = Access(chosen=False)
         if (
             self._gate is not None
-            and not metered_only
+            # Plafond franchi en cours de message : lui seul peut encore le finir.
+            and (capped or not metered_only)
             and any(self._subscription(t) for t in targets)
         ):
             access = await self._gate.access(user_id)
         if not access.chosen or access.closed is not None:
             targets = [t for t in targets if not self._subscription(t)]
-        spent = await self._usage.month_cost(user_id)
-        capped = spent >= self._budget
         if capped:
             targets = [t for t in targets if self._subscription(t)]
         if not targets:
@@ -422,7 +424,7 @@ class ModelRouter:
                 else:
                     self._breaker.failure(name)
                 if subscription and (reason := _CLOSED_BY.get(error.kind)) is not None:
-                    closed = Closed(reason, error.until)
+                    closed = Closed(reason, error.until, error.paid)
                     await self._note_failure(user_id, closed)
                 outcome = "interrupted" if emitted else "error"
                 span.set_attribute("lorakus.ai.outcome", outcome)

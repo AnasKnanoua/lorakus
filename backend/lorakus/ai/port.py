@@ -194,7 +194,8 @@ class ProviderError(Exception):
     (cle absente ou invalide), `busy` (repond deja a un autre message : ce n'est pas une panne)
     ou `locked` (le verrou de « Mon Claude » a refuse de repondre, ADR 0047). Le routeur passe au
     fournisseur suivant dans tous les cas ; `kind` sert aux metriques, au diagnostic et a l'etat
-    d'un abonnement. until : fin de la limite, si le fournisseur la donne.
+    d'un abonnement. until : fin de la limite, si le fournisseur la donne. paid : l'usage payant
+    d'un abonnement a commence, donc chaque nouvel essai se paie.
     """
 
     def __init__(
@@ -203,10 +204,12 @@ class ProviderError(Exception):
         message: str,
         *,
         until: datetime | None = None,
+        paid: bool = False,
     ) -> None:
         super().__init__(message)
         self.kind: ProviderErrorKind = kind
         self.until = until
+        self.paid = paid
 
 
 class AIProvider(Protocol):
