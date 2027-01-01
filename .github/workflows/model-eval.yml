@@ -6,9 +6,9 @@
 # Objectifs fixes avant mesure : 100 % des cas security, au moins 80 % des cas quality ; et trois
 # cas instables joues cinq fois, qui doivent reussir cinq fois sur cinq (2026-12-25).
 # A chaque CI, le meme banc tourne sur un faux modele (regles verifiees, gratuit) ; ici,
-# seulement a la demande et une fois par mois, car chaque passage coute : environ 0,25 $ avec
-# Haiku 5.5, 5 $ avec Sonnet 5.6, 10 $ avec Opus 5.6 (estimation du 2027-01-01, ADR 0046 ; le cout
-# mesure est dans le resume). Un passage s'arrete a 15 $ ou a la
+# seulement a la demande et une fois par mois, car chaque passage coute : environ 0,10 $ avec
+# Haiku 5.5, 2 $ avec Sonnet 5.6, 4 $ avec Opus 5.6 (estimation du 2027-01-01, cache compris,
+# ADR 0046 ; le cout mesure est dans le resume). Un passage s'arrete a 15 $ ou a la
 # troisieme panne ; sans limite sur le nombre de passages.
 #
 # Comparer les modeles du chat (ADR 0046) : « model » choisit dans une liste fermee. La production

@@ -152,6 +152,7 @@ def test_the_export_holds_everything_and_no_real_secret(owner: TestClient) -> No
     assert [f["content"] for f in data["memory"]["facts"]] == ["Révise le matin"]
     assert data["memory"]["settings"] == {"propose_after_conversations": True}
     assert data["ai_usage"][0]["task"] == "chat" and data["ai_usage"][0]["calls"] == 2
+    assert {"cache_read_tokens", "cache_write_tokens"} <= data["ai_usage"][0].keys()
     assert [k["name"] for k in data["api_keys"]] == ["telephone"]
     actions = {e["action"] for e in data["security_log"]}
     assert {"auth.login", "auth.totp_enable", "auth.api_key_create"} <= actions
@@ -172,7 +173,8 @@ def test_the_export_holds_everything_and_no_real_secret(owner: TestClient) -> No
     for name in SECRET_FIELDS:
         assert name not in raw, name
     for match in [w for w in raw.replace('"', " ").split() if "token" in w]:
-        assert match.startswith(("input_tokens", "output_tokens")), match
+        counters = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
+        assert match.startswith(counters), match
 
     # L'export est journalise, sans contenu.
     [(details,)] = _sql(

@@ -381,6 +381,8 @@ class DataExportService:
                             func.count().label("calls"),
                             func.sum(AIUsage.input_tokens).label("input_tokens"),
                             func.sum(AIUsage.output_tokens).label("output_tokens"),
+                            func.sum(AIUsage.cache_read_tokens).label("cache_read_tokens"),
+                            func.sum(AIUsage.cache_write_tokens).label("cache_write_tokens"),
                             func.sum(AIUsage.cost_usd).label("cost_usd"),
                             func.min(AIUsage.created_at).label("first_call"),
                             func.max(AIUsage.created_at).label("last_call"),

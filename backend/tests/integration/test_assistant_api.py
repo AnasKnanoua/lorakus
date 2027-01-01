@@ -151,6 +151,7 @@ def test_first_conversation_end_to_end(owner: TestClient) -> None:
     _, request = provider.calls[0]
     assert request.system.startswith("Tu es Lorakus,")
     assert [(m.role, m.content) for m in request.messages] == [("user", "Salut, tu es la ?")]
+    assert request.cache is True  # le chat seulement (ADR 0046)
 
 
 def test_following_messages_carry_the_history(owner: TestClient) -> None:

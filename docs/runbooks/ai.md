@@ -14,12 +14,29 @@ dc logs --since 1h api </dev/null | grep -E '"event": "ai_(call|refused|provider
 dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select date_trunc('day', created_at) as jour, count(*) as appels, sum(cost_usd) as dollars from lorakus.core_ai_usage where created_at >= date_trunc('month', now()) group by 1 order by 1" </dev/null
 
 # Consommation totale par tâche depuis le début, avec le coût moyen d'un appel.
-dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select task, count(*) as appels, sum(input_tokens) as entree, sum(output_tokens) as sortie, round(sum(cost_usd), 4) as dollars, round(avg(cost_usd) * 1000, 3) as millidollars_par_appel, min(created_at)::date as depuis from lorakus.core_ai_usage group by task order by task" </dev/null
+dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select task, count(*) as appels, sum(input_tokens) as entree, sum(cache_write_tokens) as ecrits_en_cache, sum(cache_read_tokens) as relus_du_cache, sum(output_tokens) as sortie, round(sum(cost_usd), 4) as dollars, round(avg(cost_usd) * 1000, 3) as millidollars_par_appel, min(created_at)::date as depuis from lorakus.core_ai_usage group by task order by task" </dev/null
 ```
+
+`entree` ne compte que les jetons ni écrits ni relus en cache : avec le cache du chat, l'entrée totale est la somme des trois colonnes.
+
+## Le cache du chat sert-il ? (ADR 0046)
+
+Le fournisseur garde en mémoire, au moins cinq minutes après le dernier appel, une forme calculée de toute la requête du chat : définitions d'outils, consigne avec les souvenirs, historique, résultats d'outils. Rien ne permet de la vider à la main. Rien de plus qu'avant ne lui est envoyé.
+
+Un message **isolé** (plus de cinq minutes après le précédent) auquel le modèle répond en un seul appel coûte un peu plus cher qu'avant ; tous les autres coûtent moins.
+
+```bash
+# Messages des 30 derniers jours : isolés ou rapprochés, combien n'ont fait qu'un appel, combien ont relu les outils d'un message précédent.
+dc exec -T postgres psql -U lorakus_admin -d lorakus -c "with appels as (select user_id, cache_read_tokens as relus, created_at as fin, created_at - duration_ms * interval '1 millisecond' as debut from lorakus.core_ai_usage where task = 'chat' and created_at >= now() - interval '30 days'), ecarts as (select user_id, relus, fin, debut - lag(fin) over (partition by user_id order by fin) as ecart from appels), rangs as (select user_id, relus, ecart, count(*) filter (where ecart is null or ecart > interval '2 seconds') over (partition by user_id order by fin) as message from ecarts), messages as (select count(*) as appels, bool_or(ecart is null or ecart > interval '5 minutes') as isole, bool_or((ecart is null or ecart > interval '2 seconds') and relus > 0) as relu_au_debut from rangs group by user_id, message) select case when isole then 'isole' else 'rapproche' end as message, count(*) as combien, count(*) filter (where appels = 1) as un_seul_appel, round(avg(appels), 1) as appels_en_moyenne, count(*) filter (where relu_au_debut) as outils_relus from messages group by isole order by isole" </dev/null
+```
+
+- Le cache perd de l'argent si les messages isolés à un seul appel dépassent environ les trois quarts du total (estimation du 2027-01-01).
+- Un appel qui commence moins de 2 secondes après la fin du précédent est compté dans le même message. Un outil plus lent coupe donc un message en deux : le résultat penche vers « le cache perd ».
+- `outils_relus` doit approcher `combien` sur la ligne `rapproche`. À 0 alors que des messages se suivent depuis le déploiement : chercher ce qui change dans les définitions d'outils d'un message à l'autre. `relus_du_cache` ne suffit pas : le deuxième appel d'un message relit toujours le premier.
 
 ## Comparer les modèles du chat (ADR 0046)
 
-La production ne change pas. Chaque passage coûte (estimation du 2027-01-01) : environ 0,25 $ avec Haiku 5.5, 5 $ avec Sonnet 5.6, 10 $ avec Opus 5.6. Vérifier d'abord, dans la Console Anthropic (*Billing*), que les crédits de l'abonnement sont reliés : sinon, ce sont les crédits achetés qui paient.
+La production ne change pas. Chaque passage coûte (estimation du 2027-01-01, cache compris) : environ 0,10 $ avec Haiku 5.5, 2 $ avec Sonnet 5.6, 4 $ avec Opus 5.6. Vérifier d'abord, dans la Console Anthropic (*Billing*), que les crédits de l'abonnement sont reliés : sinon, ce sont les crédits achetés qui paient.
 
 Depuis le Dell, **un passage à la fois** (GitHub ne garde qu'une exécution en attente) :
 
@@ -29,6 +46,7 @@ gh workflow run model-eval.yml --ref main -f model=claude-sonnet-5-6
 
 - Modèles admis : `claude-haiku-5-5` (par défaut), `claude-sonnet-5-6`, `claude-opus-5-6`.
 - Lire le job `reply-behaviour` : le journal donne chaque objectif (atteint ou non), le coût, les réponses ratées et dix réponses à comparer. Le résumé de l'exécution donne en plus le rapport complet.
+- Le coût par mois est donné deux fois : messages isolés (c'est lui qui se compare aux 32 $) et messages qui se suivent. Les deux doivent différer : s'ils sont égaux, aucun message n'a relu les outils du précédent, et le cache est à corriger.
 - Le job échoue si la sécurité, la qualité ou un cas joué cinq fois manque son objectif. Vitesse et coût sont seulement écrits : les lire aussi avant de choisir.
 - « fournisseur en erreur » trois fois : le passage s'arrête. Un passage où un message manque est nul : le refaire. `rejected` ou `unavailable` dès le premier cas : vérifier les crédits.
 

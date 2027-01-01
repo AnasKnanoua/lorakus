@@ -16,6 +16,7 @@ from typing import Any, Final
 import anthropic
 from anthropic.types import (
     AssistantMessageParam,
+    CacheControlEphemeralParam,
     MessageParam,
     TextBlockParam,
     ThinkingConfigDisabledParam,
@@ -44,6 +45,9 @@ from lorakus.ai.port import (
 # Une seule nouvelle tentative du SDK (erreurs reseau et 5xx) : au-dela, le routeur passe
 # au repli plutot que de laisser l'utilisateur attendre.
 MAX_RETRIES: Final = 1
+# Cinq minutes, relancees a chaque lecture. Une heure couterait deux fois le prix d'entree a
+# l'ecriture (1,25 ici) : a revoir avec l'usage mesure (ADR 0046).
+CACHE: Final = CacheControlEphemeralParam(type="ephemeral")
 TIMEOUT_S: Final = 30.0
 
 
@@ -133,12 +137,20 @@ class AnthropicProvider:
         pending: dict[int, tuple[str, str, list[str]]] = {}
         extra: dict[str, Any] = {}
         if request.tools:
-            extra["tools"] = _tools(request.tools)
+            tools = extra["tools"] = _tools(request.tools)
             extra["tool_choice"] = (
                 ToolChoiceNoneParam(type="none")
                 if request.tool_choice == "none"
                 else ToolChoiceAutoParam(type="auto")
             )
+            if request.cache:
+                # Un point apres les outils : identiques d'un message a l'autre, alors que la
+                # consigne qui les suit porte l'heure et les souvenirs.
+                tools[-1]["cache_control"] = CACHE
+                if request.tool_choice == "auto":
+                    # Un point a la fin de la requete : le tour suivant de la boucle d'outils la
+                    # relit. Pas au dernier tour (`none`) : rien ne le suit.
+                    extra["cache_control"] = CACHE
         if request.reasoning == "off":
             # Accepte par Claude Haiku 5.5 a l'effort par defaut (medium) : documentation
             # « What's new in Claude Haiku 5.5 », consultee le 2026-12-13.

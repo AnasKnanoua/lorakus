@@ -118,12 +118,17 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- Cache du prompt du chat (`feat`, **déploiement** de l'API, aucune migration, aucune clé), 2027-01-01, amendement de l'ADR 0046 :
+  - Les définitions d'outils (les trois quarts de chaque appel) et les tours d'une même boucle d'outils sont relus du cache du fournisseur pendant cinq minutes. Le texte de la consigne ne change pas ; Telegram et la mémoire envoient exactement la même chose qu'avant.
+  - Gain **estimé** pour 30 messages par jour : Haiku de 2 $ à 0,60-1,70 $ par mois, Sonnet de 42 $ à 10-33 $. Un message isolé auquel le modèle répond sans outil coûte 25 % de plus à l'entrée.
+  - Jetons écrits et relus : dans le coût, le plafond, le journal `ai_call`, les traces, « Mes données » et le rapport du banc, qui juge le coût sur des messages tous isolés.
+  - **Aucun appel réel fait** : voir en production que les messages rapprochés relisent les outils (colonne `outils_relus`, `docs/runbooks/ai.md`, « Le cache du chat sert-il ? »).
 - Crédits de l'abonnement et comparaison des modèles du chat (`feat`, **sans déploiement utile** : la production ne change pas), 2027-01-01, D-AM, ADR 0046, ADR 0007 amendé :
   - « Mon Claude » est écarté après un essai hors ligne : les crédits API de l'abonnement Max donnent la même chose sans risque pour le compte d'Anas.
   - `model-eval.yml` mesure le chat avec un modèle d'une liste fermée (Haiku 5.5 par défaut, Sonnet 5.6, Opus 5.6). Le rapport donne sécurité, qualité, cas instables, premier mot, temps total, coût par message et une estimation par mois. Objectifs et règle de choix fixés avant la mesure.
-  - **Aucun appel payant fait.** Coût estimé d'un passage : Haiku 0,25 $, Sonnet 5 $, Opus 10 $.
+  - **Aucun appel payant fait.** Coût estimé d'un passage, avec le cache : Haiku 0,10 $, Sonnet 2 $, Opus 4 $.
   - **À faire par Anas** : vérifier que les deux clés (production et évaluation) sont dans la même organisation de la Console, puis y relier les crédits. Une organisation reliée ne se change plus sans le support.
-  - **Reste** : le cache des définitions d'outils (sans lui, Sonnet dépasserait sans doute l'objectif de coût), puis la mesure, puis le choix.
+  - **Reste** : la mesure, puis le choix.
 - « Partager → Lorakus » (`feat`, **déploiement** de l'interface et de Caddy, aucune migration, aucune clé), 2027-01-01, D-AL, amendement de l'ADR 0038, PR 189. **En production depuis le 2027-01-01 à 01:21 UTC** :
   - Partager, puis Lorakus : la feuille « Noter » s'ouvre déjà remplie, un appui note. Textes et liens ; ni images ni fichiers.
   - Le contenu reste sur le téléphone jusqu'à la réponse, puis est effacé ; jamais dans une adresse ni un journal.

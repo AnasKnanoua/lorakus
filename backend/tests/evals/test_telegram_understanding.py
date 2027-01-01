@@ -282,6 +282,7 @@ async def test_the_bench_path_with_the_fake_model(tmp_path: Path) -> None:
     assert "Rappel en cours : aucun." in provider.calls[6][1].messages[0].content
     # Sans raisonnement : sinon il est compte dans la limite et coupe la reponse.
     assert {request.reasoning for _, request in provider.calls} == {"off"}
+    assert not any(request.cache for _, request in provider.calls)  # le chat seulement (ADR 0046)
     _write_report(report, tmp_path / "report.json")
 
 

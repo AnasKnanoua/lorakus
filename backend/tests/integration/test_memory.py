@@ -329,6 +329,9 @@ def test_sensitive_fact_never_reaches_the_model(owner: TestClient) -> None:
         everything = request[1].system + "".join(m.content for m in request[1].messages)
         assert "traitement" not in everything
     assert "Joue aux échecs" in provider.requests("chat")[0].system
+    # Le cache sert au chat seulement (ADR 0046) : l'extraction part comme avant.
+    assert [r.cache for r in provider.requests("chat")] == [True]
+    assert [r.cache for r in provider.requests("extract")] == [False]
 
 
 def test_another_user_can_neither_see_nor_touch_the_facts(owner: TestClient) -> None:

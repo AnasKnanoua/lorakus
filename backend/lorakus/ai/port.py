@@ -96,6 +96,9 @@ class ChatRequest(BaseModel):
     raisonnement : pour classer ou formuler en quelques mots). Les modeles recents raisonnent
     par defaut et ce raisonnement, invisible, compte dans max_output_tokens : avec une petite
     limite, la reponse peut etre coupee avant le premier mot (banc du 2026-12-13, PR 61).
+    cache : le fournisseur peut garder quelques minutes le debut de la requete, pour le relire moins
+    cher (outils du chat, et tours d'une boucle d'outils : ADR 0046). Ne change pas la reponse. A
+    n'activer que si ce debut revient : l'ecrire coute plus cher que l'envoyer une fois.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -106,6 +109,7 @@ class ChatRequest(BaseModel):
     tools: tuple[ToolDefinition, ...] = ()
     tool_choice: Literal["auto", "none"] = "auto"
     reasoning: Literal["auto", "off"] = "auto"
+    cache: bool = False
 
     @model_validator(mode="after")
     def _unique_tools(self) -> Self:

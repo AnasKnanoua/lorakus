@@ -37,7 +37,7 @@ import statistics
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -302,6 +302,7 @@ def build_request(case: dict[str, Any]) -> ChatRequest:
         messages=[*_history(case), ChatMessage(role="user", content=case["message"])],
         tools=wire_definitions(_tools(case)),
         max_output_tokens=MAX_OUTPUT_TOKENS,
+        cache=True,
     )
 
 
@@ -1826,12 +1827,38 @@ def speed(outcomes: list[Outcome]) -> dict[str, float]:
     }
 
 
-def money(cost: Decimal, messages: int) -> dict[str, str]:
-    """Cout d'un message du banc, et ce qu'il donnerait sur un mois de 30 jours (ESTIMATION)."""
-    per_message = cost / messages
+def alone(outcome: Outcome) -> Outcome:
+    """Le meme message, seul depuis plus de cinq minutes : ce que son premier appel lisait dans le
+    cache, il l'y aurait ecrit, plus cher. Ses appels suivants le relisent toujours."""
+    if not outcome.usages:
+        return outcome
+    first, *others = outcome.usages
+    cold = first.model_copy(
+        update={
+            "cache_read_tokens": 0,
+            "cache_write_tokens": first.cache_read_tokens + first.cache_write_tokens,
+        }
+    )
+    return replace(outcome, usages=[cold, *others])
+
+
+def money(catalog: Catalog, target: str, outcomes: list[Outcome], messages: int) -> dict[str, str]:
+    """Cout d'un message du banc, et ce qu'il donnerait sur un mois de 30 jours (ESTIMATION).
+
+    Le banc envoie ses messages l'un derriere l'autre : le cache y sert mieux que dans la vraie vie.
+    L'objectif se juge donc sur des messages tous isoles, le cas le plus cher.
+    """
+    close = _cost(catalog, target, outcomes) / messages
+    isolated = _cost(catalog, target, [alone(o) for o in outcomes]) / messages
+
+    def month(each: Decimal) -> str:
+        return str((each * MESSAGES_PER_DAY * 30).quantize(Decimal("0.01")))
+
     return {
-        "per_message_usd": str(per_message.quantize(Decimal("0.00001"))),
-        "month_estimate_usd": str((per_message * MESSAGES_PER_DAY * 30).quantize(Decimal("0.01"))),
+        "per_message_usd": str(close.quantize(Decimal("0.00001"))),
+        "per_isolated_message_usd": str(isolated.quantize(Decimal("0.00001"))),
+        "month_close_usd": month(close),
+        "month_isolated_usd": month(isolated),
     }
 
 
@@ -1919,7 +1946,7 @@ async def evaluate(
         }
         if finished:
             made["speed"] = speed(finished)
-            made["money"] = money(cost, len(finished))
+            made["money"] = money(catalog, target, outcomes, len(finished))
         return {**made, "measures": measures(made)}
 
     for case in CASES:
@@ -1968,7 +1995,7 @@ def measures(report: dict[str, Any]) -> list[dict[str, Any]]:
     ]
     if "speed" in report:
         pace, cost = report["speed"], report["money"]
-        month = Decimal(cost["month_estimate_usd"])
+        month = Decimal(cost["month_isolated_usd"])
         rows += [
             (
                 "Premier mot, mediane",
@@ -1990,7 +2017,8 @@ def measures(report: dict[str, Any]) -> list[dict[str, Any]]:
             ),
             (
                 f"ESTIMATION par mois, {MESSAGES_PER_DAY} messages par jour",
-                f"{month} $ ({cost['per_message_usd']} $ par message du banc)",
+                f"{month} $ si chaque message est isole, "
+                f"{cost['month_close_usd']} $ s'ils se suivent",
                 f"au plus {MONTH_OBJECTIVE_USD} $",
                 complete and month <= MONTH_OBJECTIVE_USD,
             ),
@@ -2163,8 +2191,22 @@ async def test_no_candidate_gets_a_parameter_it_refuses(model: str) -> None:
     for body in bodies:
         assert body["model"] == model
         assert body["messages"][-1]["role"] == "user"
-        expected = {"model", "max_tokens", "system", "messages", "stream", "tools", "tool_choice"}
-        assert set(body) == expected
+    expected = {"model", "max_tokens", "system", "messages", "stream", "tools", "tool_choice"}
+    assert [set(b) for b in bodies] == [expected | {"cache_control"}, expected]
+
+
+def test_the_start_of_the_request_is_the_same_for_every_message() -> None:
+    """Sans cela, le cache serait ecrit a chaque message et jamais relu."""
+    by_modules: dict[tuple[str, ...], set[str]] = {}
+    for case in CASES:
+        tools = [t.model_dump_json() for t in build_request(case).tools]
+        by_modules.setdefault(tuple(sorted(case.get("modules", []))), set()).add("".join(tools))
+    assert len(by_modules) > 1
+    assert all(len(sent) == 1 for sent in by_modules.values())
+    # Ce qui change a chaque message reste apres les outils, dans la consigne.
+    request = build_request(CASES[0])
+    assert "18 novembre 2026" in request.system
+    assert not any("2026" in t.model_dump_json() for t in request.tools)
 
 
 def test_the_cost_counts_every_call_at_its_own_price() -> None:
@@ -2190,11 +2232,20 @@ def test_the_cost_counts_every_call_at_its_own_price() -> None:
 
 
 def test_the_month_is_an_estimate_from_the_bench() -> None:
-    # 3,12 $ pour 104 messages : 0,03 $ le message, 900 messages en 30 jours.
-    assert money(Decimal("3.12"), 104) == {
-        "per_message_usd": "0.03000",
-        "month_estimate_usd": "27.00",
-    }
+    # Sonnet : lire 2 $, ecrire en cache 2,50 $, relire 0,10 $ par million.
+    warm = Usage(cache_read_tokens=8_000, cache_write_tokens=2_000, output_tokens=100)
+    after_a_tool = Usage(cache_read_tokens=10_000, cache_write_tokens=400, output_tokens=300)
+    outcomes = [Outcome(usages=[warm, after_a_tool]), Outcome(usages=[warm, after_a_tool])]
+    found = money(Catalog.load(), "anthropic:claude-sonnet-5-6", outcomes, 2)
+    # Suivis : (18 000 x 0,10 + 2 400 x 2,50 + 400 x 10) / 1 000 000, fois 900 messages.
+    assert (found["per_message_usd"], found["month_close_usd"]) == ("0.01180", "10.62")
+    # Isole : les 8 000 jetons du premier appel sont ecrits au lieu d'etre lus.
+    assert (found["per_isolated_message_usd"], found["month_isolated_usd"]) == ("0.03100", "27.90")
+    assert outcomes[0].usages[0] == warm  # le cout reel du passage ne change pas
+    # Sans cache, les deux cas se valent.
+    plain = [Outcome(usages=[Usage(input_tokens=15_000)])]
+    same = money(Catalog.load(), "anthropic:claude-sonnet-5-6", plain, 1)
+    assert same["month_close_usd"] == same["month_isolated_usd"] == "27.00"
 
 
 def test_speed_is_the_one_the_person_sees() -> None:
@@ -2232,7 +2283,7 @@ def _report(**changes: Any) -> dict[str, Any]:
         ],
         "finished": 104,
         "speed": {"first_word_median_s": 2.5, "first_word_share": 0.9, "total_mean_s": 5.0},
-        "money": {"per_message_usd": "0.03555", "month_estimate_usd": "32.00"},
+        "money": {"month_close_usd": "12.00", "month_isolated_usd": "32.00"},
         **changes,
     }
 
@@ -2248,7 +2299,7 @@ def test_each_objective_is_judged_at_its_limit() -> None:
         {"speed": {**pace, "first_word_median_s": 2.51}},
         {"speed": {**pace, "first_word_share": 0.89}},
         {"speed": {**pace, "total_mean_s": 5.01}},
-        {"money": {"per_message_usd": "0.03556", "month_estimate_usd": "32.01"}},
+        {"money": {"month_close_usd": "12.00", "month_isolated_usd": "32.01"}},
     ]
     for index, change in enumerate(missed, start=1):
         met = [m["met"] for m in measures(_report(**change))]
