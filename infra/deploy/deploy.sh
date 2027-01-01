@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploiement de Lorakus. S'execute SUR le serveur, avec l'utilisateur deploy.
 #
-#   deploy.sh deploy COMMIT EMPREINTE_API EMPREINTE_SAUVEGARDE [EMPREINTE_WEB]
+#   deploy.sh deploy COMMIT EMPREINTE_API EMPREINTE_SAUVEGARDE [EMPREINTE_WEB [EMPREINTE_CLAUDE]]
 #                                                                met en service une version
 #   deploy.sh rollback                                           revient a la version precedente
 #   deploy.sh status                                             affiche la version en service
@@ -16,9 +16,13 @@
 # EMPREINTE_WEB (a partir de la PR 35) : image de Caddy et de l'interface. Une version sans
 #          image web (anterieure) ne demarre pas le service web (profil Compose "web").
 #
+# EMPREINTE_CLAUDE : passerelle de « Mon Claude » (ADR 0047). Seulement notee, et demarree si un jeton
+#          est installe (my-claude.sh). Elle ne fait jamais echouer ni annuler un deploiement.
+#
 # Protocole : `status` affiche LORAKUS_DEPLOY_PROTOCOL. Le workflow deploy.yml n'envoie
 # l'empreinte web qu'a un serveur dont le script la connait (protocole 2) ; sinon il deploie
-# d'abord sans elle, ce qui installe ce script, puis recommence avec elle.
+# d'abord sans elle, ce qui installe ce script, puis recommence avec elle. La ligne
+# LORAKUS_DEPLOY_CLAUDE=1 dit de meme que ce script connait l'empreinte de la passerelle.
 #
 # Deroulement d'un deploiement : sauvegarde de la base encore en service -> demarrage de la
 # nouvelle base -> migrations -> demarrage -> test de /api/health/ready. Avant la fin de la
@@ -61,6 +65,12 @@ compose_command() {
     -f "$APP/compose.yml" -f "$APP/compose.observability.yml" -f "$APP/compose.prod.yml")
   if [ -f "$HOST_COMPOSE" ]; then
     COMPOSE_CMD+=(-f "$HOST_COMPOSE")
+  fi
+  # « Mon Claude » seulement s'il est installe. Le reseau est verifie ici : l'API refuserait de
+  # demarrer sans lui. Le fichier l'est aussi : $APP peut etre sur une version anterieure.
+  if [ -s "$ROOT/claude/token/token" ] && [ -f "$APP/compose.claude-api.yml" ] \
+    && docker network inspect lorakus-claude >/dev/null 2>&1; then
+    COMPOSE_CMD+=(-f "$APP/compose.claude-api.yml")
   fi
   # Caddy seulement si la version a une image web (sinon le profil reste inactif).
   if [ -n "$(release_value "$1" LORAKUS_WEB_IMAGE)" ]; then
@@ -108,7 +118,7 @@ release_value() {
 }
 
 write_release() {
-  local file="$1" commit="$2" api="$3" backup="$4" web="${5:-}" tmp
+  local file="$1" commit="$2" api="$3" backup="$4" web="${5:-}" claude="${6:-}" tmp
   tmp=$(mktemp "$file.XXXXXX")
   {
     echo "LORAKUS_RELEASE_COMMIT=$commit"
@@ -116,6 +126,9 @@ write_release() {
     echo "LORAKUS_BACKUP_IMAGE=$backup"
     if [ -n "$web" ]; then
       echo "LORAKUS_WEB_IMAGE=$web"
+    fi
+    if [ -n "$claude" ]; then
+      echo "LORAKUS_CLAUDE_IMAGE=$claude"
     fi
     echo "LORAKUS_RELEASED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } > "$tmp"
@@ -128,7 +141,8 @@ same_release() {
     && [ "$(release_value "$1" LORAKUS_RELEASE_COMMIT)" = "$(release_value "$2" LORAKUS_RELEASE_COMMIT)" ] \
     && [ "$(release_value "$1" LORAKUS_API_IMAGE)" = "$(release_value "$2" LORAKUS_API_IMAGE)" ] \
     && [ "$(release_value "$1" LORAKUS_BACKUP_IMAGE)" = "$(release_value "$2" LORAKUS_BACKUP_IMAGE)" ] \
-    && [ "$(release_value "$1" LORAKUS_WEB_IMAGE)" = "$(release_value "$2" LORAKUS_WEB_IMAGE)" ]
+    && [ "$(release_value "$1" LORAKUS_WEB_IMAGE)" = "$(release_value "$2" LORAKUS_WEB_IMAGE)" ] \
+    && [ "$(release_value "$1" LORAKUS_CLAUDE_IMAGE)" = "$(release_value "$2" LORAKUS_CLAUDE_IMAGE)" ]
 }
 
 wait_ready() {
@@ -279,13 +293,18 @@ restore_current() {
 }
 
 cmd_deploy() {
-  local commit="${1:-}" api_digest="${2:-}" backup_digest="${3:-}" web_digest="${4:-}" web=""
+  local commit="${1:-}" api_digest="${2:-}" backup_digest="${3:-}" web_digest="${4:-}"
+  local claude_digest="${5:-}" web="" claude=""
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "commit invalide (40 caracteres hexadecimaux attendus)"
   [[ "$api_digest" =~ $DIGEST_RE ]] || fail "empreinte de l'image API invalide"
   [[ "$backup_digest" =~ $DIGEST_RE ]] || fail "empreinte de l'image de sauvegarde invalide"
   if [ -n "$web_digest" ]; then
     [[ "$web_digest" =~ $DIGEST_RE ]] || fail "empreinte de l'image web invalide"
     web="$REGISTRY/lorakus-web@$web_digest"
+  fi
+  if [ -n "$claude_digest" ]; then
+    [[ "$claude_digest" =~ $DIGEST_RE ]] || fail "empreinte de l'image de Mon Claude invalide"
+    claude="$REGISTRY/lorakus-claude@$claude_digest"
   fi
   [ -f "$ENV_FILE" ] || fail "$ENV_FILE absent : lancer d'abord infra/deploy/init-env.sh"
 
@@ -294,26 +313,27 @@ cmd_deploy() {
   checkout_commit "$commit"
   # On relance le script tel qu'il existe dans le commit deploye.
   exec "$APP/infra/deploy/deploy.sh" apply deploy "$commit" \
-    "$REGISTRY/lorakus-api@$api_digest" "$REGISTRY/lorakus-backup@$backup_digest" "$web"
+    "$REGISTRY/lorakus-api@$api_digest" "$REGISTRY/lorakus-backup@$backup_digest" "$web" "$claude"
 }
 
 cmd_rollback() {
   [ -f "$PREVIOUS" ] || fail "aucune version precedente enregistree"
-  local commit api backup web
+  local commit api backup web claude
   commit=$(release_value "$PREVIOUS" LORAKUS_RELEASE_COMMIT)
   api=$(release_value "$PREVIOUS" LORAKUS_API_IMAGE)
   backup=$(release_value "$PREVIOUS" LORAKUS_BACKUP_IMAGE)
   web=$(release_value "$PREVIOUS" LORAKUS_WEB_IMAGE)
+  claude=$(release_value "$PREVIOUS" LORAKUS_CLAUDE_IMAGE)
 
   take_lock
   say "Retour a la version precedente : commit $commit"
   checkout_commit "$commit"
-  exec "$APP/infra/deploy/deploy.sh" apply rollback "$commit" "$api" "$backup" "$web"
+  exec "$APP/infra/deploy/deploy.sh" apply rollback "$commit" "$api" "$backup" "$web" "$claude"
 }
 
 # Etape interne, lancee par deploy et rollback une fois la configuration en place.
 cmd_apply() {
-  local mode="${1:-}" commit="${2:-}" api="${3:-}" backup="${4:-}" web="${5:-}"
+  local mode="${1:-}" commit="${2:-}" api="${3:-}" backup="${4:-}" web="${5:-}" claude="${6:-}"
   [ "${LORAKUS_DEPLOY_LOCKED:-}" = "1" ] || fail "apply est une etape interne : utiliser deploy ou rollback"
   [ "$mode" = "deploy" ] || [ "$mode" = "rollback" ] || fail "mode inconnu : $mode"
 
@@ -325,7 +345,7 @@ cmd_apply() {
   "$APP/infra/deploy/init-env.sh" --generated-only "$ENV_FILE" \
     || abandon "creation des nouveaux secrets impossible"
 
-  write_release "$NEXT" "$commit" "$api" "$backup" "$web"
+  write_release "$NEXT" "$commit" "$api" "$backup" "$web" "$claude"
 
   say "Telechargement des images"
   compose "$NEXT" --profile tools pull --quiet || abandon "telechargement des images impossible"
@@ -384,6 +404,9 @@ cmd_apply() {
   fi
   say "Version en service :"
   cat "$RELEASE"
+  # Apres coup, et au mieux : l'API est deja en service, et la cle d'API repond sans la passerelle.
+  timeout 300 "$APP/infra/deploy/my-claude.sh" refresh </dev/null \
+    || say "ATTENTION : Mon Claude n'a pas ete mis a jour (voir ci-dessus). Le deploiement est reussi ; docs/runbooks/my-claude.md"
   prune_images || say "Nettoyage des anciennes images impossible (sans effet sur le deploiement)"
 }
 
@@ -415,6 +438,8 @@ cmd_compose() {
 cmd_status() {
   # Lu par deploy.yml : ce script accepte-t-il l'empreinte de l'image web ?
   echo "LORAKUS_DEPLOY_PROTOCOL=$DEPLOY_PROTOCOL"
+  # Ligne a part : changer le numero ferait croire a un ancien workflow que ce script est trop vieux.
+  echo "LORAKUS_DEPLOY_CLAUDE=1"
   if [ -f "$RELEASE" ]; then
     echo "--- en service"
     cat "$RELEASE"
@@ -434,9 +459,9 @@ cmd_ssh() {
   read -r -a words <<< "${SSH_ORIGINAL_COMMAND:-}"
   case "${words[0]:-}" in
     deploy)
-      [ "${#words[@]}" -eq 4 ] || [ "${#words[@]}" -eq 5 ] \
-        || fail "usage : deploy COMMIT EMPREINTE_API EMPREINTE_SAUVEGARDE [EMPREINTE_WEB]"
-      cmd_deploy "${words[1]}" "${words[2]}" "${words[3]}" "${words[4]:-}"
+      [ "${#words[@]}" -ge 4 ] && [ "${#words[@]}" -le 6 ] \
+        || fail "usage : deploy COMMIT EMPREINTE_API EMPREINTE_SAUVEGARDE [EMPREINTE_WEB [EMPREINTE_CLAUDE]]"
+      cmd_deploy "${words[1]}" "${words[2]}" "${words[3]}" "${words[4]:-}" "${words[5]:-}"
       ;;
     rollback)
       [ "${#words[@]}" -eq 1 ] || fail "usage : rollback"
@@ -464,7 +489,7 @@ main() {
     alert-test) cmd_alert_test ;;
     compose) cmd_compose "$@" ;;
     ssh) cmd_ssh ;;
-    *) fail "usage : deploy.sh deploy COMMIT EMPREINTE_API EMPREINTE_SAUVEGARDE [EMPREINTE_WEB] | rollback | status | backup | alert-test | compose ..." ;;
+    *) fail "usage : deploy.sh deploy COMMIT EMPREINTE_API EMPREINTE_SAUVEGARDE [EMPREINTE_WEB [EMPREINTE_CLAUDE]] | rollback | status | backup | alert-test | compose ..." ;;
   esac
 }
 

@@ -35,15 +35,15 @@ ALLOWED = {
 }
 
 
-# Dans un fichier a part, pas encore dans la pile de production.
-NOT_IN_PRODUCTION = {"LORAKUS_CLAUDE_GATEWAY_URL"}
+# Dans compose.claude-api.yml, ajoute par deploy.sh quand la passerelle est installee.
+NOT_ALWAYS = {"LORAKUS_CLAUDE_GATEWAY_URL"}
 
 
 def _services() -> dict[str, Any]:
     return yaml.safe_load(COMPOSE.read_text("utf-8"))["services"]
 
 
-@pytest.mark.parametrize("secret", sorted(ALLOWED.keys() - NOT_IN_PRODUCTION))
+@pytest.mark.parametrize("secret", sorted(ALLOWED.keys() - NOT_ALWAYS))
 def test_secret_reaches_only_its_services(secret: str) -> None:
     receivers = {
         name
@@ -51,6 +51,13 @@ def test_secret_reaches_only_its_services(secret: str) -> None:
         if secret in (service.get("environment") or {})
     }
     assert receivers == ALLOWED[secret]
+
+
+def test_the_api_knows_the_gateway_only_by_its_own_file() -> None:
+    """Sinon l'API en chercherait une sur un serveur qui n'en a pas."""
+    for path in COMPOSE.parent.glob("compose*.yml"):
+        named = "LORAKUS_CLAUDE_GATEWAY_URL" in path.read_text("utf-8")
+        assert named == (path.name == "compose.claude-api.yml"), path.name
 
 
 @pytest.mark.parametrize(
@@ -89,23 +96,46 @@ def test_my_claude_sees_neither_the_database_nor_any_key() -> None:
         "NO_PROXY": "127.0.0.1",
     }
     assert "environment" not in services["claude-proxy"]
-    for name in ("claude", "claude-proxy"):
-        assert "env_file" not in services[name] and "ports" not in services[name]
-        assert services[name]["read_only"] and services[name]["cap_drop"] == ["ALL"]
-    # Le jeton : un fichier, pour la passerelle seule.
-    assert [n for n, s in services.items() if "secrets" in s] == ["claude"]
-    # Chacun ne voit que son voisin, et seul le mandataire sort.
+    for name, service in services.items():
+        assert "env_file" not in service and "ports" not in service, name
+        assert service["read_only"] and service["cap_drop"] == ["ALL"], name
+        # Les services d'un instant ne demarrent jamais avec les autres.
+        assert ("tools" in service.get("profiles", [])) == (name not in {"claude", "claude-proxy"})
+    # Le jeton : un fichier, pour la passerelle seule. Le programme : la passerelle et la connexion.
+    mounts = {
+        name: [v["target"] for v in service.get("volumes", []) if isinstance(v, dict)]
+        for name, service in services.items()
+    }
+    assert mounts == {
+        "claude": ["/opt/claude", "/run/claude"],
+        "claude-login": ["/opt/claude"],
+        "claude-proxy": [],
+        "claude-login-proxy": [],
+        "claude-bench": [],
+    }
+    # Le jeton s'affiche a la connexion : aucun journal ne doit le garder.
+    assert services["claude-login"]["logging"] == {"driver": "none"}
+    # Chacun ne voit que son voisin, et seuls les mandataires sortent.
     assert {n: s["networks"] for n, s in services.items()} == {
-        "api": ["claude"],
-        "claude": ["claude", "claude-proxy"],
-        "claude-proxy": ["claude-proxy", "claude-out"],
+        "claude": ["claude", "proxy"],
+        "claude-proxy": ["proxy", "out"],
+        "claude-login": ["login"],
+        "claude-login-proxy": ["login", "out"],
+        "claude-bench": ["claude"],
     }
     closed = {
         "internal": True,
         # Sans cela, la machine hote reste joignable par l'adresse du pont.
         "driver_opts": {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"},
     }
-    assert networks == {"claude": closed, "claude-proxy": closed, "claude-out": None}
+    assert networks == {
+        "claude": {**closed, "name": "lorakus-claude"},
+        "proxy": closed,
+        "login": closed,
+        "out": None,
+    }
+    # Un projet a part : aucun deploiement de l'API ne l'arrete, aucune de ses pannes ne le bloque.
+    assert stack["name"] == "lorakus-claude"
 
 
 def test_my_claude_uses_the_same_python_as_the_api() -> None:

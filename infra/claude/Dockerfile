@@ -7,7 +7,7 @@ FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf107
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin claude
 WORKDIR /app
-COPY --chmod=0444 gateway.py lock.py proxy.py ./
+COPY --chmod=0444 check.py gateway.py lock.py proxy.py ./
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001
 EXPOSE 8080

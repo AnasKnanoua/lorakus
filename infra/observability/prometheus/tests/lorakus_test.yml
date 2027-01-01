@@ -435,6 +435,164 @@ tests:
               description: Au moins 3 appels IA en echec et aucun reussi en 15 minutes. L'assistant repond par son message de secours.
               runbook_url: https://github.com/AnasKnanoua/lorakus/blob/main/docs/runbooks/ai.md#lorakusaiproviderfailing
 
+  - name: Mon Claude pas installe, aucune serie, aucune alerte
+    interval: 1m
+    input_series:
+      - series: 'up{job="lorakus-api", instance="api:9464"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LorakusMyClaudeTokenRefused
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: LorakusMyClaudeTokenExpiring
+        exp_alerts: []
+
+  - name: Mon Claude en bon etat, une panne isolee et un redemarrage (pas d'alerte)
+    interval: 1m
+    input_series:
+      - series: 'lorakus_my_claude_up{job="lorakus-api", instance="api:9464"}'
+        values: '1x10 0x4 1x20'
+      - series: 'lorakus_my_claude_token_refused{job="lorakus-api", instance="api:9464"}'
+        values: '0x10 _x4 0x20'
+      - series: 'lorakus_my_claude_failures{job="lorakus-api", instance="api:9464"}'
+        values: '0 1 2x14 0x25'
+      - series: 'lorakus_my_claude_token_timestamp_seconds{job="lorakus-api", instance="api:9464"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: LorakusMyClaudeTokenRefused
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: LorakusMyClaudeTokenExpiring
+        exp_alerts: []
+
+  - name: Jeton de Mon Claude refuse
+    interval: 1m
+    input_series:
+      - series: 'lorakus_my_claude_up{job="lorakus-api", instance="api:9464"}'
+        values: '1x30'
+      - series: 'lorakus_my_claude_token_refused{job="lorakus-api", instance="api:9464"}'
+        values: '0 0 1x20 0x5'
+      - series: 'lorakus_my_claude_failures{job="lorakus-api", instance="api:9464"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LorakusMyClaudeTokenRefused
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: LorakusMyClaudeTokenRefused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: ai
+              job: lorakus-api
+              instance: api:9464
+            exp_annotations:
+              summary: Claude refuse le jeton de Mon Claude
+              description: Anthropic a refuse le jeton (expire, revoque ou abonnement change). La cle API repond a la place. A refaire - my-claude.sh connect.
+              runbook_url: https://github.com/AnasKnanoua/lorakus/blob/main/docs/runbooks/my-claude.md#lorakusmyclaudetokenrefused
+      - eval_time: 20m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: LorakusMyClaudeTokenRefused
+        exp_alerts: []
+
+  - name: Passerelle de Mon Claude muette
+    interval: 1m
+    input_series:
+      - series: 'lorakus_my_claude_up{job="lorakus-api", instance="api:9464"}'
+        values: '1 1 0x20 1x5'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: ai
+              job: lorakus-api
+              instance: api:9464
+            exp_annotations:
+              summary: Mon Claude ne repond plus
+              description: La passerelle est muette depuis 10 minutes, ou au moins trois messages de suite sont restes sans reponse. La cle API repond a la place.
+              runbook_url: https://github.com/AnasKnanoua/lorakus/blob/main/docs/runbooks/my-claude.md#lorakusmyclaudesilent
+      - eval_time: 25m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts: []
+
+  - name: Passerelle debout mais messages sans reponse
+    interval: 1m
+    input_series:
+      - series: 'lorakus_my_claude_up{job="lorakus-api", instance="api:9464"}'
+        values: '1x30'
+      - series: 'lorakus_my_claude_failures{job="lorakus-api", instance="api:9464"}'
+        values: '1 2 3x20 0x5'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: ai
+              job: lorakus-api
+              instance: api:9464
+            exp_annotations:
+              summary: Mon Claude ne repond plus
+              description: La passerelle est muette depuis 10 minutes, ou au moins trois messages de suite sont restes sans reponse. La cle API repond a la place.
+              runbook_url: https://github.com/AnasKnanoua/lorakus/blob/main/docs/runbooks/my-claude.md#lorakusmyclaudesilent
+      - eval_time: 25m
+        alertname: LorakusMyClaudeSilent
+        exp_alerts: []
+
+  # promtool part de l'instant 0 : un jeton saisi il y a N jours a une date negative.
+  - name: Jeton de Mon Claude de 334 jours (pas d'alerte)
+    interval: 1m
+    input_series:
+      - series: 'lorakus_my_claude_token_timestamp_seconds{job="lorakus-api", instance="api:9464"}'
+        values: '-28857600+0x60'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LorakusMyClaudeTokenExpiring
+        exp_alerts: []
+
+  - name: Jeton de Mon Claude de plus de 335 jours, puis remplace
+    interval: 1m
+    input_series:
+      - series: 'lorakus_my_claude_token_timestamp_seconds{job="lorakus-api", instance="api:9464"}'
+        values: '-28944000+0x20 0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LorakusMyClaudeTokenExpiring
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: ai
+              job: lorakus-api
+              instance: api:9464
+            exp_annotations:
+              summary: Le jeton de Mon Claude expire dans moins d'un mois
+              description: Il a ete saisi il y a plus de 335 jours et dure un an. Le remplacer avant - my-claude.sh connect.
+              runbook_url: https://github.com/AnasKnanoua/lorakus/blob/main/docs/runbooks/my-claude.md#lorakusmyclaudetokenexpiring
+      - eval_time: 30m
+        alertname: LorakusMyClaudeTokenExpiring
+        exp_alerts: []
+
   - name: Echecs ponctuels avec des reussites (pas d'alerte)
     interval: 1m
     input_series:

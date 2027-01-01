@@ -37,6 +37,7 @@ Le message d'erreur dit à quelle étape le déploiement s'est arrêté, et donc
 | `un autre deploiement est deja en cours` | Verrou tenu par un déploiement ou une sauvegarde | Inchangé |
 | `le commit … n'appartient pas a la branche main` | Déploiement lancé hors de `main` | Inchangé |
 | `telechargement des images impossible` | GHCR injoignable, ou paquet redevenu privé | Inchangé |
+| `ATTENTION : Mon Claude n'a pas ete mis a jour`, ou l'avertissement `Image de Mon Claude introuvable` | La passerelle seule est en cause ([my-claude](my-claude.md)) | **Nouvelle version en service** : ce n'est pas un échec |
 | `sauvegarde impossible : deploiement annule` | Sauvegarde avant migration en échec : [backup-failed](backup-failed.md). Elle se fait sur la base encore en service, avant tout changement | Inchangé |
 | `la base de la version en service n'est pas en bon etat` | PostgreSQL était déjà arrêté ou en panne avant le déploiement ; son état et ses erreurs fatales sont affichés au-dessus | **Déjà en panne**, nouvelle version non démarrée |
 | `est reste sur la nouvelle configuration` | La copie du dépôt n'a pas pu revenir sur la version en service (disque plein, par exemple) | Dit par le début du message. Ne lancer **aucune** commande `dc` ni sauvegarde avant l'action 5 |

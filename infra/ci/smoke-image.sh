@@ -4,12 +4,13 @@
 #   smoke-image.sh api    IMAGE ARCH    demarre l'API et l'interroge
 #   smoke-image.sh backup IMAGE ARCH    verifie les outils de sauvegarde
 #   smoke-image.sh web    IMAGE ARCH    demarre Caddy (certificat local) et verifie l'interface
+#   smoke-image.sh claude IMAGE ARCH    verifie la passerelle, et que Claude Code n'y est pas
 # ARCH vaut amd64 ou arm64.
 set -euo pipefail
 
-KIND="${1:?usage: smoke-image.sh api|backup|web IMAGE ARCH}"
-IMAGE="${2:?usage: smoke-image.sh api|backup|web IMAGE ARCH}"
-ARCH="${3:?usage: smoke-image.sh api|backup|web IMAGE ARCH}"
+KIND="${1:?usage: smoke-image.sh api|backup|web|claude IMAGE ARCH}"
+IMAGE="${2:?usage: smoke-image.sh api|backup|web|claude IMAGE ARCH}"
+ARCH="${3:?usage: smoke-image.sh api|backup|web|claude IMAGE ARCH}"
 
 # Memes protections que dans compose.yml : si l'image ne les supporte pas, on le voit ici.
 HARDENING=(--read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:size=16m)
@@ -142,11 +143,27 @@ smoke_web() {
   echo "Interface et redirection : OK"
 }
 
+smoke_claude() {
+  # Le depot et ses images sont publics : y mettre Claude Code serait le redistribuer (ADR 0047).
+  # Rien d'aussi gros n'a de raison d'etre la.
+  local large
+  large=$(docker run --rm --user 0 --entrypoint find "$IMAGE" / -xdev -type f -size +50M) \
+    || fail "image illisible"
+  [ -z "$large" ] || fail "fichier trop gros pour la passerelle : $large"
+  [ "$(docker run --rm "${HARDENING[@]}" --entrypoint id "$IMAGE" -u)" = "10001" ] \
+    || fail "la passerelle ne tourne pas avec l'uid 10001"
+  docker run --rm "${HARDENING[@]}" "$IMAGE" python -c \
+    'import sys; sys.path.insert(0, "/app"); import check, gateway, lock, proxy' \
+    || fail "programme de la passerelle incomplet"
+  echo "Passerelle sans Claude Code, sans droit : OK"
+}
+
 case "$KIND" in
   api) smoke_api ;;
   backup) smoke_backup ;;
   web) smoke_web ;;
-  *) fail "type inconnu : $KIND (attendu : api, backup ou web)" ;;
+  claude) smoke_claude ;;
+  *) fail "type inconnu : $KIND (attendu : api, backup, web ou claude)" ;;
 esac
 
 echo "Image $IMAGE ($ARCH) : verifications reussies"

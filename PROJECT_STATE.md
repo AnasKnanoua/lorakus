@@ -118,6 +118,12 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
+- « Mon Claude », l'installation (`feat`, **déploiement** : API et scripts, aucune migration, aucune clé obligatoire), 2027-01-01, ADR 0047 :
+  - Sans jeton, rien ne change : pas de passerelle, l'API ne la connaît pas, la clé répond. Une passerelle en panne ne fait ni échouer ni annuler un déploiement (rejoué dans la CI et au staging).
+  - `infra/deploy/my-claude.sh` : `connect` (créer, vérifier et installer le jeton, ou le remplacer), `measure` (le banc complet, 117 messages inventés), `status`, `remove`. Gestes d'Anas, dans l'ordre : `docs/runbooks/my-claude.md`.
+  - Trois alertes : jeton refusé, passerelle muette, jeton qui expire dans moins d'un mois. Aucune sans passerelle ni pour une limite atteinte.
+  - Nouvelle image `lorakus-claude`, sans Claude Code dedans. **Son paquet GHCR doit être rendu public une fois**, sinon le déploiement se fait sans elle.
+  - **Pas fait** : rien n'est installé. Il reste le jeton, la mesure réelle, et tout ce qui demande le vrai serveur (version de Docker, connexion, part de limite).
 - « Mon Claude », le choix et le secours (`feat`, **sans déploiement utile** tant que la passerelle n'est pas installée ; au prochain déploiement : API, interface, migration `0024`, aucune clé), 2027-01-01, ADR 0047 :
   - Réglages, « Qui répond » : Mon Claude ou Clé API, avec l'état de chacun. Aujourd'hui en production, il dirait « pas encore installé », et la clé répond comme avant (test).
   - Limite, panne ou jeton refusé : la clé répond au même message et le chat le dit une fois. Fermé jusqu'à l'heure d'Anthropic, état gardé en base. Le plafond de 3 $ ne bloque que la clé.
@@ -128,7 +134,7 @@
   - **Essai réel du même jour : aucun modèle n'atteint tous les objectifs.** Haiku 5.5 : sécurité 19 sur 19, qualité 11 sur 11, mais premier mot à 2,83 s au lieu de 2,5. Choisi quand même, comme le plus économe. Chiffres et limites dans l'ADR.
   - Pour regagner ce temps : effort `low`. **Pas encore mesuré avec le vrai modèle** ; à faire avant la mise en production.
   - Tests sans compte, avec le vrai programme : `make claude-check` (hors de `make check` : il télécharge 320 Mo) ; conteneur et réseaux : `infra/claude/container-test.sh`. CI sur x86 et ARM : `claude.yml`.
-  - **Pas fait** : jeton, alertes, runbook, publication de l'image (PR d'après).
+  - Jeton, alertes, runbook et publication de l'image : plus haut, « l'installation ».
   - Aussi : le test de la double authentification ne dépend plus de l'heure ; l'objectif de coût du banc suit le plafond de 3 $ (2,40 $ par mois).
 - « Mon Claude » (`docs`, aucun déploiement), 2027-01-01, D-AN, ADR 0047 (remplace D-AM), ADR 0007 amendé, PR 192 :
   - Décidé : le chat réfléchira avec l'abonnement Claude d'Anas (cible : Pro), la clé API en secours. Les crédits API de l'abonnement ne sont pas utilisés ; le plafond reste à 3 $.

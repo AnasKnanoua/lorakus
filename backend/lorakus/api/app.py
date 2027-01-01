@@ -48,6 +48,7 @@ from lorakus.core.tools.spec import ToolPorts
 from lorakus.db.database import Database
 from lorakus.observability.logging import configure_logging
 from lorakus.observability.metrics import start_metrics_server
+from lorakus.observability.my_claude import watch_my_claude
 from lorakus.observability.request_context import RequestContextMiddleware
 from lorakus.observability.telemetry import (
     configure_telemetry,
@@ -63,6 +64,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     settings = get_settings()
     if settings.metrics_port is not None:
         start_metrics_server(settings.metrics_port)
+        if settings.claude_gateway_url:
+            watch_my_claude(settings.claude_gateway_url)
     database = Database.connect(settings)
     app.state.database = database
     if app.state.telemetry is not None:

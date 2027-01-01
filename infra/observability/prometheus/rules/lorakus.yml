@@ -379,6 +379,46 @@ groups:
           description: Plusieurs reponses de l'heure ecoulee sont vides ou refusees par le modele. Leur raison de fin est dans les journaux de l'API (assistant_reply_empty).
           runbook_url: https://github.com/AnasKnanoua/lorakus/blob/main/docs/runbooks/ai.md#lorakusassistantemptyreplies
 
+  # « Mon Claude » (ADR 0047). Ces series n'existent que si la passerelle est installee : sans elle,
+  # aucune alerte. Une limite atteinte n'en est pas une : c'est l'usage normal d'un abonnement.
+  - name: lorakus-my-claude
+    rules:
+      - alert: LorakusMyClaudeTokenRefused
+        expr: lorakus_my_claude_token_refused == 1
+        for: 1m
+        labels:
+          severity: warning
+          component: ai
+        annotations:
+          summary: Claude refuse le jeton de Mon Claude
+          description: Anthropic a refuse le jeton (expire, revoque ou abonnement change). La cle API repond a la place. A refaire - my-claude.sh connect.
+          runbook_url: https://github.com/AnasKnanoua/lorakus/blob/main/docs/runbooks/my-claude.md#lorakusmyclaudetokenrefused
+
+      # Deux pannes differentes, la meme suite : la passerelle ne repond plus du tout, ou elle repond
+      # mais ses messages echouent (mandataire arrete, Claude Code casse, Anthropic en panne).
+      - alert: LorakusMyClaudeSilent
+        expr: lorakus_my_claude_up == 0 or lorakus_my_claude_failures >= 3
+        for: 10m
+        labels:
+          severity: warning
+          component: ai
+        annotations:
+          summary: Mon Claude ne repond plus
+          description: La passerelle est muette depuis 10 minutes, ou au moins trois messages de suite sont restes sans reponse. La cle API repond a la place.
+          runbook_url: https://github.com/AnasKnanoua/lorakus/blob/main/docs/runbooks/my-claude.md#lorakusmyclaudesilent
+
+      # Un an (documentation de claude setup-token), moins 30 jours.
+      - alert: LorakusMyClaudeTokenExpiring
+        expr: time() - lorakus_my_claude_token_timestamp_seconds > 335 * 86400
+        for: 10m
+        labels:
+          severity: warning
+          component: ai
+        annotations:
+          summary: Le jeton de Mon Claude expire dans moins d'un mois
+          description: Il a ete saisi il y a plus de 335 jours et dure un an. Le remplacer avant - my-claude.sh connect.
+          runbook_url: https://github.com/AnasKnanoua/lorakus/blob/main/docs/runbooks/my-claude.md#lorakusmyclaudetokenexpiring
+
   # Exposition publique (PR 35) : Caddy, limites par utilisateur, controle d'origine.
   # La cible lorakus-web n'existe qu'en production (prometheus/production/web.yml).
   - name: lorakus-web

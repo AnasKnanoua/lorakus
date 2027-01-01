@@ -119,6 +119,7 @@ jobs:
           backup=$(sed -n 's/^BACKUP_DIGEST=//p' images.env)
           web_commit=$(sed -n 's/^WEB_IMAGE_COMMIT=//p' images.env)
           web=$(sed -n 's/^WEB_DIGEST=//p' images.env)
+          claude=$(sed -n 's/^CLAUDE_DIGEST=//p' images.env)
           {
             echo "### Version deployee"
             echo "Configuration : ${GITHUB_SHA}"
@@ -129,6 +130,8 @@ jobs:
             echo "lorakus-backup@${backup}"
             echo
             echo "lorakus-web@${web}"
+            echo
+            echo "lorakus-claude@${claude:-introuvable (deploiement sans elle)}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Preparer la connexion SSH (empreinte du serveur verifiee)
@@ -159,17 +162,22 @@ jobs:
               full="deploy ${GITHUB_SHA} ${API_DIGEST} ${BACKUP_DIGEST} ${WEB_DIGEST}"
               # Le serveur execute son propre deploy.sh. Avant la PR 35, ce script refuse une
               # quatrieme empreinte : on deploie d'abord sans l'image web (ce qui installe le
-              # nouveau script), puis on recommence avec elle. Ensuite, un seul passage.
+              # nouveau script), puis on recommence avec elle. Ensuite, un seul passage. De meme
+              # pour la passerelle de « Mon Claude », facultative : absente, on deploie sans elle.
               status=$(remote status)
               if grep -qx 'LORAKUS_DEPLOY_PROTOCOL=2' <<<"$status"; then
-                remote "$full"
+                if [ -n "${CLAUDE_DIGEST:-}" ] && ! grep -qx 'LORAKUS_DEPLOY_CLAUDE=1' <<<"$status"; then
+                  echo "::notice::Script de deploiement anterieur a Mon Claude : deploiement en deux passages"
+                  remote "$full"
+                fi
+                remote "$full${CLAUDE_DIGEST:+ $CLAUDE_DIGEST}"
               else
                 echo "::notice::Script de deploiement anterieur a l'image web : deploiement en deux passages"
                 remote "deploy ${GITHUB_SHA} ${API_DIGEST} ${BACKUP_DIGEST}"
                 status=$(remote status)
                 grep -qx 'LORAKUS_DEPLOY_PROTOCOL=2' <<<"$status" \
                   || { echo "Le serveur n'a toujours pas le nouveau script" >&2; exit 1; }
-                remote "$full"
+                remote "$full${CLAUDE_DIGEST:+ $CLAUDE_DIGEST}"
               fi
               ;;
             rollback) remote rollback ;;

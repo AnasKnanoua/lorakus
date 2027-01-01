@@ -1,4 +1,5 @@
 *
+!check.py
 !gateway.py
 !lock.py
 !proxy.py

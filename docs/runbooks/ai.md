@@ -2,7 +2,7 @@
 
 Le chat passe par le `ModelRouter` (`backend/lorakus/ai/router.py`). Quand l'IA ne peut pas répondre, l'assistant envoie un **message de secours** fixe : l'utilisateur n'est jamais laissé sans réponse et son message est toujours enregistré. Ces alertes ne sont donc jamais critiques ; elles disent que les réponses se dégradent ou que l'argent part plus vite que prévu.
 
-Session et raccourci `dc` : voir [README](README.md#session).
+Session et raccourci `dc` : voir [README](README.md#session). La passerelle de l'abonnement Claude a son propre runbook : [« Mon Claude »](my-claude.md).
 
 ## Commandes utiles
 

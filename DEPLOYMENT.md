@@ -45,9 +45,11 @@ Avec la valeur `2`, Oracle ne met plus `/etc/hosts` à jour : y corriger l'alias
 
 ## 3. Images publiées
 
-Le workflow `publish.yml` construit les images API et sauvegarde sur une machine de chaque architecture (amd64 et arm64), les teste (`infra/ci/smoke-image.sh`), les analyse avec Trivy, puis, sur `main` uniquement, les publie sur GHCR et les réunit sous l'étiquette `sha-<commit>`. L'empreinte (`@sha256:…`) de chaque image figure dans le résumé de l'exécution.
+Le workflow `publish.yml` construit les images (API, sauvegarde, web et passerelle de « Mon Claude ») sur une machine de chaque architecture (amd64 et arm64), les teste (`infra/ci/smoke-image.sh`), les analyse avec Trivy, puis, sur `main` uniquement, les publie sur GHCR et les réunit sous l'étiquette `sha-<commit>`. L'empreinte (`@sha256:…`) de chaque image figure dans le résumé de l'exécution.
 
-- Les deux paquets GHCR sont **publics** (réglage irréversible) : le serveur les télécharge sans identifiant.
+- Les paquets GHCR sont **publics** (réglage irréversible) : le serveur les télécharge sans identifiant.
+- Aucune image n'est signée : c'est l'empreinte, lue sur GHCR au moment du déploiement puis imposée au serveur, qui dit laquelle tourne.
+- `lorakus-claude` ne contient pas Claude Code (le test de fumée le vérifie) : il serait redistribué. Le serveur le télécharge chez Anthropic, à une version épinglée, signature et somme vérifiées. Cette image est facultative : si elle manque, le déploiement se fait sans elle, avec un avertissement.
 - Une image n'est republiée que si son code change ; le déploiement prend le dernier commit de `main` qui a touché ces chemins.
 - L'image de l'API contient le modèle d'embeddings (`/app/models/multilingual-e5-small`, environ 135 Mo de plus, ADR 0007) : il est téléchargé à la construction et vérifié par SHA-256, puis le test de fumée le charge et affiche sa mémoire et sa latence sur chaque architecture (journal du job, étape du test de fumée).
 - Première publication d'une **nouvelle** image : les jobs amd64 et arm64 peuvent créer le paquet en même temps et l'un est refusé (`denied`). Relancer le job échoué (`gh run rerun <id> --failed`) suffit.
@@ -63,6 +65,8 @@ make deploy          # ou make rollback, make prod-status (gh workflow run deplo
 `deploy.sh` désigne la configuration par un commit de `main` (copie du dépôt dans `/opt/lorakus/app`) et le code par l'empreinte des images. Séquence : vérification que le commit appartient à `main` → téléchargement des images → sauvegarde de la base (sauf au premier déploiement) → migrations → démarrage de tous les services → test de `/api/health/ready`. Si une étape échoue après le téléchargement, la version précédente est remise en service automatiquement.
 
 Fichiers sur le serveur, dans `/opt/lorakus` : `.env` (secrets, 600, créé par `infra/deploy/init-env.sh`), `release.env` (version en service), `release.previous.env` (version précédente), `app/` (copie du dépôt).
+
+« Mon Claude » (ADR 0047) est un projet Docker Compose à part, `lorakus-claude`. `deploy.sh` le met à jour **après** avoir mis la nouvelle version en service, seulement si un jeton est installé (`/opt/lorakus/claude/token/token`), et au mieux : une panne de la passerelle donne une ligne « ATTENTION », jamais un échec ni un retour arrière. L'API ne reçoit son adresse (`compose.claude-api.yml`) que si le jeton et le réseau existent. Installation et jeton : [runbook](docs/runbooks/my-claude.md).
 
 Jamais d'image `latest`. Aucune mise à jour automatique non contrôlée en production.
 
@@ -100,10 +104,11 @@ Sans elle, une base restaurée sur un serveur neuf garde ses comptes mais perd l
 
 ### 4.4 Staging éphémère
 
-Avant chaque `deploy`, le job `staging` (runner ARM, même architecture que la production) installe la version en production, y écrit une donnée témoin, déploie la nouvelle version par-dessus avec le vrai `deploy.sh`, essaie le retour arrière, redéploie, lance une sauvegarde et une alerte de test, puis restaure la dernière sauvegarde en suivant le [runbook](docs/runbooks/restore.md) et vérifie la donnée témoin. S'il échoue, la production n'est pas touchée.
+Avant chaque `deploy`, le job `staging` (runner ARM, même architecture que la production) installe la version en production, y écrit une donnée témoin, déploie la nouvelle version par-dessus avec le vrai `deploy.sh`, essaie le retour arrière, redéploie, rejoue « Mon Claude » sans jeton puis avec une passerelle impossible à installer ou arrêtée (faux jeton, aucun appel à Claude), lance une sauvegarde et une alerte de test, puis restaure la dernière sauvegarde en suivant le [runbook](docs/runbooks/restore.md) et vérifie la donnée témoin. S'il échoue, la production n'est pas touchée.
 
 - « Version en production » = commit du dernier run « Deploy (deploy) » réussi.
 - B2 est remplacé par un dossier local grâce à `compose.host.yml` (copie de `infra/staging/compose.staging.yml`). Ce fichier n'existe pas en production.
+- Le même scénario tourne avant la fusion sur les PR qui touchent « Mon Claude » ou le déploiement (`claude.yml`, job `deployment`), avec des images construites sur place.
 - Urgence absolue seulement : `make deploy-skip-staging`, à consigner dans une note d'incident.
 
 ### 4.5 Sentinelle externe (une fois)
@@ -253,6 +258,10 @@ Durée cible : une soirée.
 
 Sans jeton, la page dit que le bot n'est pas configuré et rien ne tourne. Rotation : nouveau jeton dans BotFather (`/revoke`), puis étapes 2 et 3.
 
+### Jeton de « Mon Claude » (facultatif, ADR 0047)
+
+Créé, vérifié et rangé sur le serveur par une seule commande, `my-claude.sh connect` : [runbook](docs/runbooks/my-claude.md). Il n'est ni dans `.env`, ni dans GitHub, ni dans les sauvegardes.
+
 ### Clé d'API Anthropic (PR 33, D-D)
 
 1. Console Anthropic : clé dédiée `lorakus-prod`, crédit prépayé, **rechargement automatique désactivé** (c'est le plafond global).
@@ -327,3 +336,5 @@ Mesures du 2026-11-18 (`docker stats`, utilisé / limite) :
 | `grafana` | 253 Mo | 512 Mo | — |
 
 Hôte : 2,3 Go utilisés sur 5,6, 3,3 Go disponibles, 531 Mo de swap utilisés. Conséquence : aucune limite ne change. Tempo est à 91 % de sa limite selon `docker stats`, mais sa mémoire anonyme laisse plus de 50 % de marge ; à remesurer avec la commande ci-dessus après chaque montée de version de Tempo, Loki ou Prometheus, ou si `docker inspect` signale un `OOMKilled`.
+
+**Place pour « Mon Claude »** (calculé sur ces chiffres, pas encore mesuré sur le serveur) : la passerelle est bridée à 384 Mo et son mandataire à 64 Mo. Avec les 3 436 Mo des autres services permanents, la somme des limites fait 3 884 Mo sur 5,6 Go ; les 3,3 Go disponibles le 2026-11-18 couvrent sept fois ses 448 Mo. Le pic vu pendant l'essai réel était de 243 Mo. `my-claude.sh` refuse d'installer s'il reste moins de 640 Mo de mémoire, moins de 2 Go de disque, ou si Docker est plus ancien que la version 28.

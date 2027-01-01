@@ -2,11 +2,15 @@
 
 Seul service qui relie la passerelle a Internet. Il n'admet que CONNECT vers api.anthropic.com:443 :
 le contenu reste chiffre de bout en bout, il ne voit ni le jeton ni les messages.
+
+Chaque argument admet une adresse de plus. Seul le mandataire de la connexion en recoit une, le
+temps de creer un jeton (compose.claude.yml).
 """
 
 import asyncio
 import contextlib
 import sys
+from collections.abc import Collection
 from typing import Final
 
 ALLOWED: Final = "api.anthropic.com:443"
@@ -25,8 +29,8 @@ async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
 
 
 class Proxy:
-    def __init__(self, allowed: str = ALLOWED) -> None:
-        self._allowed = allowed
+    def __init__(self, allowed: Collection[str] = (ALLOWED,)) -> None:
+        self._allowed = frozenset(allowed)
         self._clients = 0
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -42,13 +46,13 @@ class Proxy:
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HEAD_S)
         verb, target, *_ = [*head.decode("latin-1").split(" ", 2), "", ""]
-        if verb != "CONNECT" or target != self._allowed or self._clients > MAX_CLIENTS:
+        if verb != "CONNECT" or target not in self._allowed or self._clients > MAX_CLIENTS:
             # repr : une adresse ne peut pas ecrire une fausse ligne dans le journal.
             print("refuse", repr(verb[:10]), repr(target[:80]), file=sys.stderr, flush=True)
             writer.write(b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n")
             await writer.drain()
             return
-        host, _, port = self._allowed.rpartition(":")
+        host, _, port = target.rpartition(":")
         try:
             up_reader, up_writer = await asyncio.wait_for(
                 asyncio.open_connection(host, int(port)), HEAD_S
@@ -63,10 +67,11 @@ class Proxy:
         await asyncio.gather(_pipe(reader, up_writer), _pipe(up_reader, writer))
 
 
-async def main() -> None:
-    server = await asyncio.start_server(Proxy().serve, "0.0.0.0", PORT)  # noqa: S104
+async def main(extra: Collection[str] = ()) -> None:
+    proxy = Proxy((ALLOWED, *extra))
+    server = await asyncio.start_server(proxy.serve, "0.0.0.0", PORT)  # noqa: S104
     await server.serve_forever()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main(sys.argv[1:]))

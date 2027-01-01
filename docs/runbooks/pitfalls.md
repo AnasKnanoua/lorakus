@@ -129,7 +129,7 @@ Problèmes réellement rencontrés sur Lorakus, avec leur correction. À complé
 
 - **Symptôme** (2026-11-13) : `make deploy` lancé juste après la fusion d'une PR qui ne touche que l'interface ; le staging échoue à « Trouver la version en production et la nouvelle version » : `Image web introuvable pour le commit … : le workflow Publish a-t-il reussi ?`. La production n'est pas touchée.
 - **Cause** : `wait-publish.sh` ne connaissait que les chemins des images API et sauvegarde ; pour une fusion qui ne change que `frontend/` ou `infra/web/`, il répondait « rien à attendre » alors que Publish construisait encore l'image web.
-- **Correction** : `wait-publish.sh` suit les chemins des trois images. Toute nouvelle image doit être ajoutée au même moment à `publish.yml` (déclencheurs), `resolve-images.sh` et `wait-publish.sh`.
+- **Correction** : `wait-publish.sh` suit les chemins de toutes les images. Toute nouvelle image doit être ajoutée au même moment à `publish.yml` (déclencheurs), `resolve-images.sh` et `wait-publish.sh`.
 - **En attendant** : `gh run watch "$(gh run list --workflow publish.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status`, puis relancer `make deploy`.
 
 ## ONNX Runtime envoie de la télémétrie à Microsoft
