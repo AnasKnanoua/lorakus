@@ -405,7 +405,7 @@ cmd_apply() {
   say "Version en service :"
   cat "$RELEASE"
   # Apres coup, et au mieux : l'API est deja en service, et la cle d'API repond sans la passerelle.
-  timeout 300 "$APP/infra/deploy/my-claude.sh" refresh </dev/null \
+  timeout "${LORAKUS_CLAUDE_TIMEOUT:-300}" "$APP/infra/deploy/my-claude.sh" refresh </dev/null \
     || say "ATTENTION : Mon Claude n'a pas ete mis a jour (voir ci-dessus). Le deploiement est reussi ; docs/runbooks/my-claude.md"
   prune_images || say "Nettoyage des anciennes images impossible (sans effet sur le deploiement)"
 }

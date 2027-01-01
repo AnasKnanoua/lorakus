@@ -151,20 +151,47 @@ deploy_despite() {
 
 # Le banc demarre dans l'image de production (ni pytest, ni base). Adresse sans personne derriere :
 # aucun message ne part. Il doit le dire, et finir en « non atteint ».
-check_measure() {
+measure_starts() {
   local output image
   image=$(sed -n 's/^LORAKUS_CLAUDE_IMAGE=//p' "$LORAKUS_ROOT/release.env")
-  output=$(LORAKUS_CLAUDE_DIR="$CLAUDE_DIR" LORAKUS_CLAUDE_IMAGE="$image" docker compose \
+  if output=$(LORAKUS_CLAUDE_DIR="$CLAUDE_DIR" LORAKUS_CLAUDE_IMAGE="$image" timeout 120 docker compose \
     --project-directory "$LORAKUS_ROOT/app" -f "$LORAKUS_ROOT/app/compose.claude.yml" \
     --env-file "$LORAKUS_ROOT/release.env" run --rm --no-deps -T claude-bench \
-    python /bench/gateway_measure.py "$NOWHERE" </dev/null 2>&1) && fail "mesure reussie sans passerelle"
-  grep -qF "MESURE DE MON CLAUDE" <<<"$output" || { echo "$output"; fail "la mesure ne demarre pas"; }
-  grep -qF "Cas pieges, processus perdu : 0 sur 13" <<<"$output" || { echo "$output"; fail "rapport de mesure inattendu"; }
+    python /bench/gateway_measure.py "$NOWHERE" </dev/null 2>&1); then
+    echo "mesure reussie sans passerelle"
+    return 1
+  fi
+  if ! grep -qF "Cas pieges, processus perdu : 0 sur 13" <<<"$output"; then
+    echo "$output"
+    return 1
+  fi
   echo "OK : la mesure demarre dans l'image de production"
 }
 
+gateway_answers() {
+  local state
+  state=$(dc exec -T api python -c \
+    "import urllib.request as u; print(u.urlopen('http://claude:8080/health', timeout=5).read().decode())" </dev/null) \
+    || return 1
+  echo "$state"
+  grep -qF '"token_refused": false' <<<"$state"
+}
+
+# Un defaut de Mon Claude lui-meme (Anthropic injoignable, passerelle cassee). Exige : un echec. Sinon
+# un avertissement, et on le retire : ce n'est jamais une raison de ne pas deployer l'API.
+give_up_on_claude() {
+  [ "${STAGING_CLAUDE_REQUIRED:-}" != 1 ] || fail "$1"
+  echo "::warning::Staging : $1. L'API, elle, se deploie."
+  rm -rf "$CLAUDE_DIR"
+  dc up -d --wait --no-deps api || fail "l'API ne demarre plus sans Mon Claude"
+  docker ps --all --quiet --filter label=com.docker.compose.project=lorakus-claude \
+    | xargs -r docker rm --force >/dev/null || true
+  expect_gateway_url non
+  expect_release "$NEW_COMMIT"
+}
+
 check_my_claude() {
-  local my_claude="$LORAKUS_ROOT/app/infra/deploy/my-claude.sh" state
+  local my_claude="$LORAKUS_ROOT/app/infra/deploy/my-claude.sh"
   grep -q '^LORAKUS_CLAUDE_IMAGE=' "$LORAKUS_ROOT/release.env" || fail "image de Mon Claude absente de la version"
 
   echo "--- sans jeton : rien n'est installe"
@@ -180,25 +207,22 @@ check_my_claude() {
   expect_gateway_url non
 
   echo "--- installation, puis l'API rejoint la passerelle"
-  if ! "$my_claude" refresh; then
-    [ "${STAGING_CLAUDE_REQUIRED:-}" != 1 ] || fail "installation de la passerelle"
-    # Anthropic injoignable, par exemple : ce n'est pas une raison de ne pas deployer l'API.
-    echo "::warning::Staging : la passerelle de Mon Claude ne s'installe pas. L'API, elle, se deploie."
-    "$my_claude" remove || fail "retrait de Mon Claude"
-    expect_gateway_url non
-    expect_release "$NEW_COMMIT"
+  if ! timeout 300 "$my_claude" refresh; then
+    give_up_on_claude "la passerelle de Mon Claude ne s'installe pas"
     return 0
   fi
   deploy_new
   expect_release "$NEW_COMMIT"
   expect_gateway_url oui
-  state=$(dc exec -T api python -c \
-    "import urllib.request as u; print(u.urlopen('http://claude:8080/health', timeout=5).read().decode())" </dev/null) \
-    || fail "l'API ne joint pas la passerelle"
-  echo "$state"
-  grep -qF '"token_refused": false' <<<"$state" || fail "etat de la passerelle inattendu"
-  check_measure
-  docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}' | grep -E 'NAME|claude|api'
+  if ! gateway_answers; then
+    give_up_on_claude "l'API ne joint pas la passerelle de Mon Claude"
+    return 0
+  fi
+  if ! measure_starts; then
+    give_up_on_claude "la mesure de Mon Claude ne demarre pas"
+    return 0
+  fi
+  docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}' | grep -E 'NAME|claude|api' || true
 
   echo "--- passerelle et mandataire arretes, programme perdu : l'API se deploie et demarre"
   docker stop --time 5 lorakus-claude-claude-1 lorakus-claude-claude-proxy-1 >/dev/null
@@ -208,9 +232,13 @@ check_my_claude() {
   expect_gateway_url oui
 
   echo "--- retrait"
-  "$my_claude" remove || fail "retrait de Mon Claude"
+  if ! "$my_claude" remove; then
+    give_up_on_claude "retrait de Mon Claude impossible"
+    return 0
+  fi
   expect_gateway_url non
-  [ "$(claude_containers)" = 0 ] && [ ! -e "$CLAUDE_DIR" ] || fail "il reste quelque chose de Mon Claude"
+  [ "$(claude_containers)" = 0 ] || fail "la passerelle tourne encore apres son retrait"
+  [ ! -e "$CLAUDE_DIR" ] || fail "il reste un dossier apres le retrait de Mon Claude"
   expect_release "$NEW_COMMIT"
   echo "OK : Mon Claude ne touche jamais au deploiement de l'API"
 }

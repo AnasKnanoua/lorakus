@@ -1,7 +1,8 @@
 """Le jeton est-il accepte ? Un seul petit appel, avec le meme chemin que le chat.
 
 Lance par infra/deploy/my-claude.sh dans un conteneur jetable, avec le jeton a verifier. Ecrit un
-seul mot : ok, ou la raison de l'echec (les memes que la passerelle). Ni jeton ni texte du modele.
+seul mot : ok, ou la raison de l'echec (celles de la passerelle, et unpaid). Ni jeton,
+ni texte du modele.
 """
 
 import os
@@ -29,7 +30,15 @@ def check(gateway: module.Gateway) -> str:
     }
     gateway.turn(turn, lines.append, lambda: False)
     last = lines[-1] if lines else {"type": "error", "kind": "unavailable"}
-    return "ok" if last["type"] == "end" else str(last.get("kind", "unavailable"))
+    if any(line.get("overage") for line in lines):  # repondu, mais paye en plus
+        return "unpaid"
+    if last["type"] == "end":
+        return "ok"
+    # Une limite prouve le jeton. « billing_error » arrive sous le meme nom, mais vient
+    # d'un compte sans abonnement utilisable.
+    if last.get("kind") == "rate_limited" and last.get("detail") != "rate_limit":
+        return "unpaid"
+    return str(last.get("kind", "unavailable"))
 
 
 if __name__ == "__main__":

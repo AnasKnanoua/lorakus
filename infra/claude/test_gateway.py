@@ -639,6 +639,8 @@ def test_failures_are_counted_until_an_answer_or_an_hour(
         ("ok", "ok"),
         ("401", "misconfigured"),
         ("429", "rate_limited"),
+        ("402", "unpaid"),
+        ("overage", "unpaid"),
         ("500", "unavailable"),
     ],
 )

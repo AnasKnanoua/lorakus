@@ -69,6 +69,8 @@ def gateway() -> Iterator[tuple[str, Callable[[bytes], None]]]:
 
         def do_GET(self) -> None:
             self.send_response(200 if self.path == "/health" else 404)
+            if body[0] == b"coupe":  # plus court qu'annonce : la connexion tombe au milieu
+                self.send_header("content-length", "999")
             self.end_headers()
             self.wfile.write(body[0])
 
@@ -97,5 +99,9 @@ def test_the_gateway_is_followed_over_http(
     watch_my_claude(url, registry=registry, every=0.01)
     watch_my_claude(url, registry=registry, every=0.01)  # une seconde fois : sans effet
     assert _until(registry, 1)["lorakus_my_claude_token_refused"] == 0
+    answer(b"coupe")
+    assert _until(registry, 0) == {"lorakus_my_claude_up": 0}
+    answer(json.dumps(HEALTHY).encode())
+    _until(registry, 1)
     answer(b"pas du json")
     assert _until(registry, 0) == {"lorakus_my_claude_up": 0}

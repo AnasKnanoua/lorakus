@@ -2,9 +2,14 @@
 
 # ruff: noqa: S101, S603
 
+import fcntl
 import os
+import pty
+import select
+import signal
 import stat
 import subprocess
+import termios
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +31,7 @@ case "$*" in
   *"/app/check.py"*)
     ls -l "$LORAKUS_CLAUDE_DIR/candidate/token" >> "$FAKE/candidate"
     answer check ok ;;
+  *" pull "*) [ ! -e "$FAKE/answers/no-image" ] ;;
   *" up "*"claude claude-proxy") [ ! -e "$FAKE/answers/gateway-down" ] ;;
   *) ;;
 esac
@@ -154,6 +160,44 @@ def test_a_clumsy_paste_still_works(server: Server, typed: str) -> None:
     assert server.token.read_text() == NEW + "\n"
 
 
+@pytest.mark.parametrize("stopped", [False, True], ids=["jusqu'au bout", "ctrl+c"])
+def test_in_a_terminal_the_paste_is_invisible_and_the_screen_cleared(
+    server: Server, stopped: bool
+) -> None:
+    outside, inside = pty.openpty()
+    script = [str(REPO / "infra/deploy/my-claude.sh"), "connect"]
+    running = subprocess.Popen(
+        script, env=server.env, stdin=inside, stdout=inside, stderr=inside, start_new_session=True
+    )
+    shown = b""
+
+    def read_for(seconds: float) -> None:
+        nonlocal shown
+        while select.select([outside], [], [], seconds)[0]:
+            shown += os.read(outside, 4096)
+
+    while b"DEUX fois" not in shown:
+        assert running.poll() is None
+        read_for(0.2)
+    for part in (NEW[:40], "\n", NEW[40:], "\n"):  # en plusieurs paquets
+        os.write(outside, part.encode())
+        read_for(0.1)
+    if stopped:
+        os.killpg(running.pid, signal.SIGINT)
+    else:
+        os.write(outside, b"\n")
+    while running.poll() is None:
+        read_for(0.1)
+    read_for(0.1)
+    assert NEW[:30].encode() not in shown and NEW[40:70].encode() not in shown
+    assert b"\x1b[3J" in shown  # le jeton affiche par la connexion disparait, defilement compris
+    assert termios.tcgetattr(inside)[3] & termios.ECHO
+    assert server.token.exists() is not stopped
+    assert not (server.root / "claude/candidate").exists()
+    os.close(outside)
+    os.close(inside)
+
+
 @pytest.mark.parametrize("typed", ["", "\n\n\n", "sk-ant-api03-" + "x" * 90 + "\n\n"])
 def test_nothing_usable_changes_nothing(server: Server, typed: str) -> None:
     code, said = server.run("connect", typed)
@@ -163,7 +207,12 @@ def test_nothing_usable_changes_nothing(server: Server, typed: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("answer", "word"), [("misconfigured", "refuse ce jeton"), ("unavailable", "pas repondu")]
+    ("answer", "word"),
+    [
+        ("misconfigured", "refuse ce jeton"),
+        ("unpaid", "pas d'abonnement"),
+        ("unavailable", "pas repondu"),
+    ],
 )
 def test_a_token_that_is_not_accepted_leaves_the_old_one(
     server: Server, answer: str, word: str
@@ -189,7 +238,7 @@ def test_a_gateway_that_does_not_start_puts_everything_back(server: Server) -> N
     code, _ = server.run("connect", f"{NEW}\n\n")
     assert code == 1
     assert not server.token.exists()
-    assert server.calls().rstrip().splitlines()[-2].endswith("--no-deps api (sans jeton)")
+    assert "--no-deps api (sans jeton)" in server.calls()
 
     server.install(OLD)
     code, _ = server.run("connect", f"{NEW}\n\n")
@@ -287,6 +336,30 @@ def test_refresh_keeps_the_running_gateway_when_the_download_fails(server: Serve
     assert " up " not in server.calls()
 
 
+def test_a_missing_image_leaves_the_program_of_the_running_gateway(server: Server) -> None:
+    """Sinon elle lancerait un nouveau Claude Code avec l'ancien verrou."""
+    server.install()
+    server.answer("no-image")
+    assert server.run("refresh")[0] == 1
+    assert "fetch" not in server.calls()
+
+
+def test_the_version_is_read_again_once_nobody_can_deploy(server: Server) -> None:
+    server.run("connect", f"{NEW}\n\n")
+    calls = server.calls()
+    assert calls.index("run --rm claude-login") < calls.rindex("fetch") < calls.index("check.py")
+
+
+def test_a_running_deployment_stops_the_command(server: Server) -> None:
+    server.install()
+    with (server.root / "deploy.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for command in ("connect", "measure", "remove", "refresh"):
+            code, said = server.run(command, f"{NEW}\n\n")
+            assert code == 1 and "en cours" in said, command
+    assert server.token.read_text() == OLD + "\n"
+
+
 def test_status_never_shows_the_token(server: Server) -> None:
     server.install()
     code, said = server.run("status")
@@ -304,6 +377,32 @@ def _compose(server: Server) -> str:
         [str(REPO / "infra/deploy/deploy.sh"), "compose", "ps"], env=server.env, check=True
     )
     return server.calls()[before:]
+
+
+@pytest.mark.parametrize("gateway", ["exit 1", "sleep 30", "kill -9 $$"])
+def test_a_broken_gateway_never_fails_a_deployment(server: Server, gateway: str) -> None:
+    """Le vrai deploy.sh, avec une etape « Mon Claude » en echec, muette ou tuee."""
+    app = server.root / "app/infra/deploy"
+    _script(
+        app / "my-claude.sh", f"#!/usr/bin/env bash\necho my-claude >> $FAKE/calls\n{gateway}\n"
+    )
+    _script(app / "init-env.sh", "#!/bin/sh\n")
+    _script(server.fake / "bin/curl", "#!/bin/sh\n")
+    (server.root / "release.env").unlink()
+    done = subprocess.run(
+        [str(REPO / "infra/deploy/deploy.sh"), "apply", "deploy", "c", "api", "backup", "", IMAGE],
+        env={**server.env, "LORAKUS_DEPLOY_LOCKED": "1", "LORAKUS_CLAUDE_TIMEOUT": "1"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "ATTENTION : Mon Claude n'a pas ete mis a jour" in done.stdout
+    release = (server.root / "release.env").read_text()
+    assert f"LORAKUS_CLAUDE_IMAGE={IMAGE}" in release
+    # Apres la mise en service, jamais avant.
+    assert server.calls().index("up -d --wait --remove-orphans") < server.calls().index("my-claude")
 
 
 def test_the_api_joins_the_gateway_only_when_everything_is_there(server: Server) -> None:

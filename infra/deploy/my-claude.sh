@@ -5,7 +5,7 @@
 #   my-claude.sh measure    joue le banc complet par la passerelle installee (donnees inventees)
 #   my-claude.sh status     ce qui est installe, et dans quel etat
 #   my-claude.sh remove     retire le jeton, la passerelle et Claude Code
-#   my-claude.sh refresh    etape de deploy.sh : met la passerelle a la version en service
+#   my-claude.sh refresh    met la passerelle a la version en service et la relance (deploy.sh le fait)
 #
 # Installe = le fichier du jeton existe. Sans lui, rien ne tourne et l'API n'en sait rien.
 # Le jeton ne passe ni par un argument, ni par une variable d'environnement, ni par un journal.
@@ -79,10 +79,12 @@ preflight() {
 # Programme et image, a la version du depot. Ne touche pas a ce qui tourne.
 prepare() {
   mkdir -p "$DIR" && chmod 700 "$DIR" && mkdir -p "$BIN" "$DIR/token" || return 1
-  say "Claude Code (telecharge chez Anthropic et verifie)"
-  "$APP/infra/claude/fetch-claude.sh" "$BIN" || return 1
+  # L'image d'abord : la passerelle en service lit ce dossier, et ne doit pas lancer un nouveau
+  # programme avec l'ancien verrou parce que l'image manquait.
   say "Image de la passerelle"
   claude_compose pull --quiet claude claude-proxy || return 1
+  say "Claude Code (telecharge chez Anthropic et verifie)"
+  "$APP/infra/claude/fetch-claude.sh" "$BIN" || return 1
 }
 
 # --force-recreate : le programme a pu changer sans que la configuration change.
@@ -133,6 +135,21 @@ read_token() {
   done
 }
 
+# Saisie sans aucun affichage, meme entre deux lignes (read -s seul la retablit a chaque ligne).
+TERMINAL=""
+SHOWN=0 # le jeton est peut-etre a l'ecran
+hide_typing() {
+  if [ -t 0 ]; then TERMINAL=$(stty -g) && stty -echo; fi
+}
+show_typing() {
+  if [ -n "$TERMINAL" ]; then stty "$TERMINAL"; fi
+  TERMINAL=""
+}
+clear_screen() {
+  if [ "$SHOWN" = 1 ] && [ -t 1 ]; then printf '\033[H\033[2J\033[3J'; fi # ecran et defilement
+  SHOWN=0
+}
+
 # Le jeton a verifier, dans un conteneur jetable : la passerelle en service ne le voit pas.
 try_candidate() {
   claude_compose run --rm --no-deps -T -v "$CANDIDATE:/run/claude:ro" claude \
@@ -143,11 +160,17 @@ try_candidate() {
 # shellcheck disable=SC2317 # par trap
 cleanup_connect() {
   ENTERED=""
-  rm -rf "$CANDIDATE"
-  if installed; then
-    claude_compose rm --force --stop claude-login claude-login-proxy >/dev/null 2>&1 || true
-  else
-    claude_compose --profile tools down --timeout 5 >/dev/null 2>&1 || true
+  show_typing
+  clear_screen
+  rm -rf "$CANDIDATE" "$DIR"/previous.*
+  # Par etiquette : Compose ne retrouve pas un conteneur laisse par « run » (fenetre fermee).
+  local service
+  for service in claude-login claude-login-proxy; do
+    docker ps --all --quiet --filter label=com.docker.compose.project=lorakus-claude \
+      --filter "label=com.docker.compose.service=$service" | xargs -r docker rm --force >/dev/null 2>&1 || true
+  done
+  if ! installed; then
+    claude_compose --profile tools down --remove-orphans --timeout 5 >/dev/null 2>&1 || true
   fi
 }
 
@@ -167,15 +190,20 @@ cmd_connect() {
   echo "2. La page donne un code : colle-le ici, puis Entree."
   echo "3. Claude affiche alors un jeton (il commence par sk-ant-oat). Selectionne-le et copie-le."
   echo
+  SHOWN=1
   claude_compose run --rm claude-login \
     || echo "La connexion ne s'est pas terminee. Si tu as deja un jeton, tu peux quand meme le coller."
   echo
   echo "4. Colle le jeton ici, puis appuie DEUX fois sur Entree. Rien ne s'affiche, c'est voulu."
-  read_token || fail "aucun jeton saisi : rien n'a change."
-  # Ecran et defilement effaces : le jeton vient d'y etre affiche.
-  if [ -t 1 ]; then printf '\033[H\033[2J\033[3J'; fi
+  hide_typing
+  read_token || ENTERED=""
+  show_typing
+  clear_screen
+  [ -n "$ENTERED" ] || fail "aucun jeton saisi : rien n'a change."
 
   take_lock
+  # Un deploiement a pu changer la version pendant la connexion.
+  prepare || fail "l'installation n'a pas pu se faire (voir ci-dessus). Rien n'a change."
   mkdir -p "$CANDIDATE"
   printf '%s\n' "$ENTERED" > "$CANDIDATE/token"
   ENTERED=""
@@ -185,6 +213,7 @@ cmd_connect() {
   case "$answer" in
     ok) ;;
     rate_limited) say "Jeton accepte, mais la limite de ton abonnement est atteinte pour l'instant." ;;
+    unpaid) fail "Ce compte Claude n'a pas d'abonnement utilisable, ou son usage payant est allume. Verifie que tu t'es connecte avec le bon compte. Rien n'a change." ;;
     misconfigured) fail "Claude refuse ce jeton. Il a peut-etre ete copie en partie : relance la commande. Rien n'a change." ;;
     *) fail "Claude n'a pas repondu (${answer:-aucune reponse}) : le jeton n'a pas pu etre verifie. Relance la commande dans quelques minutes. Rien n'a change." ;;
   esac
@@ -269,7 +298,7 @@ cmd_remove() {
   # L'API d'abord : elle lache le reseau, puis la passerelle peut disparaitre.
   restart_api || fail "l'API n'a pas redemarre : docs/runbooks/api-down.md. Le jeton, lui, est efface."
   say "Arret de la passerelle"
-  claude_compose --profile tools down --timeout 5 || fail "la passerelle n'a pas pu etre retiree. Le jeton, lui, est efface."
+  claude_compose --profile tools down --remove-orphans --timeout 5 || fail "la passerelle n'a pas pu etre retiree. Le jeton, lui, est efface."
   rm -rf "$DIR"
   echo
   echo "RETIRE. La cle API repond. Le jeton efface ici reste valable chez Anthropic : voir docs/runbooks/my-claude.md."
@@ -284,7 +313,7 @@ main() {
     measure) cmd_measure ;;
     status) cmd_status ;;
     remove) cmd_remove ;;
-    *) fail "usage : my-claude.sh connect | measure | status | remove" ;;
+    *) fail "usage : my-claude.sh connect | measure | status | remove | refresh" ;;
   esac
 }
 

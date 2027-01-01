@@ -12,6 +12,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Callable, Iterator
+from http.client import HTTPException
 from typing import Any, Final, cast
 
 from prometheus_client import REGISTRY, CollectorRegistry
@@ -32,7 +33,7 @@ def _read(url: str) -> dict[str, Any] | None:
     try:
         with opener.open(f"{url}/health", timeout=TIMEOUT_S) as response:
             state = json.load(response)
-    except (OSError, ValueError):
+    except (OSError, ValueError, HTTPException):  # HTTPException : reponse coupee
         return None
     return cast("dict[str, Any]", state) if isinstance(state, dict) else None
 

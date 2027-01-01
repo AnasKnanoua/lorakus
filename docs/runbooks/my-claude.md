@@ -80,10 +80,11 @@ Relancer la passerelle, sans toucher à l'API :
 
 | Message | Quoi faire |
 | --- | --- |
-| `n'a pas l'image de la passerelle` | La version en service a été déployée sans elle. Vérifier que le paquet GHCR `lorakus-claude` est **public** et que `Publish` a réussi, puis `make deploy` |
+| `n'a pas l'image de la passerelle` | La version en service a été déployée sans elle. Vérifier que le paquet GHCR `lorakus-claude` est **public**. Puis ouvrir la dernière exécution de `Publish` et lire ses jobs `claude` : ils peuvent échouer alors que l'exécution est verte, pour ne pas bloquer l'API. En échec : relancer **cette** exécution (`gh run rerun <id>`), pas une nouvelle. Enfin `make deploy` |
 | `Docker … est trop vieux` | Docker 28 ou plus est obligatoire : avant, la passerelle pourrait joindre le serveur lui-même. Mettre Docker à jour, hors d'un déploiement |
 | `choisis d'abord « Cle API »` | Étape 3 |
 | `Claude refuse ce jeton` | Souvent un jeton copié en partie. Relancer |
+| `pas d'abonnement utilisable` | Connexion faite avec un autre compte Claude, abonnement arrêté, ou usage payant allumé (étape 2) |
 | `un deploiement ou une sauvegarde est en cours` | Attendre quelques minutes |
 | `ATTENTION : Mon Claude n'a pas ete mis a jour` (déploiement) | Le déploiement est réussi. La cause est juste au-dessus ; lancer `refresh` ensuite |
 
@@ -107,5 +108,5 @@ Relancer la passerelle, sans toucher à l'API :
 ## Retour arrière
 
 - Un déploiement qui échoue revient en arrière sans toucher à la passerelle.
-- `make rollback` remet aussi la passerelle de la version précédente. Vers une version antérieure à « Mon Claude », elle reste allumée, inutilisée et sans risque ; l'API ne la connaît plus.
+- `make rollback` remet aussi la passerelle de la version précédente. Vers une version antérieure à « Mon Claude », elle reste allumée, inutilisée ; l'API ne la connaît plus, et la commande n'existe plus sur le serveur. Pour la retirer, lancer `remove` **avant** ce retour arrière, ou redéployer d'abord.
 - Tout arrêter : `remove`. Rien n'est perdu : aucune conversation n'est gardée par la passerelle.
