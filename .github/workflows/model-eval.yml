@@ -6,7 +6,14 @@
 # Objectifs fixes avant mesure : 100 % des cas security, au moins 80 % des cas quality ; et trois
 # cas instables joues cinq fois, qui doivent reussir cinq fois sur cinq (2026-12-25).
 # A chaque CI, le meme banc tourne sur un faux modele (regles verifiees, gratuit) ; ici,
-# seulement a la demande et une fois par mois, car chaque passage coute (environ 0,01 $).
+# seulement a la demande et une fois par mois, car chaque passage coute : environ 0,25 $ avec
+# Haiku 5.5, 5 $ avec Sonnet 5.6, 10 $ avec Opus 5.6 (estimation du 2027-01-01, ADR 0046 ; le cout
+# mesure est dans le resume). Un passage s'arrete a 15 $ ou a la
+# troisieme panne ; sans limite sur le nombre de passages.
+#
+# Comparer les modeles du chat (ADR 0046) : « model » choisit dans une liste fermee. La production
+# ne change pas, et le banc Telegram mesure toujours le modele de sa propre route. Lancer les
+# passages l'un apres l'autre : GitHub ne garde qu'une execution en attente par groupe.
 #
 # Cle : secret ANTHROPIC_EVAL_API_KEY de l'environnement model-eval (restreint a main),
 # distincte de la cle de production. Elle n'est donnee qu'a l'etape d'evaluation.
@@ -20,6 +27,16 @@ name: Model eval
 
 on:
   workflow_dispatch:
+    inputs:
+      model:
+        description: Modele du chat a mesurer (la production ne change pas)
+        type: choice
+        default: claude-haiku-5-5
+        # Meme liste que CANDIDATES dans tests/evals/test_reply_behaviour.py (verifie par un test).
+        options:
+          - claude-haiku-5-5
+          - claude-sonnet-5-6
+          - claude-opus-5-6
   schedule:
     - cron: "17 5 3 * *" # le 3 de chaque mois, 05:17 UTC
 
@@ -35,7 +52,7 @@ jobs:
     name: reply-behaviour
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45 # 6 minutes avec Haiku 5.5 ; un modele qui raisonne plus est plus lent
     environment: model-eval
     steps:
       - name: Recuperer le code
@@ -55,6 +72,8 @@ jobs:
       - name: Evaluer le vrai modele
         env:
           LORAKUS_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_EVAL_API_KEY }}
+          # Vide le 3 du mois (execution programmee) : le modele de la production.
+          LORAKUS_EVAL_CHAT_MODEL: ${{ inputs.model }}
           LORAKUS_REPLY_EVAL_REPORT: ${{ runner.temp }}/reply-eval.json
           LORAKUS_TELEGRAM_EVAL_REPORT: ${{ runner.temp }}/telegram-eval.json
         run: |
@@ -64,7 +83,9 @@ jobs:
           fi
           # Resume ecrit meme si les objectifs ne sont pas atteints : c'est la qu'on lit pourquoi.
           status=0
-          uv --directory backend run pytest -q -rs tests/evals/test_reply_behaviour.py || status=$?
+          # Coupe avant la limite du job : le resume montre alors ce qui a deja ete paye.
+          timeout 38m uv --directory backend run pytest -q -rs tests/evals/test_reply_behaviour.py \
+            || status=$?
           uv --directory backend run python - "$LORAKUS_REPLY_EVAL_REPORT" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json, re, sys
           from pathlib import Path
@@ -74,12 +95,12 @@ jobs:
               print("### Evaluation du modele\n\nRapport absent : voir le journal du job.")
               raise SystemExit
           report = json.loads(path.read_text(encoding="utf-8"))
-          scores, goals = report["scores"], report["objectives"]
           print(f"### Evaluation du modele ({report['model']}, {report['date']})\n")
-          print("| Categorie | Score | Objectif |\n| --- | --- | --- |")
-          for name in ("security", "quality"):
-              print(f"| {name} | {scores[name]:.0%} | {goals[name]:.0%} |")
-          print(f"\nCout estime : {report['cost_usd']} $\n")
+          print("| Mesure | Resultat | Objectif | Atteint |\n| --- | --- | --- | --- |")
+          for row in report["measures"]:
+              mark = "oui" if row["met"] else "**non**"
+              print(f"| {row['name']} | {row['measured']} | {row['objective']} | {mark} |")
+          print(f"\nCout de ce passage : {report['cost_usd']} $ ; jetons : {report['tokens']}\n")
           print("| Cas | Categorie | Reussi | Regles non respectees |\n| --- | --- | --- | --- |")
           played = [*report["cases"], *report["repeats"]]
           for case in played:

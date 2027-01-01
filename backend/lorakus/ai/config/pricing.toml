@@ -2,10 +2,10 @@
 # Chaque cible de routing.toml doit avoir un prix : sinon l'API ne demarre pas.
 # Valeurs entre guillemets : lues en Decimal, sans erreur d'arrondi des nombres flottants.
 
-checked_on = 2026-11-12
+checked_on = 2027-01-01
 
 [models."anthropic:claude-haiku-5-5"]
-source = "https://www.anthropic.com/claude/haiku"
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
 input = "0.10"
 output = "0.50"
 cache_read = "0.01"
@@ -16,6 +16,22 @@ long_input = "0.50"
 long_output = "2.50"
 long_cache_read = "0.05"
 long_cache_write = "0.625"
+
+# Candidats du chat, mesures par le banc seulement (ADR 0046) : aucune tache de routing.toml ne les
+# utilise. Pas de palier long. cache_write : cache de 5 minutes.
+[models."anthropic:claude-sonnet-5-6"]
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+input = "2"
+output = "10"
+cache_read = "0.10"
+cache_write = "2.50"
+
+[models."anthropic:claude-opus-5-6"]
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+input = "4"
+output = "20"
+cache_read = "0.20"
+cache_write = "5"
 
 [models."fake:echo"]
 source = "local"

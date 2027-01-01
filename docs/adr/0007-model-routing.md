@@ -1,6 +1,6 @@
 # ADR-0007 — Routing par tâche, classe de données et licence
 
-- **Statut** : Accepté (amendé 2026-11-08)
+- **Statut** : Accepté (amendé 2026-11-08, 2026-11-12, 2026-11-13 et 2027-01-01)
 - **Date** : 2026-11-08
 - **Revue prévue** : À chaque changement de tarif majeur
 
@@ -43,3 +43,10 @@ Coût de quelques dollars par mois ; aucune donnée personnelle sur un free tier
 - **Télémétrie d'ONNX Runtime coupée** (correctif du 2026-11-13) : `ORT_DISABLE_TELEMETRY=1` posée avant l'import et dans l'image ; la version Linux envoie sinon des statistiques d'usage à Microsoft (`docs/runbooks/pitfalls.md`).
 - **Mesuré en production le 2026-11-13** (ARM, Oracle Linux 9) : chargement 1,66 s ; mémoire d'un processus +407 Mo avec le modèle (123 → 530 Mo) ; API au repos 545 Mo ; question 33 ms en médiane, 38 ms au 95e centile ; lot de 32 faits 623 ms ; trois contrôles de sens réussis. Limite de l'API gardée à 768 Mo (41 % de marge au repos), alerte à 650 Mo.
 - **À retenir pour la recherche** : les similarités cosinus d'e5 sont tassées (0,80 à 0,88 sur nos contrôles, écart de 0,01 à 0,05 entre le bon fait et les autres). Aucun seuil absolu de pertinence n'est fiable : la PR 37b classe par rang (fusion RRF) et calibre tout seuil sur le jeu d'évaluation.
+
+## Amendement du 2027-01-01 (D-AM, ADR 0046)
+
+- **Argent** : les crédits API de l'abonnement Max d'Anas (100 $ par cycle de facturation) doivent payer l'API, une fois reliés à l'organisation de la clé. Ils passent avant les 10 $ achetés, qui restent en réserve. Le « plafond global matériel » devient donc le reste des crédits plus le solde acheté ; rechargement automatique toujours désactivé.
+- **Plafond de l'application** : toujours 3 $. 40 $ sont proposés pour le jour où le modèle du chat change (calcul dans l'ADR 0046).
+- **Modèle du chat** : toujours Haiku 5.5. Sonnet 5.6 et Opus 5.6 ont un prix dans `pricing.toml` pour le banc seulement ; aucune tâche de `routing.toml` ne les utilise.
+- **Prix** de tous les modèles relus dans la documentation officielle le 2027-01-01 ; ceux de Haiku 5.5 n'ont pas changé.

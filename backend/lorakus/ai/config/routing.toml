@@ -36,6 +36,8 @@ max_output_tokens = 600
 # Messages Telegram (PR 61) : comprendre la reponse a un rappel (intention d'une liste fermee,
 # JSON court), puis formuler le verdict calcule par les regles. Sans reponse du modele : le
 # message devient une idee, ou la reponse est un texte fixe.
+# Ces deux taches coupent le raisonnement : Haiku 5.5 l'accepte, Sonnet 5.6 et Opus 5.6 repondent
+# par une erreur 400 (documentation lue le 2027-01-01). Ne pas les y envoyer tels quels.
 [tasks."telegram.understand"]
 chain = ["anthropic:claude-haiku-5-5", "fake:echo"]
 max_input_tokens = 2000
