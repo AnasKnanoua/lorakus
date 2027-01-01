@@ -103,6 +103,12 @@ chosen() {
     "select coalesce(c.choice, 'my_claude') from lorakus.core_users u left join lorakus.core_my_claude c on c.user_id = u.id where u.role = 'owner'" </dev/null 2>/dev/null || true
 }
 
+# Rend la main quand ce mandataire ecoute : sinon une connexion refusee passerait pour un jeton ou
+# un service en panne.
+start_proxy() {
+  claude_compose up -d --wait --wait-timeout 60 --no-deps "$1" >/dev/null 2>&1
+}
+
 require_key_chosen() {
   case "$(chosen)" in
     api_key) ;;
@@ -184,6 +190,7 @@ cmd_connect() {
     --tmpfs /tmp:size=64m,mode=1777 -e HOME=/tmp -v "$BIN:/opt/claude:ro" \
     "$(release_value LORAKUS_CLAUDE_IMAGE)" /opt/claude/claude --version >/dev/null 2>&1 \
     || fail "Claude Code ne demarre pas sur ce serveur (pages memoire de $(getconf PAGESIZE) octets). Copie ce message dans la conversation."
+  start_proxy claude-login-proxy || fail "l'acces a Internet de la connexion ne demarre pas. Rien n'a change."
 
   echo
   echo "1. Une adresse va s'afficher. Ouvre-la dans ton navigateur et accepte avec ton compte Claude."
@@ -208,7 +215,7 @@ cmd_connect() {
   printf '%s\n' "$ENTERED" > "$CANDIDATE/token"
   ENTERED=""
   say "Verification du jeton (un tout petit message a Claude)"
-  claude_compose up -d --no-deps claude-proxy >/dev/null 2>&1 || fail "le mandataire ne demarre pas."
+  start_proxy claude-proxy || fail "l'acces a Internet de la passerelle ne demarre pas : le jeton n'a pas ete verifie. Rien n'a change."
   answer=$(try_candidate) || answer=""
   case "$answer" in
     ok) ;;

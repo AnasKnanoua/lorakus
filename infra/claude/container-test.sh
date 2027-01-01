@@ -46,7 +46,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-fail() { echo "ECHEC : $*" >&2; claude_compose logs claude claude-proxy >&2 || true; exit 1; }
+fail() { echo "ECHEC : $*" >&2; claude_compose --profile tools logs claude claude-proxy claude-login-proxy >&2 || true; exit 1; }
 
 docker build --quiet --tag "$LORAKUS_CLAUDE_IMAGE" "$here" >/dev/null
 [ -z "$(docker run --rm --entrypoint find "$LORAKUS_CLAUDE_IMAGE" / -xdev -name 'claude' -size +1M 2>/dev/null)" ] \
@@ -67,15 +67,35 @@ try:
     socket.create_connection((sys.argv[1], int(sys.argv[2])), 4).close(); print('oui')
 except OSError: print('non')" "$2" "$3"
 }
-# proxied ADRESSE : reponse du mandataire a CONNECT, vue de la passerelle.
-proxied() {
-  inside claude python -c "
+# Demande ADRESSE a un mandataire (arguments : MANDATAIRE ADRESSE), et dit lequel des deux a manque.
+# 15 s : plus que les 10 s que le mandataire laisse a l'adresse, pour lire sa reponse.
+ask='
 import socket, sys
-s = socket.create_connection(('claude-proxy', 3128), 5)
-s.sendall(f'CONNECT {sys.argv[1]} HTTP/1.1\r\n\r\n'.encode()); print(s.recv(64).split()[1].decode())" "$1"
+WORDS = {"200": "admise", "403": "refusee", "502": "adresse injoignable"}
+try:
+    s = socket.create_connection((sys.argv[1], 3128), 5)
+except OSError as error:
+    print("mandataire injoignable :", error)
+    sys.exit()
+try:
+    s.settimeout(15)
+    s.sendall(f"CONNECT {sys.argv[2]} HTTP/1.1\r\n\r\n".encode())
+    code = (s.recv(64).decode().split() + ["", ""])[1]
+    print(WORDS.get(code, f"mandataire : reponse inattendue {code!r}"))
+except OSError as error:
+    print("mandataire muet :", error)
+'
+# proxied ADRESSE : vue de la passerelle, par le mandataire permanent.
+proxied() { inside claude python -c "$ask" claude-proxy "$1"; }
+# login ARGUMENTS DE PYTHON : dans un conteneur de connexion.
+login() {
+  claude_compose run --rm --no-deps -T --entrypoint python claude-login "$@" 2>/dev/null </dev/null \
+    || echo "le conteneur de connexion n'a pas tourne"
 }
+health() { docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}sans controle{{end}}' "$(claude_compose --profile tools ps --quiet "$1")"; }
 expect() { [ "$1" = "$2" ] || fail "$3 : $1 au lieu de $2"; echo "ok : $3"; }
 
+expect "$(health claude-proxy)" healthy "le mandataire ecoute avant qu'on s'en serve"
 expect "$(connect api claude 8080)" oui "l'API joint la passerelle"
 expect "$(connect api claude-proxy 3128)" non "l'API ne joint pas le mandataire"
 expect "$(connect claude postgres 5432)" non "la passerelle ne joint pas la base"
@@ -100,9 +120,9 @@ expect "$(inside claude python -c "
 import socket
 try: socket.getaddrinfo('example.com', 443); print('oui')
 except OSError: print('non')")" non "la passerelle ne resout aucun nom exterieur"
-expect "$(proxied api.anthropic.com:443)" 200 "le mandataire admet api.anthropic.com"
+expect "$(proxied api.anthropic.com:443)" admise "le mandataire admet api.anthropic.com"
 for address in example.com:443 claude.ai:443 api.anthropic.com:80 api.anthropic.com.example.com:443; do
-  expect "$(proxied "$address")" 403 "le mandataire refuse $address"
+  expect "$(proxied "$address")" refusee "le mandataire refuse $address"
 done
 expect "$(inside claude sh -c 'touch /app/x /opt/claude/x 2>/dev/null && echo oui || echo non')" non "rien d'inscriptible hors de /tmp"
 expect "$(inside claude id -u)" 10001 "utilisateur sans droit"
@@ -133,20 +153,17 @@ expect "$candidate" jeton-candidat "le jeton a verifier est lu par le conteneur 
 expect "$(inside claude cat /run/claude/token)" autre-jeton "la passerelle garde le sien"
 
 # La connexion, seule, atteint l'adresse qui donne le jeton, et jamais la passerelle.
-claude_compose up --detach claude-login-proxy >/dev/null 2>&1 || fail "mandataire de la connexion"
-login() {
-  claude_compose run --rm --no-deps -T --entrypoint python claude-login -c "
-import socket, sys
-try:
-    s = socket.create_connection((sys.argv[1], int(sys.argv[2])), 4)
-    if len(sys.argv) > 3: s.sendall(f'CONNECT {sys.argv[3]} HTTP/1.1\r\n\r\n'.encode()); print(s.recv(64).split()[1].decode())
-    else: print('oui')
-except OSError: print('non')" "$@" 2>/dev/null </dev/null
-}
-expect "$(login claude-login-proxy 3128 platform.claude.com:443)" 200 "la connexion atteint platform.claude.com"
-expect "$(login claude-login-proxy 3128 example.com:443)" 403 "la connexion n'atteint rien d'autre"
-expect "$(login claude 8080)" non "la connexion ne voit pas la passerelle"
-expect "$(proxied platform.claude.com:443)" 403 "la passerelle n'atteint pas platform.claude.com"
+# Meme attente que my-claude.sh.
+claude_compose up --detach --wait --wait-timeout 60 --no-deps claude-login-proxy >/dev/null 2>&1 \
+  || fail "mandataire de la connexion"
+expect "$(health claude-login-proxy)" healthy "le mandataire de la connexion ecoute avant qu'on s'en serve"
+expect "$(login -c "$ask" claude-login-proxy platform.claude.com:443)" admise "la connexion atteint platform.claude.com"
+expect "$(login -c "$ask" claude-login-proxy example.com:443)" refusee "la connexion n'atteint rien d'autre"
+expect "$(login -c "
+import socket
+try: socket.create_connection(('claude', 8080), 4).close(); print('oui')
+except OSError: print('non')")" non "la connexion ne voit pas la passerelle"
+expect "$(proxied platform.claude.com:443)" refusee "la passerelle n'atteint pas platform.claude.com"
 
 claude_compose stop --timeout 2 claude >/dev/null 2>&1
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \

@@ -32,6 +32,8 @@ case "$*" in
     ls -l "$LORAKUS_CLAUDE_DIR/candidate/token" >> "$FAKE/candidate"
     answer check ok ;;
   *" pull "*) [ ! -e "$FAKE/answers/no-image" ] ;;
+  *" up "*"--no-deps claude-login-proxy") [ ! -e "$FAKE/answers/no-login-proxy" ] ;;
+  *" up "*"--no-deps claude-proxy") [ ! -e "$FAKE/answers/no-proxy" ] ;;
   *" up "*"claude claude-proxy") [ ! -e "$FAKE/answers/gateway-down" ] ;;
   *) ;;
 esac
@@ -119,9 +121,11 @@ def test_connect_installs_checks_then_attaches_the_api(server: Server) -> None:
     calls = server.calls()
     order = [
         "fetch",
+        "--wait-timeout 60 --no-deps claude-login-proxy",  # ecoute avant d'etre utilise
         "run --rm claude-login",
+        "--wait-timeout 60 --no-deps claude-proxy",
         "/app/check.py",
-        "up -d --wait",
+        "--force-recreate",
         "--no-deps api (avec",
     ]
     places = [calls.index(step) for step in order]
@@ -357,6 +361,21 @@ def test_a_running_deployment_stops_the_command(server: Server) -> None:
         for command in ("connect", "measure", "remove", "refresh"):
             code, said = server.run(command, f"{NEW}\n\n")
             assert code == 1 and "en cours" in said, command
+    assert server.token.read_text() == OLD + "\n"
+
+
+@pytest.mark.parametrize(
+    ("proxy", "never"), [("no-login-proxy", "run --rm claude-login"), ("no-proxy", "check.py")]
+)
+def test_a_proxy_that_does_not_listen_is_not_blamed_on_the_token(
+    server: Server, proxy: str, never: str
+) -> None:
+    server.install()
+    server.answer(proxy)
+    code, said = server.run("connect", f"{NEW}\n\n")
+    assert code == 1
+    assert "acces a Internet" in said and "Claude n'a pas repondu" not in said
+    assert never not in server.calls()
     assert server.token.read_text() == OLD + "\n"
 
 

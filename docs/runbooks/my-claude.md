@@ -83,6 +83,7 @@ Relancer la passerelle, sans toucher à l'API :
 | `n'a pas l'image de la passerelle` | La version en service a été déployée sans elle. Vérifier que le paquet GHCR `lorakus-claude` est **public**. Puis ouvrir la dernière exécution de `Publish` et lire ses jobs `claude` : ils peuvent échouer alors que l'exécution est verte, pour ne pas bloquer l'API. En échec : relancer **cette** exécution (`gh run rerun <id>`), pas une nouvelle. Enfin `make deploy` |
 | `Docker … est trop vieux` | Docker 28 ou plus est obligatoire : avant, la passerelle pourrait joindre le serveur lui-même. Mettre Docker à jour, hors d'un déploiement |
 | `choisis d'abord « Cle API »` | Étape 3 |
+| `l'acces a Internet … ne demarre pas` | Un des deux mandataires n'écoute pas. Le jeton n'est pas en cause et rien n'a changé. Relancer ; si cela recommence, copier le message dans la conversation |
 | `Claude refuse ce jeton` | Souvent un jeton copié en partie. Relancer |
 | `pas d'abonnement utilisable` | Connexion faite avec un autre compte Claude, abonnement arrêté, ou usage payant allumé (étape 2) |
 | `un deploiement ou une sauvegarde est en cours` | Attendre quelques minutes |

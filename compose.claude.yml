@@ -30,6 +30,16 @@ x-program: &program
   read_only: true
   bind: { create_host_path: false }
 
+# Sans lui, `up` rend la main avant que le mandataire ecoute : la premiere connexion est refusee, et
+# passe pour une panne d'Anthropic.
+x-listening: &listening
+  test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 3).close()"]
+  interval: 30s
+  timeout: 5s
+  start_period: 20s
+  start_interval: 1s
+  retries: 3
+
 services:
   claude:
     <<: *hardening
@@ -69,6 +79,7 @@ services:
     <<: *hardening
     command: ["python", "/app/proxy.py"]
     networks: [proxy, out]
+    healthcheck: *listening
     deploy: &small
       resources:
         limits:
@@ -113,6 +124,7 @@ services:
     restart: "no"
     command: ["python", "/app/proxy.py", "platform.claude.com:443"]
     networks: [login, out]
+    healthcheck: *listening
     deploy: *small
 
   # Le banc des reponses, par la passerelle installee. Donnees inventees : ni base, ni secret.
