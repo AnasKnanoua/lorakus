@@ -160,6 +160,7 @@ class ClaudeCodeProvider:
             "claude_limit",
             status=line.get("status"),
             resets_at=line.get("resets_at"),
+            overage=line.get("overage"),
             windows=line.get("windows"),
         )
 

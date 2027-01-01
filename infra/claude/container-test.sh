@@ -60,6 +60,20 @@ expect "$(connect api claude-proxy 3128)" non "l'API ne joint pas le mandataire"
 expect "$(connect claude postgres 5432)" non "la passerelle ne joint pas la base"
 expect "$(connect claude-proxy postgres 5432)" non "le mandataire ne joint pas la base"
 expect "$(connect claude-proxy api 9464)" non "le mandataire ne joint pas l'API"
+# L'hote : un port ouvert sur l'adresse du pont, comme un service de la machine.
+for network in claude claude-proxy; do
+  host=$(docker network inspect "${project}_$network" --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}')
+  if [ -n "$host" ] && python3 -c "import socket,sys; socket.create_server((sys.argv[1], 0)).close()" "$host" 2>/dev/null; then
+    python3 -m http.server 18099 --bind "$host" --directory "$work" >/dev/null 2>&1 &
+    listener=$!
+    sleep 1
+    reached=$(connect claude "$host" 18099)
+    kill "$listener"
+    expect "$reached" non "la passerelle ne joint pas l'hote ($network)"
+  else
+    echo "ok : l'hote n'a aucune adresse sur $network"
+  fi
+done
 expect "$(connect claude 1.1.1.1 443)" non "la passerelle n'a pas d'acces direct a Internet"
 expect "$(compose exec -T claude python -c "
 import socket

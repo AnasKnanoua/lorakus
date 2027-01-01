@@ -12,6 +12,7 @@ on:
       - infra/claude/**
       - compose.claude.yml
       - backend/lorakus/ai/**
+      - backend/lorakus/core/tools/**
       - backend/lorakus_modules/assistant/**
       - backend/tests/evals/**
       - backend/uv.lock

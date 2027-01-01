@@ -20,6 +20,7 @@ import os
 import queue
 import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -43,6 +44,8 @@ TURN_S: Final = 120.0
 WAIT_S: Final = 120.0
 # Lorakus enchaine des qu'il lit `end`, ou apres une page fermee : le tour d'avant se range encore.
 SETTLE_S: Final = 2.0
+# L'usage de l'abonnement arrive juste apres la fin de la reponse (mesure : moins de 10 ms).
+USAGE_S: Final = 1.0
 
 KINDS: Final = {
     "rate_limit": "rate_limited",
@@ -142,6 +145,11 @@ class Tools:
             self._results.update({r["id"]: r for r in results})
             self._ready.notify_all()
 
+    def unread(self) -> bool:
+        """Vrai si un resultat donne n'a ete demande par aucun appel."""
+        with self._ready:
+            return bool(self._results)
+
     def close(self) -> None:
         with self._ready:
             self._closed = True
@@ -156,15 +164,29 @@ class Process:
     def __init__(self, turn: Mapping[str, Any], *, binary: str, token: str) -> None:
         self.waiting: frozenset[str] = frozenset()
         self._turn = turn
-        self._tools = Tools(turn["tools"])
-        self._home = tempfile.mkdtemp(prefix="claude-")
+        self._announced = False  # Claude Code a dit ce qu'il a charge, et c'est ce qu'on attend
         self._events: queue.Queue[dict[str, Any] | None] = queue.Queue()
+        self._home = tempfile.mkdtemp(prefix="claude-")
+        self._tools = Tools(turn["tools"])
+        try:
+            self._process = self._launch(turn, binary=binary, token=token)
+        except OSError:
+            # Rien ne reste d'un lancement rate : la consigne contient des souvenirs.
+            self._clean()
+            raise TurnError("unavailable", "lancement") from None
+        threading.Thread(target=self._read, daemon=True).start()
+        # Dans un fil : si Claude Code ne lit pas, les delais de `play` s'appliquent quand meme.
+        threading.Thread(target=self._write, args=(turn["prompt"],), daemon=True).start()
+
+    def _launch(
+        self, turn: Mapping[str, Any], *, binary: str, token: str
+    ) -> "subprocess.Popen[bytes]":
         system = Path(self._home) / "system.txt"
         # Un fichier, pas un argument : la consigne contient des souvenirs, et la liste des
         # processus du serveur montrerait les arguments.
         system.write_text(turn["system"], "utf-8")
         network = {k: os.environ[k] for k in ("HTTPS_PROXY", "NO_PROXY") if k in os.environ}
-        self._process = subprocess.Popen(  # noqa: S603
+        return subprocess.Popen(  # noqa: S603
             [
                 binary,
                 *lock.ARGUMENTS,
@@ -177,6 +199,7 @@ class Process:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             cwd=self._home,
+            start_new_session=True,  # arrete avec tout ce qu'il aurait lance
             env=lock.process_environment(
                 home=self._home,
                 token=token,
@@ -184,10 +207,11 @@ class Process:
                 network=network,
             ),
         )
-        threading.Thread(target=self._read, daemon=True).start()
+
+    def _write(self, prompt: str) -> None:
         message = {
             "type": "user",
-            "message": {"role": "user", "content": turn["prompt"]},
+            "message": {"role": "user", "content": prompt},
             "parent_tool_use_id": None,
         }
         assert self._process.stdin is not None  # noqa: S101 (pour le verificateur de types)
@@ -243,6 +267,7 @@ class Process:
                 wrong = lock.unexpected(event, model=self._turn["model"], tools=names)
                 if wrong:
                     raise TurnError("misconfigured", "verrou : " + ", ".join(wrong))
+                self._announced = True
             elif kind == "rate_limit_event":
                 self._limit(event.get("rate_limit_info") or {}, send)
             elif kind == "assistant" and event.get("error"):
@@ -253,9 +278,15 @@ class Process:
                 raise TurnError("unavailable", str(event.get("subtype")))
             if kind != "stream_event":
                 continue
+            if not self._announced:
+                raise TurnError("misconfigured", "verrou : aucune annonce")
             part = event["event"]
             name = part["type"]
             if name == "message_start":
+                if self._tools.unread():
+                    # Claude Code a repondu lui-meme a un appel que Lorakus a execute : le modele
+                    # le redemanderait, et l'outil agirait deux fois.
+                    raise TurnError("unavailable", "resultat jamais demande")
                 usage = dict(part["message"]["usage"])
             elif name == "content_block_start" and part["content_block"]["type"] == "tool_use":
                 block = part["content_block"]
@@ -286,9 +317,26 @@ class Process:
                     raise TurnError("unavailable", "reponse coupee")
                 for call in calls:
                     send(call)
-                self.waiting = frozenset(call["id"] for call in calls)
+                # Coupee par la limite de jetons, Claude Code repond lui-meme aux appels et continue
+                # seul : rien a garder, la suite repartira de toute la conversation.
+                if stop == "tool_use":
+                    self.waiting = frozenset(call["id"] for call in calls)
+                elif not calls:
+                    self._usage(send)
                 send({"type": "end", "stop_reason": stop, "usage": usage})
                 return
+
+    def _usage(self, send: Callable[[dict[str, Any]], None]) -> None:
+        """Apres une reponse finie : l'usage de l'abonnement, sans rien changer a la reponse."""
+        deadline = time.monotonic() + USAGE_S
+        with contextlib.suppress(queue.Empty):
+            while (left := deadline - time.monotonic()) > 0:
+                event = self._events.get(timeout=left)
+                if event is None or event.get("type") == "result":
+                    return
+                if event.get("type") == "rate_limit_event":
+                    with contextlib.suppress(TurnError):  # deja paye : `overage` le dit
+                        self._limit(event.get("rate_limit_info") or {}, send)
 
     @staticmethod
     def _limit(info: dict[str, Any], send: Callable[[dict[str, Any]], None]) -> None:
@@ -301,6 +349,7 @@ class Process:
                 "type": "limit",
                 "status": info.get("status"),
                 "resets_at": info.get("resetsAt"),
+                "overage": bool(info.get("isUsingOverage")),
                 "windows": windows,
             }
         )
@@ -308,8 +357,12 @@ class Process:
             raise TurnError("rate_limited", "usage supplementaire payant")
 
     def close(self) -> None:
-        self._process.kill()
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(self._process.pid, signal.SIGKILL)
         self._process.wait()
+        self._clean()
+
+    def _clean(self) -> None:
         self._tools.close()
         shutil.rmtree(self._home, ignore_errors=True)
 
@@ -367,7 +420,8 @@ class Gateway:
         client_gone: Callable[[], bool],
     ) -> None:
         if not self._busy.acquire(timeout=SETTLE_S):
-            send({"type": "error", "kind": "rate_limited", "detail": "occupe"})
+            # Passager : jamais confondu avec la limite de l'abonnement (`rate_limited`).
+            send({"type": "error", "kind": "unavailable", "detail": "occupe"})
             return
         keep = False
         started = time.monotonic()

@@ -100,9 +100,12 @@ def test_my_claude_sees_neither_the_database_nor_any_key() -> None:
         "claude": ["claude", "claude-proxy"],
         "claude-proxy": ["claude-proxy", "claude-out"],
     }
-    assert [n for n, options in networks.items() if not (options or {}).get("internal")] == [
-        "claude-out"
-    ]
+    closed = {
+        "internal": True,
+        # Sans cela, la machine hote reste joignable par l'adresse du pont.
+        "driver_opts": {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"},
+    }
+    assert networks == {"claude": closed, "claude-proxy": closed, "claude-out": None}
 
 
 def test_my_claude_uses_the_same_python_as_the_api() -> None:

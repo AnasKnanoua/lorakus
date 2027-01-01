@@ -157,6 +157,110 @@ def test_an_open_lock_is_refused_by_what_claude_code_announces(
     assert lines[-1]["detail"].startswith("verrou : tools")
 
 
+ANNOUNCED: dict[str, Any] = {
+    "tools": ["mcp__lorakus__outil"],
+    "mcp_servers": [{"name": "lorakus", "status": "connected"}],
+    "slash_commands": [],
+    "skills": [],
+    "permissionMode": "dontAsk",
+    "apiKeySource": "none",
+    "model": MODEL,
+}
+
+
+def test_each_announced_gap_closes_the_lock() -> None:
+    assert lock.unexpected(ANNOUNCED, model=MODEL, tools=["outil"]) == []
+    gaps: dict[str, Any] = {
+        "tools": ["Bash", "mcp__lorakus__outil"],
+        "mcp_servers": [*ANNOUNCED["mcp_servers"], {"name": "connecteur", "status": "connected"}],
+        "slash_commands": ["cost"],
+        "skills": ["canari"],
+        "permissionMode": "bypassPermissions",
+        "apiKeySource": "ANTHROPIC_API_KEY",
+        "model": "claude-opus-5-6",
+    }
+    assert gaps.keys() == ANNOUNCED.keys()
+    for key, value in gaps.items():
+        assert lock.unexpected({**ANNOUNCED, key: value}, model=MODEL, tools=["outil"]) == [key]
+        missing = {k: v for k, v in ANNOUNCED.items() if k != key}
+        assert lock.unexpected(missing, model=MODEL, tools=["outil"]) == [key]
+
+
+def test_without_any_announcement_nothing_is_shown(
+    gateway: module.Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Une version qui renommerait l'annonce rendrait la seconde barriere muette."""
+    original = module.Process._next
+
+    def renamed(self: module.Process, *args: Any) -> dict[str, Any]:
+        event = original(self, *args)
+        return {**event, "subtype": "demarrage"} if event.get("subtype") == "init" else event
+
+    monkeypatch.setattr(module.Process, "_next", renamed)
+    assert play(gateway) == [
+        {"type": "error", "kind": "misconfigured", "detail": "verrou : aucune annonce"}
+    ]
+
+
+def test_the_options_that_repeat_another_lock_stay() -> None:
+    """Sans effet visible tant que les autres tiennent : seul ce test verrait leur disparition."""
+    assert {"--strict-mcp-config", "--no-session-persistence", "--no-chrome"} <= set(lock.ARGUMENTS)
+
+
+def test_nothing_remains_of_a_failed_launch(
+    gateway: module.Gateway, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refuse(*_: Any, **__: Any) -> None:
+        raise OSError("plus de place")
+
+    monkeypatch.setattr(module.subprocess, "Popen", refuse)
+    monkeypatch.setattr(module.tempfile, "tempdir", str(tmp_path))
+    before = threading.active_count()
+    kept = set(tmp_path.iterdir())
+    assert play(gateway) == [{"type": "error", "kind": "unavailable", "detail": "lancement"}]
+    assert set(tmp_path.iterdir()) == kept
+    deadline = time.monotonic() + 5
+    while threading.active_count() > before and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert threading.active_count() <= before
+
+
+def test_an_answer_cut_by_the_token_limit_never_runs_a_tool_twice(
+    gateway: module.Gateway, api: FakeApi, spawned: list[dict[str, Any]]
+) -> None:
+    """Claude Code repond alors lui-meme aux appels. Le garder ferait redemander un outil fait."""
+    api.mode = "two_cut"
+    first = play(gateway)
+    assert [line["type"] for line in first if line["type"] != "text"] == ["tool", "tool", "end"]
+    assert first[-1]["stop_reason"] == "max_tokens"
+    assert alive(spawned) == [False]
+    api.mode = "ok"
+    assert play(gateway, results=results(first))[-1]["type"] == "end"
+    assert len(spawned) == 2
+
+
+def test_a_result_nobody_asked_for_stops_the_answer(
+    gateway: module.Gateway, api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.mode = "tools"
+    first = play(gateway)
+    monkeypatch.setattr(module.Tools, "unread", lambda _: True)
+    last = play(gateway, results=results(first))[-1]
+    assert (last["kind"], last["detail"]) == ("unavailable", "resultat jamais demande")
+
+
+def test_the_usage_comes_after_the_answer_and_is_read(
+    gateway: module.Gateway, api: FakeApi
+) -> None:
+    """Le vrai programme l'envoie apres la fin : s'arreter avant la ferait perdre."""
+    api.mode = "overage"
+    lines = play(gateway)
+    assert text(lines) == "Bonjour a toi. "
+    assert [line["type"] for line in lines[-2:]] == ["limit", "end"]
+    assert (lines[-2]["status"], lines[-2]["overage"]) == ("rejected", True)
+    assert lines[-2]["resets_at"] > time.time()
+
+
 def test_the_environment_is_written_never_copied(
     gateway: module.Gateway, spawned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -165,7 +269,26 @@ def test_the_environment_is_written_never_copied(
     play(gateway)
     [started] = spawned
     assert started["env"] == {
-        **lock.ENVIRONMENT,
+        # En toutes lettres : retirer une ligne du verrou doit se voir ici.
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "DISABLE_UPDATES": "1",
+        "DISABLE_TELEMETRY": "1",
+        "DISABLE_ERROR_REPORTING": "1",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+        "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
+        "CLAUDE_CODE_DISABLE_ARTIFACT": "1",
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+        "CLAUDE_CODE_DISABLE_CRON": "1",
+        "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+        "ENABLE_TOOL_SEARCH": "false",
+        "CLAUDE_CODE_MAX_RETRIES": "0",
+        "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1",
+        "API_TIMEOUT_MS": "30000",
+        "MCP_TOOL_TIMEOUT": "180000",
         "HOME": started["home"],
         "TMPDIR": started["home"],
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "4096",
@@ -356,7 +479,7 @@ def test_two_messages_at_once_the_second_is_told_busy(
     deadline = time.monotonic() + 10
     while not api.requests and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert play(gateway) == [{"type": "error", "kind": "rate_limited", "detail": "occupe"}]
+    assert play(gateway) == [{"type": "error", "kind": "unavailable", "detail": "occupe"}]
     stop.set()
     first.join(5)
     assert not first.is_alive()

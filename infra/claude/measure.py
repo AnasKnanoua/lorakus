@@ -1,6 +1,7 @@
 """Mesure hors ligne, dans le vrai conteneur : lancement de Claude Code et pic de memoire.
 
-Lancee par container-test.sh. Le faux serveur et cette mesure comptent dans le pic : un majorant.
+Lancee par container-test.sh. Le faux serveur et cette mesure comptent dans le pic. Le programme
+lui-meme n'y compte que s'il n'etait pas deja en cache sur la machine (le noyau peut le reprendre).
 """
 
 import contextlib

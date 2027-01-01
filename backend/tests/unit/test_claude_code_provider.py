@@ -203,12 +203,13 @@ async def test_an_absent_gateway_is_an_unavailable_provider() -> None:
 
 async def test_the_subscriptions_windows_are_logged_without_content() -> None:
     windows = {"five_hour": {"used": 0.16, "resets_at": 1798809600}}
-    limit = {"type": "limit", "status": "allowed", "resets_at": 1798809600, "windows": windows}
+    limit = {"type": "limit", "status": "allowed", "resets_at": 1798809600, "overage": True}
+    limit["windows"] = windows
     provider, _ = gateway(limit, {"type": "text", "text": "Salut"}, END)
     with capture_logs() as logs:
         await read(provider, ask())
     [line] = [entry for entry in logs if entry["event"] == "claude_limit"]
-    assert (line["status"], line["windows"]) == ("allowed", windows)
+    assert (line["status"], line["overage"], line["windows"]) == ("allowed", True, windows)
     assert "Salut" not in json.dumps(logs)
 
 

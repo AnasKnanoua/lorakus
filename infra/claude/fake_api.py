@@ -19,8 +19,8 @@ ERRORS = {
 
 
 class FakeApi:
-    """`mode` : ok, tools, two, loop, builtin, cut, cut_tool, silent, empty, max_tokens, refusal,
-    overage ou le code d'une erreur."""
+    """`mode` : ok, tools, two, two_cut, loop, builtin, cut, cut_tool, silent, empty, max_tokens,
+    refusal, overage ou le code d'une erreur."""
 
     def __init__(self, host: str = "127.0.0.1", port: int = 0) -> None:
         self.mode = "ok"
@@ -99,7 +99,7 @@ class FakeApi:
                 last = body["messages"][-1]["content"]
                 answered = isinstance(last, list) and any(b["type"] == "tool_result" for b in last)
                 ours = [t["name"] for t in body.get("tools", []) if t["name"].startswith("mcp__")]
-                count = {"tools": 1, "two": 2, "loop": 1, "cut_tool": 1}.get(mode, 0)
+                count = {"tools": 1, "two": 2, "two_cut": 2, "loop": 1, "cut_tool": 1}.get(mode, 0)
                 calls = ours[:count] if mode == "loop" or not answered else []
                 if mode == "builtin":
                     calls = ["Bash"]
@@ -148,16 +148,20 @@ class FakeApi:
                         index=index,
                         content_block={"type": "tool_use", **tool},
                     )
-                    delta = {"type": "input_json_delta", "partial_json": json.dumps(arguments)}
+                    written = json.dumps(arguments)
+                    if mode == "two_cut" and name == calls[-1]:
+                        written = written[:-4]  # limite de jetons au milieu des arguments
+                    delta = {"type": "input_json_delta", "partial_json": written}
                     self._event("content_block_delta", index=index, delta=delta)
                     if mode == "cut_tool":
                         return
                     self._event("content_block_stop", index=index)
                     index += 1
-                stop = {"max_tokens": "max_tokens", "refusal": "refusal"}.get(mode, "end_turn")
+                early = {"max_tokens": "max_tokens", "refusal": "refusal", "two_cut": "max_tokens"}
+                stop = early.get(mode, "tool_use" if calls else "end_turn")
                 self._event(
                     "message_delta",
-                    delta={"stop_reason": "tool_use" if calls else stop, "stop_sequence": None},
+                    delta={"stop_reason": stop, "stop_sequence": None},
                     usage={"output_tokens": 20},
                 )
                 self._event("message_stop")
