@@ -26,12 +26,13 @@ def _login(api: TestClient, second_factor: str | None = None) -> tuple[int, obje
     return response.status_code, (response.json() if response.content else None)
 
 
-def _enable_totp(api: TestClient) -> tuple[str, list[str]]:
+def _enable_totp(api: TestClient) -> tuple[str, list[str], int]:
+    """Secret, codes de secours, et periode du code qui a servi a confirmer."""
     secret = api.post("/api/v1/auth/totp/setup").json()["secret"]
     step = totp.current_step(time.time())
     response = api.post("/api/v1/auth/totp/confirm", json={"code": totp.code_at(secret, step)})
     assert response.status_code == 200
-    return secret, response.json()["backup_codes"]
+    return secret, response.json()["backup_codes"], step
 
 
 @pytest.fixture
@@ -64,7 +65,7 @@ def test_totp_secret_is_encrypted_at_rest(logged_in: TestClient) -> None:
 
 
 def test_full_second_factor_flow(logged_in: TestClient) -> None:
-    secret, backup_codes = _enable_totp(logged_in)
+    secret, backup_codes, step = _enable_totp(logged_in)
     assert len(backup_codes) == 10
     assert logged_in.get("/api/v1/auth/me").json()["totp_enabled"] is True
     stored_codes = _sql("SELECT code_hash FROM lorakus.core_backup_codes")
@@ -80,8 +81,8 @@ def test_full_second_factor_flow(logged_in: TestClient) -> None:
     assert isinstance(body, dict)
     assert body["detail"]["code"] == "second_factor_required"
 
-    # Le code deja utilise a la confirmation ne passe plus (anti-rejeu).
-    step = totp.current_step(time.time())
+    # Le code deja utilise a la confirmation ne passe plus (anti-rejeu). Ce code exact : recalcule
+    # ici, il en serait un autre, valable, des que l'horloge change de periode de 30 s.
     assert _login(logged_in, totp.code_at(secret, step))[0] == 401
     next_code = totp.code_at(secret, step + 1)
     assert _login(logged_in, next_code)[0] == 204
@@ -90,7 +91,7 @@ def test_full_second_factor_flow(logged_in: TestClient) -> None:
 
 
 def test_backup_code_works_exactly_once(logged_in: TestClient) -> None:
-    _, backup_codes = _enable_totp(logged_in)
+    _, backup_codes, _ = _enable_totp(logged_in)
     code = backup_codes[3].upper().replace("-", " ")
     assert _login(logged_in, code)[0] == 204
     assert _login(logged_in, code)[0] == 401

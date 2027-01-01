@@ -33,6 +33,14 @@ output = "20"
 cache_read = "0.20"
 cache_write = "5"
 
+# Paye par l'abonnement : rien a compter dans le plafond de la cle (ADR 0047).
+[models."claude_code:claude-haiku-5-5"]
+source = "abonnement"
+input = "0"
+output = "0"
+cache_read = "0"
+cache_write = "0"
+
 [models."fake:echo"]
 source = "local"
 input = "0"

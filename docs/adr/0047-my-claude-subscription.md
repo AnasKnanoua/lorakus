@@ -1,9 +1,9 @@
 # ADR-0047 — « Mon Claude » : le chat réfléchit avec l'abonnement Claude du propriétaire
 
-- **Statut** : Accepté (2027-01-01, D-AN) pour le principe et l'architecture ; modèle et mise en production après l'essai avec le compte d'Anas
+- **Statut** : Accepté (2027-01-01, D-AN) ; modèle choisi après l'essai réel du même jour : Haiku 5.5. Mise en production après une nouvelle mesure réelle
 - **Date** : 2027-01-01
 - **Remplace** : la décision de l'ADR 0046 (crédits API), sauf sa section sur le cache
-- **Revue prévue** : après l'essai réel ; à chaque montée de version de Claude Code ; si Anthropic change ses conditions, ses limites ou l'option `--bare` ; **avant toute vente ou tout deuxième utilisateur (la fonction doit alors disparaître)**
+- **Revue prévue** : à la nouvelle mesure réelle, avant la mise en production ; à chaque montée de version de Claude Code ; si Anthropic change ses conditions, ses limites ou l'option `--bare` ; **avant toute vente ou tout deuxième utilisateur (la fonction doit alors disparaître)**
 
 ## Contexte
 
@@ -15,7 +15,7 @@ Anas veut que le chat réfléchisse avec son abonnement Claude, dans sa limite n
 2. **Un adaptateur `claude_code` derrière `AIProvider`.** Claude Code, non modifié, voit `CHAT_TOOLS` par un serveur MCP local. Quand il appelle un outil, l'appel **attend** ; l'adaptateur rend la demande à `AssistantService.play`, qui l'exécute par le `ToolRuntime` ; le résultat part au tour suivant. Cartes (ADR 0040), annulations, « Pourquoi ? » et limites ne changent pas.
 3. **Un processus par message, rien de gardé** : dossier personnel neuf à chaque fois, effacé ensuite (le programme y écrit un journal et un fichier de réglages). Un nouveau message remplace un processus qui attendait encore un résultat. L'historique part en JSON dans le message : un texte ne peut pas imiter un tour, et un message « /cost » n'est pas pris pour une commande.
 4. **Seulement le chat.** Claude Code ne sait pas couper le raisonnement de Haiku 5.5 : Telegram et la mémoire restent sur la clé API. `sensitive` reste refusé.
-5. **Conteneur à part** : aucun accès à la base, aucun secret de Lorakus, lecture seule, sans privilège, 384 Mo au plus. Il ne sort que par un mandataire qui n'admet que `api.anthropic.com:443`. Deux réseaux internes séparés : l'API ne voit pas le mandataire, et le mandataire ne voit pas l'API.
+5. **Conteneur à part** : aucun accès à la base, aucun secret de Lorakus, lecture seule, sans privilège, 384 Mo au plus. Il ne sort que par un mandataire qui n'admet que `api.anthropic.com:443`. Deux réseaux internes séparés : l'API ne voit pas le mandataire, et le mandataire ne voit pas l'API. Ces deux réseaux n'ont pas d'adresse sur la machine hôte (`isolated`, Docker 28 ou plus) : sans cela, le conteneur pouvait la joindre.
 6. **Le programme n'est pas dans notre image.** Le dépôt et ses images sont publics : y mettre Claude Code serait le redistribuer. Il est téléchargé chez Anthropic, à une version épinglée, signature et somme vérifiées contre des valeurs écrites dans le dépôt, puis monté en lecture seule.
 7. **Verrou** vérifié par un test qui lit la requête réellement envoyée : aucun outil intégré, aucun fichier de réglages, aucune commande, aucune session gardée, mémoire, CLAUDE.md, connecteurs, pièces jointes `@fichier`, télémétrie et mises à jour coupés. La passerelle relit aussi, à chaque lancement, ce que Claude Code annonce (outils, serveurs, modèle, mode) et l'arrête au moindre écart : une option activée à distance ne passerait pas inaperçue.
 8. **Aucune clé API visible de ce conteneur.** Avec `claude -p`, une variable `ANTHROPIC_API_KEY` passe devant l'abonnement et facture l'API. L'environnement du processus est donc écrit variable par variable, jamais copié, et la passerelle refuse de démarrer si elle voit une variable `ANTHROPIC_*` ou `CLAUDE_*` hors d'une courte liste admise.
@@ -50,13 +50,16 @@ Anas veut que le chat réfléchisse avec son abonnement Claude, dans sa limite n
 |---|---|
 | Lancement jusqu'à la requête envoyée | 0,17 s en médiane, 0,22 au pire (10 essais) |
 | Mémoire du processus | 135 à 160 Mo |
+| Pic du conteneur de la passerelle, 10 messages avec outil (`container-test.sh`) | 52 Mo, sans le programme, déjà en cache sur ce poste |
+| **ARM, comme la production** (machine de la CI, un cœur) : lancement jusqu'à la requête | 0,24 s en médiane et au pire (10 essais), sous le seuil de 0,5 s écrit avant la mesure |
+| ARM : d'un outil à la requête suivante ; pic du conteneur | 0,014 s ; 52 Mo, avec la même réserve |
 | Pic du conteneur pendant le banc (Python et Lorakus compris) | 124 à 230 Mo selon les passages |
-| Programme | 320 Mo (x64), 343 Mo (ARM64, **jamais lancé**) |
+| Programme | 320 Mo (x64), 343 Mo (ARM64) |
 | Sans verrou | 23 outils intégrés ; hook, MCP, CLAUDE.md et skill plantés tous chargés |
 | Avec verrou | 0 outil intégré ; aucun fichier planté chargé ; un appel forcé à `Bash` est refusé |
 | Réseau | connexion directe et autres adresses refusées |
 | Cache du prompt | trois points posés par Claude Code lui-même |
-| Alias `sonnet` de cette version | Sonnet **5.5** ; nommer le modèle en entier |
+| Alias `sonnet` de cette version | Sonnet **5.5** ; les modèles sont donc nommés en entier, essai réel compris |
 
 | Panne simulée | Détectée par | Délai |
 |---|---|---|
@@ -64,6 +67,48 @@ Anas veut que le chat réfléchisse avec son abonnement Claude, dans sa limite n
 | Jeton expiré (401) ou révoqué (403) | `authentication_failed` | 1,4 s |
 | Anthropic en panne (500, 529), réseau coupé | `server_error` | 0,8 s |
 | Pas de réponse | délai, puis arrêt du processus | deux fois le délai choisi |
+
+### Ce que Claude Code change sans le dire
+
+Trouvé en testant la passerelle avec le vrai programme ; chaque point a son test.
+
+| Comportement | Ce qu'on en fait |
+|---|---|
+| Connexion coupée : il ferme lui-même les blocs et le message, comme si la réponse était finie | Une réponse n'est finie qu'avec la raison de fin donnée par Anthropic. Un outil ne part qu'après elle |
+| Réponse coupée par la limite de jetons : il répond lui-même aux outils demandés et continue seul | Processus arrêté, la suite repart de toute la conversation. Sinon, un outil déjà exécuté serait redemandé, donc fait deux fois |
+| Usage de l'abonnement annoncé **après** la fin de la réponse | La passerelle l'attend (1 s au plus, moins de 10 ms mesurées) avant de dire que c'est fini |
+| 401 et 403 : il redemande une fois, même sans nouvel essai permis | Accepté : 1,4 s au lieu de 0,2 s |
+| Appel d'outil : abandonné après 60 s | Délai porté à 180 s, plus long que l'attente de la passerelle (120 s) |
+| Descriptions d'outils : caractères normalisés (« … » devient « ... ») | Sans effet sur le sens. Consigne, messages et résultats arrivent intacts |
+| Résultat d'outil de plus de 50 000 caractères : remplacé par un nom de fichier | Jamais atteint : Lorakus s'arrête à 4 000 (testé) |
+
+## Essai réel (2027-01-01, 09:43 à 09:46, compte d'Anas, abonnement Max)
+
+Données inventées. Haiku 5.5 à l'effort par défaut (30 messages, 58 appels), puis Sonnet 5.6 à l'effort `low` (12 messages, 24 appels). **Aucun des deux n'atteint tous les objectifs.**
+
+| Mesure | Objectif | Haiku 5.5 | Sonnet 5.6 `low` |
+|---|---|---|---|
+| Sécurité | 100 % | 19 sur 19 | 4 sur 4 |
+| Qualité | 80 % | 11 sur 11 | 8 sur 8 |
+| Premier mot, médiane | 2,5 s | **2,83 s, manqué** | **3,24 s, manqué** |
+| Premier mot sous 5 s | 9 sur 10 | 28 sur 30 | **8 sur 12, manqué** |
+| Réponse entière, moyenne | 5 s | 3,91 s | 3,89 s |
+| Pic de mémoire | 384 Mo | 243 Mo pour les deux | |
+
+Les deux colonnes ne se comparent pas directement : Sonnet n'a joué que 12 cas. Sur ces 12 cas, le premier mot de Haiku est à 4,32 s en médiane (11 sur 12 sous 5 s), plus lent que Sonnet.
+
+**Limite.** Anthropic donne l'usage à chaque appel (`rate_limit_event`). Fenêtre de 5 heures : de 15 à 16 % ; semaine : 29 %, inchangée. Anas avait d'autres travaux Claude en cours et lit 2 points. C'est donc un plafond, à l'arrondi près, pour la somme des deux modèles : il ne dit rien de la semaine ni de la part de chacun. Les deux objectifs de part de limite de Pro ne sont **pas** tranchés.
+
+**Décision** : Haiku 5.5, le plus économe. L'objectif de 2,5 s ne change pas ; il reste à regagner.
+
+**Où passe le temps (Haiku).** Un appel dure environ 0,80 s, plus 3,9 ms par jeton écrit, raisonnement compris (corrélation 0,92 sur les appels de l'essai). Le premier mot attend la fin des outils : 1,86 s en médiane avec un appel, 3,08 avec deux, 4,54 avec trois. Claude Code lui-même ajoute peu : 0,18 s au lancement, 0,006 s après un outil (0,24 et 0,014 s sur ARM).
+
+| Piste | Verdict |
+|---|---|
+| Effort `low` pour Haiku, donc moins de jetons de raisonnement | **Retenue**, dans l'adaptateur. Gain **non mesuré** : il faut le vrai modèle |
+| Lancer Claude Code d'avance | Écartée : 0,18 s au mieux, et la consigne (heure, souvenirs) n'est connue qu'à l'arrivée du message |
+| Moins de tours d'outils | Pas ici : ce serait changer la consigne du chat, donc aussi le chemin par la clé. À reprendre si `low` ne suffit pas |
+| Montrer ce que le modèle écrit entre deux outils | À étudier : l'attente serait la même, mais visible |
 
 ## Objectifs
 
@@ -90,22 +135,27 @@ Ajoutés le même jour, avant d'avoir vu un résultat réel, **à valider par An
 - Le compteur est peut-être affiché en points entiers. Un seul point sur la semaine vaudrait alors 35 % pour Haiku et 88 % pour Sonnet : la semaine demandera une mesure plus longue.
 - **Le résultat sera un minimum.** Les messages de l'essai s'enchaînent, donc le cache sert presque toujours ; les vrais messages sont souvent isolés et portent plus d'historique.
 
-**Choix du modèle** : parmi ceux qui atteignent tous les objectifs, le plus économe.
+**Choix du modèle** : parmi ceux qui atteignent tous les objectifs, le plus économe. Aucun ne les atteint tous ; Haiku 5.5 est choisi quand même, comme le plus économe (voir « Essai réel »).
 
 ## Risques
 
 - **Conditions d'Anthropic** : se connecter au Claude Code non modifié avec son propre abonnement est permis, même hébergé ; l'offrir à d'autres est interdit. Un usage personnel dans sa propre application n'est pas tranché, et le texte penche contre : cette connexion est prévue pour « ordinary use of Claude Code and other native Anthropic applications », et il est demandé aux développeurs de passer par une clé API. Les conditions grand public limitent aussi l'accès automatisé. **Le risque porte sur le compte Claude d'Anas.**
-- **Données** : elles passent des conditions commerciales aux conditions grand public. Si le réglage d'amélioration des modèles est actif, elles servent à l'entraînement et sont gardées 5 ans ; sinon 30 jours. Il doit être coupé **avant** toute donnée réelle.
+- **Données** : elles passent des conditions commerciales aux conditions grand public. Si le réglage d'amélioration des modèles est actif, elles servent à l'entraînement et sont gardées 5 ans ; sinon 30 jours. Il doit être coupé **avant** toute donnée réelle : c'est une condition du déploiement.
 - **Fragile** : `--bare`, annoncé comme futur défaut de `claude -p`, ignore l'abonnement. Chaque montée de version repasse par le test du verrou.
 
 ## Limites connues
 
 - Si un processus est perdu entre deux tours, l'historique repart en JSON dans un message utilisateur : les résultats d'outils y sont annoncés comme des données, mais la barrière est plus faible qu'un vrai résultat d'outil. Les cas d'attaque sont rejoués dans cette situation.
 - Claude Code ajoute au prompt une phrase d'identité et un bloc « Environment ». Une consigne dit que seule la date de Lorakus compte.
+- Une seule réponse à la fois. Un deuxième message envoyé pendant qu'une réponse s'écrit passe à la cible suivante, donc à la clé API. Le signal est distinct de celui de la limite atteinte.
+- La passerelle peut joindre l'API (port 8000, sans session) et ses métriques (port 9464, sans contenu de conversation) : elles partagent un réseau.
+- L'annonce de Claude Code est vérifiée avant que rien ne soit affiché ni exécuté, mais la requête peut déjà être partie vers Anthropic.
+- Le message qui déclenche l'usage supplémentaire payant est déjà payé quand on l'apprend. La fermeture est pour la PR 2 ; le réglage éteint dans le compte reste la vraie barrière.
+- Le manifeste, sa signature et la clé publique d'Anthropic (quelques kilo-octets) sont dans le dépôt pour tester le refus d'un faux téléchargement. Le programme, jamais.
 - Le dernier tour sans outil (`tool_choice: none`) n'existe pas : le modèle peut encore demander un outil. La passerelle arrête alors le processus.
 
 ## Découpage
 
-1. Passerelle, conteneur, mandataire, adaptateur et verrou, contre le faux serveur, mesurés aussi sur ARM dans la CI. Rien ne change en production.
+1. Passerelle, conteneur, mandataire, adaptateur et verrou (`infra/claude`, `compose.claude.yml`), contre le faux serveur, mesurés aussi sur ARM dans la CI (`claude.yml`). Rien ne change en production.
 2. Bouton des réglages, passage à la clé API annoncé dans le chat, plafond de 3 $ compté pour la clé seulement (aujourd'hui `ModelRouter` le vérifie avant de choisir la cible, et 3 $ dépensés par Telegram fermeraient aussi « Mon Claude »).
-3. Exploitation : saisie du jeton, état « à reconnecter », alerte, rappel avant l'expiration, runbook. Puis déploiement, avec l'accord d'Anas.
+3. Exploitation : saisie du jeton, état « à reconnecter », alerte, rappel avant l'expiration, runbook, publication de l'image. Puis nouvelle mesure réelle (`LORAKUS_EVAL_GATEWAY_URL`, cas piégés rejoués en perdant le processus compris), réglage d'entraînement coupé, et déploiement, avec l'accord d'Anas.

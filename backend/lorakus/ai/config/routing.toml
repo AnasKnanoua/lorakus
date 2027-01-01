@@ -14,6 +14,11 @@
 [providers.anthropic]
 max_data_class = "personal"   # API payante (pas d'offre gratuite) : D-D, ADR 0007
 
+# « Mon Claude » (ADR 0047) : l'abonnement du proprietaire. Aucune tache ne l'utilise encore.
+# Seulement pour `chat` : Claude Code ne sait pas couper le raisonnement de Haiku 5.5.
+[providers.claude_code]
+max_data_class = "personal"
+
 [providers.fake]
 max_data_class = "sensitive"  # local, aucune donnee ne sort ; jamais en staging ni en production
 

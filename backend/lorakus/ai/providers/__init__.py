@@ -16,6 +16,7 @@ import structlog
 from lorakus.ai.embeddings import Embedder, EmbeddingError, FakeEmbedder
 from lorakus.ai.port import AIProvider
 from lorakus.ai.providers.anthropic import AnthropicProvider
+from lorakus.ai.providers.claude_code import ClaudeCodeProvider
 from lorakus.ai.providers.groq_speech import GroqSpeech
 from lorakus.ai.providers.mistral_speech import MistralSpeech
 from lorakus.ai.speech import FakeSpeech, SpeechToText
@@ -37,6 +38,8 @@ def build_providers(settings: Settings) -> dict[str, AIProvider]:
     key = settings.anthropic_api_key.get_secret_value()
     if key:
         providers["anthropic"] = AnthropicProvider(key)
+    if settings.claude_gateway_url:
+        providers["claude_code"] = ClaudeCodeProvider(settings.claude_gateway_url)
     if settings.environment in FAKE_ALLOWED:
         providers["fake"] = FakeProvider()
     return providers

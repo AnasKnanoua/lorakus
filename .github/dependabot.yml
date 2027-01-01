@@ -63,6 +63,19 @@ updates:
       prefix: build
       include: scope
 
+  # Passerelle de « Mon Claude » (ADR 0047). Meme Python que /backend : un test refuse un ecart,
+  # les deux propositions se fusionnent donc ensemble. Claude Code, lui, se change a la main.
+  - package-ecosystem: docker
+    directory: /infra/claude
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: build
+      include: scope
+
   # Image web (Caddy et Node de construction), epinglees par empreinte (ADR 0038).
   - package-ecosystem: docker
     directory: /infra/web

@@ -1,0 +1,68 @@
+# « Mon Claude » (ADR 0047) : verrou, passerelle et conteneur, face au VRAI Claude Code et a un faux
+# serveur Anthropic. Aucun compte, aucun secret. Sur les deux architectures : la production est ARM.
+#
+# Claude Code est telecharge chez Anthropic a chaque fois, jamais garde : ni cache ni artefact (le
+# depot est public, ce serait le redistribuer). L'image n'est pas publiee ici : elle le sera avec le
+# deploiement.
+name: Claude
+
+on:
+  pull_request:
+    paths: &paths
+      - infra/claude/**
+      - compose.claude.yml
+      - backend/lorakus/ai/**
+      - backend/lorakus/core/tools/**
+      - backend/lorakus_modules/assistant/**
+      - backend/tests/evals/**
+      - backend/uv.lock
+      - Makefile
+      - .github/workflows/claude.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: claude-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway:
+    name: gateway (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Verrou et passerelle, avec le vrai programme
+        run: make claude-check CLAUDE_BIN="$RUNNER_TEMP/claude"
+
+      - name: Conteneur (reseaux, droits, memoire, temps de lancement)
+        run: |
+          set -o pipefail
+          ./infra/claude/container-test.sh "$RUNNER_TEMP/claude" | tee container.txt
+          {
+            echo "### Mon Claude, $(uname -m)"
+            grep "^lancement" container.txt
+          } >> "$GITHUB_STEP_SUMMARY"

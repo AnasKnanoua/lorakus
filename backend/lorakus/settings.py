@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     # Cle de l'API Anthropic ; vide = fournisseur absent (reponses par gabarit). Fournie au
     # seul service api, comme toute cle d'IA.
     anthropic_api_key: SecretStr = SecretStr("")
+    # Passerelle de « Mon Claude » (ADR 0047) ; vide = fournisseur absent. Pour l'api seule.
+    # Un nom de service, jamais un domaine : elle recoit les conversations en clair.
+    claude_gateway_url: str = Field(default="", pattern=r"^(http://[a-z0-9-]+:[0-9]+)?$")
     # Coupe tout appel IA sortant (incident, SECURITY.md §11) : reponses par gabarit.
     ai_kill_switch: bool = False
     # Plafond de depense IA par utilisateur et par mois civil (UTC), en dollars (D-D).

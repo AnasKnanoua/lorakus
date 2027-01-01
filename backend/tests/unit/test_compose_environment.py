@@ -30,14 +30,20 @@ ALLOWED = {
     "LORAKUS_VAPID_PUBLIC_KEY": {"api", "worker"},
     # Bot Telegram (PR 54) : le jeton au seul worker ; l'API sait seulement s'il existe.
     "LORAKUS_TELEGRAM_BOT_TOKEN": {"worker"},
+    # « Mon Claude » (ADR 0047) : le chat seulement ; Telegram et la memoire restent sur la cle.
+    "LORAKUS_CLAUDE_GATEWAY_URL": {"api"},
 }
+
+
+# Dans un fichier a part, pas encore dans la pile de production.
+NOT_IN_PRODUCTION = {"LORAKUS_CLAUDE_GATEWAY_URL"}
 
 
 def _services() -> dict[str, Any]:
     return yaml.safe_load(COMPOSE.read_text("utf-8"))["services"]
 
 
-@pytest.mark.parametrize("secret", sorted(ALLOWED))
+@pytest.mark.parametrize("secret", sorted(ALLOWED.keys() - NOT_IN_PRODUCTION))
 def test_secret_reaches_only_its_services(secret: str) -> None:
     receivers = {
         name
@@ -72,3 +78,40 @@ def test_the_backup_image_uses_the_same_postgres_as_the_database() -> None:
     ]
     assert pinned == [_services()["postgres"]["image"]]
     assert "@sha256:" in pinned[0]
+
+
+def test_my_claude_sees_neither_the_database_nor_any_key() -> None:
+    """Le conteneur de Claude Code (ADR 0047) : une cle API y passerait devant l'abonnement."""
+    stack = yaml.safe_load((COMPOSE.parent / "compose.claude.yml").read_text("utf-8"))
+    services, networks = stack["services"], stack["networks"]
+    assert services["claude"]["environment"] == {
+        "HTTPS_PROXY": "http://claude-proxy:3128",
+        "NO_PROXY": "127.0.0.1",
+    }
+    assert "environment" not in services["claude-proxy"]
+    for name in ("claude", "claude-proxy"):
+        assert "env_file" not in services[name] and "ports" not in services[name]
+        assert services[name]["read_only"] and services[name]["cap_drop"] == ["ALL"]
+    # Le jeton : un fichier, pour la passerelle seule.
+    assert [n for n, s in services.items() if "secrets" in s] == ["claude"]
+    # Chacun ne voit que son voisin, et seul le mandataire sort.
+    assert {n: s["networks"] for n, s in services.items()} == {
+        "api": ["claude"],
+        "claude": ["claude", "claude-proxy"],
+        "claude-proxy": ["claude-proxy", "claude-out"],
+    }
+    closed = {
+        "internal": True,
+        # Sans cela, la machine hote reste joignable par l'adresse du pont.
+        "driver_opts": {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"},
+    }
+    assert networks == {"claude": closed, "claude-proxy": closed, "claude-out": None}
+
+
+def test_my_claude_uses_the_same_python_as_the_api() -> None:
+    root = COMPOSE.parent
+    gateway = (root / "infra/claude/Dockerfile").read_text("utf-8")
+    api = (root / "backend/Dockerfile").read_text("utf-8")
+    [image] = [line.split()[1] for line in gateway.splitlines() if line.startswith("FROM ")]
+    assert "@sha256:" in image
+    assert f"ARG PYTHON_IMAGE={image}\n" in api
