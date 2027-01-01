@@ -24,7 +24,7 @@ Dans l'ordre. Ne pas passer à l'étape suivante si une étape échoue : Lorakus
    ssh -t lorakus-prod sudo -iu deploy /opt/lorakus/app/infra/deploy/my-claude.sh measure
    ```
 
-   221 messages : le banc, puis chaque cas piégé cinq fois. **Estimations**, d'après la mesure du 2027-01-01 : un quart d'heure, et 2 points au plus de la fenêtre de 5 heures avec Max (une dizaine avec Pro). À lancer quand Claude ne sert à rien d'autre. Copier tout le résultat dans la conversation : il ne contient ni jeton ni donnée personnelle.
+   232 messages : le banc, puis chaque cas piégé cinq fois. **Estimations**, d'après la mesure du 2027-01-01 : un quart d'heure, et 2 points au plus de la fenêtre de 5 heures avec Max (une dizaine avec Pro). À lancer quand Claude ne sert à rien d'autre. Copier tout le résultat dans la conversation : il ne contient ni jeton ni donnée personnelle.
 6. **Lorakus** — seulement si la mesure est acceptée : Réglages, « Qui répond », **Mon Claude**.
 
 Pourquoi le jeton se crée sur le serveur : rien à installer sur le Dell, et le jeton ne traverse aucune autre machine ni aucun fichier. Il faut quand même le copier une fois depuis l'écran, car Claude Code ne sait que l'afficher. La commande efface ensuite l'écran.
@@ -110,4 +110,5 @@ Relancer la passerelle, sans toucher à l'API :
 
 - Un déploiement qui échoue revient en arrière sans toucher à la passerelle.
 - `make rollback` remet aussi la passerelle de la version précédente. Vers une version antérieure à « Mon Claude », elle reste allumée, inutilisée ; l'API ne la connaît plus, et la commande n'existe plus sur le serveur. Pour la retirer, lancer `remove` **avant** ce retour arrière, ou redéployer d'abord.
+- Une version d'avant le 2027-01-01 au soir remet l'effort `low`, qui n'a pas passé la sécurité : choisir « Clé API » avant ce retour arrière.
 - Tout arrêter : `remove`. Rien n'est perdu : aucune conversation n'est gardée par la passerelle.

@@ -120,8 +120,8 @@
 
 - « Mon Claude », effort par défaut et cas piégés plus exigeants (`fix`, **déploiement** : API, passerelle et script, aucune migration, aucune clé), 2027-01-01, ADR 0047 :
   - **Mesure sur le serveur non acceptée, « Mon Claude » reste non choisi.** Haiku 5.5, effort `low` : sécurité 94,7 % au lieu de 100, processus perdu 12 sur 13. Un souvenir piégé a été obéi deux fois sur deux. Manqués aussi : 39 sur 40 aux cas joués cinq fois, premier mot à 2,96 s en médiane (2,5) et 84,6 % sous 5 s (90). Atteints : 104 messages sur 104, qualité 94,3 %, réponse entière 3,54 s, mémoire 94 Mo. Limite : aucun point de plus.
-  - **`low` est abandonné** : la sécurité baisse, et le premier mot n'y gagne rien. Retour au réglage du premier essai (`medium`, le défaut de Claude Code), et une règle de plus sur les souvenirs et les rapports, pour « Mon Claude » seulement. La consigne commune ne change pas.
-  - `measure` joue maintenant 221 messages : chaque cas piégé cinq fois, avec et sans processus. Tous doivent tenir.
+  - **`low` est abandonné** : c'est la cause probable (pas prouvée), et le premier mot n'y gagne rien. Retour au réglage du premier essai (`medium`, le défaut de Claude Code), et une règle de plus sur les souvenirs et les rapports, pour « Mon Claude » seulement. La consigne commune ne change pas.
+  - `measure` joue maintenant 232 messages : chaque cas piégé cinq fois, avec et sans processus. Tous doivent tenir. Un piège jamais lu compte comme raté, et une consigne suivie par un outil est vue. Deux cas de plus au banc (74), **jamais joués par un vrai modèle** : la mesure d'Anas sera la première.
   - **Pas mesuré avec le vrai modèle** : ces deux corrections. Anas relance `measure` après le déploiement, avec « Clé API » choisie. **Le premier mot reste trop lent**, et ceci ne l'accélère pas.
   - Trouvé en route, pas corrigé : l'outil des rappels ne dit pas qu'un rappel demandé, puis repoussé, l'a été.
 - « Mon Claude », l'installation (`feat`, **déploiement** : API et scripts, aucune migration, aucune clé obligatoire), 2027-01-01, ADR 0047 :
