@@ -176,8 +176,10 @@ async def test_the_last_trouble_is_known_but_it_is_tried_again(
     owner, _ = await _owner_and_other(identity)
     gate = MyClaudeGate(database)
     for reason in ("refused", "down"):
-        await gate.failed(owner, Closed(reason))
+        await gate.failed(owner, Closed(reason, NOW + RETRY))  # seule une limite a une heure
         assert await gate.access(owner) == Access(chosen=True, closed=None, trouble=reason)
+        async with database.transaction(owner) as session:
+            assert (await my_claude(session, owner)).closed_until is None
 
 
 @pytest.mark.anyio
@@ -247,6 +249,10 @@ async def test_one_account_never_sees_or_writes_anothers_state(
         (
             Closed("limit", NOW + timedelta(hours=20)),
             "Mon Claude a atteint sa limite : la clé API répond jusqu'à demain, 9 h.",
+        ),
+        (
+            Closed("limit", NOW + timedelta(hours=44)),
+            "Mon Claude a atteint sa limite : la clé API répond jusqu'au 22 novembre, 9 h.",
         ),
         (
             Closed("limit", datetime(2026, 12, 1, 8, 5, tzinfo=UTC)),
@@ -348,9 +354,19 @@ def test_the_key_takes_over_says_it_once_and_gives_the_place_back(owner: TestCli
         migrator_sql("UPDATE lorakus.core_my_claude SET closed_until = now() - interval '1 s'")
     )
     mine.fail_before = None
-    assert owner.get(URL).json()["my_claude"] == "untried"
+    state = owner.get(URL).json()
+    assert (state["my_claude"], state["limited_until"]) == ("untried", None)
     assert said(send(owner, conversation)) == ([], "De retour")
     assert owner.get(URL).json()["my_claude"] == "connected"
+
+
+def test_the_hour_is_said_in_the_time_of_the_account(owner: TestClient) -> None:
+    tokyo = ZoneInfo("Asia/Tokyo")
+    assert owner.put("/api/v1/account/timezone", json={"timezone": tokyo.key}).status_code == 200
+    back = datetime.now(UTC) + timedelta(days=3)
+    use(owner, claude(fail=ProviderError("rate_limited", "", until=back)), api_key("Oui"))
+    lines, _ = said(send(owner, owner.post(CHAT).json()["id"]))
+    assert lines == [key_answers(Closed("limit", back), datetime.now(UTC), tokyo)]
 
 
 def test_when_neither_can_answer_the_reply_says_why(owner: TestClient) -> None:

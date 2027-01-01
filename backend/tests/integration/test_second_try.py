@@ -263,3 +263,20 @@ def test_the_key_taking_over_the_second_try_is_said_and_kept(
     )
     if not broken:
         assert [e["tool"] for e in of(events, "tool")] == [KEY_ANSWERS]
+
+
+def test_the_second_try_stays_with_the_key(owner: TestClient, conversation: str) -> None:
+    """La cle a deja pris la place de « Mon Claude » : la relance ne l'attend pas encore."""
+    project(owner, SAAS)
+    mine = claude("Jamais", fail=ProviderError("unavailable", ""))
+    tries: list[str] = []
+    real = mine.chat_stream
+
+    def counted(model: str, request: ChatRequest) -> AsyncIterator[StreamEvent]:
+        tries.append(model)
+        return real(model, request)
+
+    mine.chat_stream = counted
+    use(owner, mine, api_key(PROMISED, FakeReply("", tool_calls=(NOTE,))))
+    events = send(owner, conversation, SAID)
+    assert (len(of(events, "card")), len(of(events, "tool")), len(tries)) == (1, 1, 1)
