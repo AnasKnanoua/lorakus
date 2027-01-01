@@ -1,4 +1,4 @@
-# Publication des images Docker (API, sauvegarde et web) sur GHCR, pour amd64 et arm64.
+# Publication des images Docker (API, sauvegarde, web et Mon Claude) sur GHCR, pour amd64 et arm64.
 #   - Sur une PR : les images sont construites, testees et analysees, mais RIEN n'est publie.
 #   - Sur main : elles sont en plus publiees, puis reunies sous une seule adresse multi-architecture.
 # Chaque architecture est construite sur une vraie machine de cette architecture (pas d'emulation).
@@ -11,6 +11,7 @@ on:
       - infra/backup/**
       - frontend/**
       - infra/web/**
+      - infra/claude/**
       - infra/ci/smoke-image.sh
       - .github/workflows/publish.yml
   push:
@@ -20,6 +21,7 @@ on:
       - infra/backup/**
       - frontend/**
       - infra/web/**
+      - infra/claude/**
       - infra/ci/smoke-image.sh
       - .github/workflows/publish.yml
   workflow_dispatch:
@@ -41,13 +43,16 @@ jobs:
     name: build (${{ matrix.image }}, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    # Sur main, la passerelle de « Mon Claude » en echec ne bloque pas les autres images : elles se
+    # deploient sans elle (resolve-images.sh le dit). Sur une PR, l'echec compte.
+    continue-on-error: ${{ matrix.image == 'claude' && github.event_name != 'pull_request' }}
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: false
       matrix:
-        image: [api, backup, web]
+        image: [api, backup, web, claude]
         arch: [amd64, arm64]
         include:
           - image: api
@@ -60,6 +65,10 @@ jobs:
           - image: web
             context: .
             dockerfile: infra/web/Dockerfile
+          # Passerelle seule : Claude Code n'y est jamais (verifie par smoke-image.sh).
+          - image: claude
+            context: infra/claude
+            dockerfile: infra/claude/Dockerfile
           - arch: amd64
             runner: ubuntu-24.04
             trivy_asset: Linux-64bit
@@ -136,11 +145,12 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    continue-on-error: ${{ matrix.image == 'claude' }}
     permissions:
       packages: write
     strategy:
       matrix:
-        image: [api, backup, web]
+        image: [api, backup, web, claude]
     env:
       IMAGE_KIND: ${{ matrix.image }}
     steps:

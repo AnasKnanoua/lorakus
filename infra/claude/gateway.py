@@ -44,6 +44,8 @@ TURN_S: Final = 120.0
 WAIT_S: Final = 120.0
 # Lorakus enchaine des qu'il lit `end`, ou apres une page fermee : le tour d'avant se range encore.
 SETTLE_S: Final = 2.0
+# Des echecs plus vieux ne disent plus rien d'aujourd'hui : /health les oublie.
+FORGET_S: Final = 3600.0
 # L'usage de l'abonnement arrive juste apres la fin de la reponse (mesure : moins de 10 ms).
 USAGE_S: Final = 1.0
 
@@ -368,8 +370,13 @@ class Process:
 
 
 class Gateway:
-    def __init__(self, *, binary: str, token_file: str) -> None:
-        self._binary, self._token_file = binary, token_file
+    def __init__(
+        self, *, binary: str, token_file: str, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._binary, self._token_file, self._clock = binary, token_file, clock
+        self._refused_since: float | None = None  # date du jeton qu'Anthropic a refuse
+        self._failures = 0  # pannes de suite
+        self._failed_at = 0.0
         self._busy = threading.Lock()  # une reponse s'ecrit
         self._guard = threading.Lock()  # protege _process et _timer
         self._process: Process | None = None
@@ -384,6 +391,36 @@ class Gateway:
         if not token:
             raise TurnError("misconfigured", "aucun jeton")
         return token
+
+    def _token_since(self) -> float | None:
+        """Quand le jeton a ete saisi : la date de son fichier. Rien sans jeton."""
+        try:
+            return Path(self._token_file).stat().st_mtime
+        except OSError:
+            return None
+
+    def _learn(self, kind: str) -> None:
+        """Ce que ce message dit de l'etat, pour la surveillance. Une limite atteinte est normale :
+        Anthropic a repondu. « Occupe » et une page fermee ne disent rien."""
+        if kind == "gone":
+            return
+        self._refused_since = self._token_since() if kind == "misconfigured" else None
+        if kind in ("ok", "rate_limited", "misconfigured"):
+            self._failures = 0
+        else:
+            self._failures += 1
+            self._failed_at = self._clock()
+
+    def health(self) -> dict[str, Any]:
+        """Lu par l'API pour ses alertes (ni jeton, ni contenu, ni appel a Anthropic)."""
+        since = self._token_since()
+        recent = self._clock() - self._failed_at < FORGET_S
+        return {
+            "token_since": since,
+            # Un jeton remplace n'est plus celui qui a ete refuse.
+            "token_refused": since is not None and since == self._refused_since,
+            "failures": self._failures if recent else 0,
+        }
 
     def _drop(self, expired: Process | None = None) -> None:
         """Arrete le processus. `expired` : la minuterie ne tue que s'il attend toujours."""
@@ -455,6 +492,7 @@ class Gateway:
         finally:
             if not keep or outcome != "ok":
                 self._drop()
+            self._learn(outcome)
             self._busy.release()
 
     def close(self) -> None:
@@ -499,7 +537,7 @@ def handler(gateway: Gateway, version: str) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             if self.path == "/health":
-                self._json(200, {"claude": version})
+                self._json(200, {"claude": version, **gateway.health()})
             else:
                 self._json(404, {"detail": "inconnu"})
 
@@ -539,7 +577,7 @@ def main() -> None:
         log("refused_to_start", variables=wrong)
         raise SystemExit(1)
     binary = os.environ.get("CLAUDE_BINARY", "/opt/claude/claude")
-    token_file = os.environ.get("CLAUDE_TOKEN_FILE", "/run/secrets/claude_token")
+    token_file = os.environ.get("CLAUDE_TOKEN_FILE", "/run/claude/token")
     with tempfile.TemporaryDirectory() as home:
         version = subprocess.run(  # noqa: S603
             [binary, "--version"],

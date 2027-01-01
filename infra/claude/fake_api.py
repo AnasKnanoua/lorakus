@@ -11,6 +11,7 @@ from typing import Any
 
 ERRORS = {
     "401": (401, "authentication_error", "OAuth token has expired."),
+    "402": (402, "billing_error", "Your credit balance is too low."),
     "403": (403, "permission_error", "OAuth token has been revoked."),
     "429": (429, "rate_limit_error", "This request would exceed your account's rate limit."),
     "500": (500, "api_error", "Internal server error"),

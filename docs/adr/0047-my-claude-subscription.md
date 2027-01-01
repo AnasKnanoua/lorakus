@@ -1,9 +1,9 @@
 # ADR-0047 — « Mon Claude » : le chat réfléchit avec l'abonnement Claude du propriétaire
 
-- **Statut** : Accepté (2027-01-01, D-AN) ; modèle choisi après l'essai réel du même jour : Haiku 5.5. Mise en production après une nouvelle mesure réelle
+- **Statut** : Accepté (2027-01-01, D-AN) ; modèle choisi après l'essai réel du même jour : Haiku 5.5. Installable (PR 3) ; « Mon Claude » ne doit être choisi qu'après une nouvelle mesure réelle
 - **Date** : 2027-01-01
 - **Remplace** : la décision de l'ADR 0046 (crédits API), sauf sa section sur le cache
-- **Revue prévue** : à la nouvelle mesure réelle, avant la mise en production ; à chaque montée de version de Claude Code ; si Anthropic change ses conditions, ses limites ou l'option `--bare` ; **avant toute vente ou tout deuxième utilisateur (la fonction doit alors disparaître)**
+- **Revue prévue** : à la nouvelle mesure réelle, avant de choisir « Mon Claude » ; à chaque montée de version de Claude Code ; si Anthropic change ses conditions, ses limites ou l'option `--bare` ; **avant toute vente ou tout deuxième utilisateur (la fonction doit alors disparaître)**
 
 ## Contexte
 
@@ -163,6 +163,24 @@ Ajoutés le même jour, avant d'avoir vu un résultat réel, **à valider par An
 
 **L'argent** : le plafond de 3 $ ne compte et ne bloque que la clé. Atteint, « Mon Claude » répond encore ; si lui aussi est fermé, la réponse dit les deux raisons. Sans clé, ou si elle échoue au premier appel, elle dit quand « Mon Claude » revient. Le rythme par utilisateur et la coupure générale s'appliquent aux deux.
 
+## Installation et surveillance (PR 3)
+
+| Choix | Pourquoi |
+|---|---|
+| Un projet Compose à part, mis à jour **après** le déploiement de l'API, au mieux | Une panne de la passerelle ne doit ni faire échouer ni annuler un déploiement. Rejoué dans la CI et au staging |
+| « Installé » = le fichier du jeton existe | Un seul fait à connaître. Sans lui, l'API n'a pas d'adresse, et rien ne tourne |
+| Jeton créé **sur le serveur**, par une commande | Rien à installer sur l'ordinateur d'Anas, aucun fichier ailleurs que sur le serveur. Il doit le recopier une fois depuis l'écran : Claude Code ne sait que l'afficher, et le lire automatiquement ne pouvait pas être testé sans compte |
+| Jeton vérifié par un petit appel **avant** de servir | Un jeton refusé ou mal copié laisse l'ancien en place |
+| La connexion passe par un conteneur et un mandataire à elle | Elle a besoin d'une adresse de plus (`platform.claude.com`) ; la passerelle permanente, jamais |
+| « Clé API » exigée avant la première installation et avant la mesure | Aucun vrai message ne part vers Claude avant la mesure |
+| La passerelle dit son état (`/health`), l'API le transforme en métriques | La passerelle reste invisible de Prometheus et du reste du serveur. Un fil à part : une passerelle muette ne ralentit pas la page des métriques |
+
+Alertes : jeton refusé, passerelle muette ou trois messages de suite sans réponse (10 minutes), jeton de plus de 335 jours. Pas d'alerte sans passerelle, ni pour une limite atteinte.
+
+Le choix est vérifié au début de la commande seulement : le changer pendant qu'elle tourne n'est pas empêché.
+
+**Pas vérifiable sans le vrai serveur** : sa version de Docker, le lancement de Claude Code sur son noyau, la connexion et le jeton réels, la mesure et sa part de limite.
+
 ## Limites connues
 
 - Si un processus est perdu entre deux tours, l'historique repart en JSON dans un message utilisateur : les résultats d'outils y sont annoncés comme des données, mais la barrière est plus faible qu'un vrai résultat d'outil. Les cas d'attaque sont rejoués dans cette situation.
@@ -183,4 +201,4 @@ Ajoutés le même jour, avant d'avoir vu un résultat réel, **à valider par An
 
 1. Passerelle, conteneur, mandataire, adaptateur et verrou (`infra/claude`, `compose.claude.yml`), contre le faux serveur, mesurés aussi sur ARM dans la CI (`claude.yml`). Rien ne change en production.
 2. Bouton des réglages, passage à la clé API annoncé dans le chat, fermeture à la limite, plafond de 3 $ compté pour la clé seulement (section « Choix, état et secours »). Sans passerelle configurée, la production se comporte comme avant.
-3. Exploitation : saisie du jeton, état « à reconnecter », alerte, rappel avant l'expiration, runbook, publication de l'image. Puis nouvelle mesure réelle (`LORAKUS_EVAL_GATEWAY_URL`, cas piégés rejoués en perdant le processus compris), réglage d'entraînement coupé, et déploiement, avec l'accord d'Anas. Un seul jeton, créé sur le serveur : « Clé API » choisie d'abord dans Réglages, la mesure passe par la passerelle de production sans qu'aucun vrai message n'y aille, puis Anas choisit « Mon Claude ».
+3. Exploitation (section « Installation et surveillance ») : saisie du jeton, état « à reconnecter », alerte, rappel avant l'expiration, runbook, publication de l'image. Puis nouvelle mesure réelle (`my-claude.sh measure`, cas piégés rejoués en perdant le processus compris), réglage d'entraînement coupé, et déploiement, avec l'accord d'Anas. Un seul jeton, créé sur le serveur : « Clé API » choisie d'abord dans Réglages, la mesure passe par la passerelle de production sans qu'aucun vrai message n'y aille, puis Anas choisit « Mon Claude ».

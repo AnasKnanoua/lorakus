@@ -10,10 +10,12 @@ import os
 import stat
 import threading
 import time
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import check
 import gateway as module
 import lock
 import pytest
@@ -572,3 +574,86 @@ def test_an_answer_that_ends_early_keeps_its_reason(
     last = play(gateway)[-1]
     assert last["type"] == "end"
     assert last["stop_reason"] == ("end_turn" if mode == "empty" else mode)
+
+
+# ------------------------------------------------------------------ etat, pour les alertes
+
+
+def test_a_refused_token_is_known_until_another_is_entered(
+    gateway: module.Gateway, api: FakeApi, tmp_path: Path
+) -> None:
+    token = tmp_path / "token"
+    os.utime(token, (1000, 1000))
+    assert gateway.health() == {"token_since": 1000, "token_refused": False, "failures": 0}
+    api.mode = "401"
+    play(gateway)
+    assert gateway.health() == {"token_since": 1000, "token_refused": True, "failures": 0}
+    os.utime(token, (2000, 2000))
+    assert gateway.health()["token_refused"] is False
+    token.unlink()
+    assert gateway.health() == {"token_since": None, "token_refused": False, "failures": 0}
+
+
+def test_an_accepted_token_is_no_longer_refused(gateway: module.Gateway, api: FakeApi) -> None:
+    api.mode = "401"
+    play(gateway)
+    api.mode = "ok"
+    play(gateway)
+    assert gateway.health()["token_refused"] is False
+
+
+def test_failures_are_counted_until_an_answer_or_an_hour(
+    binary: str, tmp_path: Path, api: FakeApi, spawned: list[dict[str, Any]]
+) -> None:
+    now = [0.0]
+    (tmp_path / "token").write_text(TOKEN)
+    gateway = module.Gateway(
+        binary=binary, token_file=str(tmp_path / "token"), clock=lambda: now[0]
+    )
+
+    def after(mode: str) -> int:
+        api.mode = mode
+        play(gateway)
+        return gateway.health()["failures"]
+
+    assert [after("500"), after("529")] == [1, 2]
+    assert after("429") == 0  # une limite atteinte est normale
+    assert after("500") == 1
+    play(gateway, gone=lambda: True)  # une page fermee ne dit rien
+    assert gateway.health()["failures"] == 1
+    assert after("ok") == 0
+    assert after("500") == 1
+    now[0] = module.FORGET_S - 1
+    assert gateway.health()["failures"] == 1
+    now[0] = module.FORGET_S
+    assert gateway.health()["failures"] == 0
+    gateway.close()
+
+
+# ------------------------------------------------------------------ verification d'un jeton
+
+
+@pytest.mark.parametrize(
+    ("mode", "word"),
+    [
+        ("ok", "ok"),
+        ("401", "misconfigured"),
+        ("429", "rate_limited"),
+        ("402", "unpaid"),
+        ("overage", "unpaid"),
+        ("500", "unavailable"),
+    ],
+)
+def test_the_check_says_one_word(
+    gateway: module.Gateway, api: FakeApi, mode: str, word: str
+) -> None:
+    api.mode = mode
+    assert check.check(gateway) == word
+    [tool] = api.requests[0]["body"]["tools"]
+    assert tool["name"].endswith(check.TOOL["name"])
+
+
+def test_the_check_asks_the_model_of_the_chat() -> None:
+    routing = Path(__file__).parents[2] / "backend/lorakus/ai/config/routing.toml"
+    chain = tomllib.loads(routing.read_text())["tasks"]["chat"]["chain"]
+    assert chain[0] == f"claude_code:{check.MODEL}"

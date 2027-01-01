@@ -2,8 +2,7 @@
 # serveur Anthropic. Aucun compte, aucun secret. Sur les deux architectures : la production est ARM.
 #
 # Claude Code est telecharge chez Anthropic a chaque fois, jamais garde : ni cache ni artefact (le
-# depot est public, ce serait le redistribuer). L'image n'est pas publiee ici : elle le sera avec le
-# deploiement.
+# depot est public, ce serait le redistribuer). L'image est publiee par publish.yml.
 name: Claude
 
 on:
@@ -11,6 +10,9 @@ on:
     paths: &paths
       - infra/claude/**
       - compose.claude.yml
+      - compose.claude-api.yml
+      - infra/deploy/**
+      - infra/staging/**
       - backend/lorakus/ai/**
       - backend/lorakus/core/tools/**
       - backend/lorakus_modules/assistant/**
@@ -66,3 +68,68 @@ jobs:
             echo "### Mon Claude, $(uname -m)"
             grep "^lancement" container.txt
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Le staging de deploy.yml, avant la fusion : la version de main, puis celle de la PR, avec le vrai
+  # deploy.sh. Surtout : sans jeton rien ne change, et une panne de la passerelle n'empeche rien.
+  # Images de l'API et de la passerelle construites ici et servies par un registre local ; celles de
+  # la sauvegarde et du web sont celles de main.
+  deployment:
+    name: deployment (arm64)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env:
+      LORAKUS_REGISTRY: 127.0.0.1:5000
+      BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+      STAGING_CLAUDE_REQUIRED: "1"
+    steps:
+      - name: Recuperer le code (historique complet)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Lancer le registre local
+        run: |
+          docker run --detach --name registry --publish 127.0.0.1:5000:5000 \
+            registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          timeout 30 sh -c 'until curl -fsS http://127.0.0.1:5000/v2/; do sleep 1; done'
+
+      - name: Preparer les images des deux versions
+        run: |
+          set -o pipefail
+          ./infra/deploy/resolve-images.sh "$BASE_COMMIT" > base.env
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          digest_of_base() { sed -n "s/^$1_DIGEST=//p" base.env; }
+          # publish NOM IMAGE ETIQUETTE VARIABLES... : pousse l'image, et note son empreinte.
+          publish() {
+            local ref="$LORAKUS_REGISTRY/lorakus-$1:$3" digest variable
+            docker tag "$2" "$ref"
+            docker push --quiet "$ref"
+            digest=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            for variable in "${@:4}"; do echo "$variable=$digest" >> "$GITHUB_ENV"; done
+          }
+          for kind in api backup web; do
+            ref="ghcr.io/$owner/lorakus-$kind@$(digest_of_base "${kind^^}")"
+            docker pull --quiet "$ref"
+            case "$kind" in
+              api) publish api "$ref" base PREV_API_DIGEST ;;
+              backup) publish backup "$ref" base PREV_BACKUP_DIGEST NEW_BACKUP_DIGEST ;;
+              web) publish web "$ref" base PREV_WEB_DIGEST NEW_WEB_DIGEST ;;
+            esac
+          done
+          docker build --quiet --tag lorakus-api:pr backend
+          publish api lorakus-api:pr pr NEW_API_DIGEST
+          docker build --quiet --tag lorakus-claude:pr infra/claude
+          publish claude lorakus-claude:pr pr NEW_CLAUDE_DIGEST
+          {
+            echo "PREV_COMMIT=$BASE_COMMIT"
+            echo "NEW_COMMIT=$GITHUB_SHA"
+          } >> "$GITHUB_ENV"
+
+      - name: Installer age
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+
+      - name: Rejouer le deploiement, avec et sans Mon Claude
+        run: ./infra/staging/staging-test.sh

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Trouve les images publiees sur GHCR pour un commit de main.
 #   resolve-images.sh COMMIT [--web-optional]
-#     ecrit IMAGE_COMMIT=, API_DIGEST=, BACKUP_DIGEST=, WEB_IMAGE_COMMIT= et WEB_DIGEST=
+#     ecrit IMAGE_COMMIT=, API_DIGEST=, BACKUP_DIGEST=, WEB_IMAGE_COMMIT=, WEB_DIGEST= et CLAUDE_DIGEST=
 #
 # Les images ne sont republiees que si leur code change : on prend le dernier commit (jusqu'a
 # COMMIT inclus) qui a modifie leurs fichiers. Ces chemins doivent rester inclus dans ceux qui
 # declenchent .github/workflows/publish.yml.
 # --web-optional : pour une version anterieure a l'image web (PR 35), WEB_DIGEST reste vide
 # au lieu d'echouer. Sans cette option, une image web introuvable est une erreur.
+# CLAUDE_DIGEST (passerelle de « Mon Claude », ADR 0047) reste vide, avec un avertissement, si l'image
+# est introuvable : elle ne doit jamais empecher de deployer l'API.
 # Utilise par deploy.yml (staging puis production) ; a lancer depuis une copie complete du depot.
 set -euo pipefail
 
@@ -53,8 +55,20 @@ if ! valid "$web"; then
   web_commit=""
 fi
 
+claude=""
+claude_commit=$(last_commit infra/claude infra/ci/smoke-image.sh .github/workflows/publish.yml)
+# Une version d'avant « Mon Claude » en production n'a rien a chercher.
+if git cat-file -e "$commit:compose.claude-api.yml" 2>/dev/null; then
+  claude=$(digest_of lorakus-claude "$claude_commit")
+  if ! valid "$claude"; then
+    claude=""
+    echo "::warning::Image de Mon Claude introuvable pour le commit ${claude_commit} : deploiement sans elle. Publish a-t-il reussi, et le paquet lorakus-claude est-il public ?" >&2
+  fi
+fi
+
 echo "IMAGE_COMMIT=$image_commit"
 echo "API_DIGEST=$api"
 echo "BACKUP_DIGEST=$backup"
 echo "WEB_IMAGE_COMMIT=$web_commit"
 echo "WEB_DIGEST=$web"
+echo "CLAUDE_DIGEST=$claude"

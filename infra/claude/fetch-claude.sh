@@ -36,7 +36,9 @@ trap 'rm -rf "$work" "$dest/claude.part"' EXIT
 mkdir -m 700 "$work/gnupg"
 export GNUPGHOME="$work/gnupg"
 
-get() { curl --fail --silent --show-error --location --retry 3 --output "$2" "$SOURCE/$1"; }
+# Une connexion qui n'avance plus (moins de 10 ko/s pendant 30 s) est un echec, pas une attente.
+get() { curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 \
+  --speed-limit 10000 --speed-time 30 --output "$2" "$SOURCE/$1"; }
 release="claude-code-releases/$VERSION"
 get keys/claude-code.asc "$work/key.asc"
 get "$release/manifest.json" "$work/manifest.json"

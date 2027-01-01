@@ -12,6 +12,7 @@ Un runbook répond à une seule question : **« l'alerte vient de tomber, je fai
 | [Accès public vu d'Internet : UptimeRobot et sonde externe](external-probe.md) | Alerte UptimeRobot (Discord et e-mail) ; message healthchecks.io « lorakus-public is DOWN » |
 | [Worker : jobs et événements](worker.md) | `LorakusWorkerDown`, `LorakusWorkerStalled`, `LorakusWorkerHighMemory`, `LorakusOutboxBacklog`, `LorakusOutboxDeadEvents` |
 | [Moteur IA et assistant](ai.md) | `LorakusAiProviderFailing`, `LorakusAiUsageNotRecorded`, `LorakusAiSpendHigh`, `LorakusAiBudgetReached`, `LorakusAssistantInternalError`, `LorakusAssistantEmptyReplies` |
+| [« Mon Claude »](my-claude.md) | `LorakusMyClaudeTokenRefused`, `LorakusMyClaudeSilent`, `LorakusMyClaudeTokenExpiring` |
 | [Rappels et notifications : signaux, Web Push, Telegram](notifications.md) | `LorakusSignalsDispatchLate`, `LorakusSignalsDispatchErrors`, `LorakusInterventionDuplicate`, `LorakusNotificationsFailing`, `LorakusTelegramPollStopped` |
 | [Accès public : Caddy, limites, origine](web.md) | `LorakusWebDown`, `LorakusRateLimited`, `LorakusOriginRefused` |
 | [Déploiement en échec](deploy-failed.md) | Aucune : le workflow `Deploy` est rouge |
@@ -31,10 +32,10 @@ ssh lorakus-prod
 Puis, sur le serveur, avec l'utilisateur `deploy` (`sudo -iu deploy` si la session s'ouvre sous un autre compte) :
 
 ```bash
-cd /opt/lorakus/app && dc() { docker compose -f compose.yml -f compose.observability.yml -f compose.prod.yml --profile web --env-file /opt/lorakus/.env --env-file /opt/lorakus/release.env "$@"; } && dc ps
+cd /opt/lorakus/app && dc() { /opt/lorakus/app/infra/deploy/deploy.sh compose "$@"; } && dc ps
 ```
 
-`dc` est la commande `docker compose` de la production, avec tous ses fichiers. Elle n'existe que dans la session en cours. Les runbooks l'utilisent partout.
+`dc` est la commande `docker compose` de la production, avec tous ses fichiers (le script choisit lesquels : « Mon Claude » n'en fait partie que s'il est installé). Ne pas écrire la liste à la main : l'API perdrait la passerelle. Elle n'existe que dans la session en cours. Les runbooks l'utilisent partout.
 
 ## Règles valables pour tous les runbooks
 
@@ -55,5 +56,6 @@ cd /opt/lorakus/app && dc() { docker compose -f compose.yml -f compose.observabi
 | Alerte de test vers Discord | `/opt/lorakus/app/infra/deploy/deploy.sh alert-test` |
 | Sauvegarde immédiate | `/opt/lorakus/app/infra/deploy/deploy.sh backup` |
 | Retour à la version précédente (depuis le Dell) | `gh workflow run deploy.yml -f action=rollback` |
+| État de « Mon Claude » (sur le serveur) | `/opt/lorakus/app/infra/deploy/my-claude.sh status` |
 | Grafana depuis le Dell | `ssh -L 3000:localhost:3000 lorakus-prod` puis http://localhost:3000 |
 | Alertes en cours depuis le Dell | `ssh -L 9093:localhost:9093 lorakus-prod` puis http://localhost:9093 |

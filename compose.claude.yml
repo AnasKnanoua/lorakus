@@ -1,13 +1,19 @@
 # « Mon Claude » (ADR 0047) : la passerelle qui lance Claude Code, et son seul acces a Internet.
-# S'ajoute a compose.yml. Pas encore deploye : deploy.sh ne l'utilise pas (suite du chantier).
 #
-# Trois reseaux, pour que personne ne voie plus que son voisin :
-#   claude       api <-> passerelle                 (ferme)
-#   claude-proxy passerelle <-> mandataire          (ferme)
-#   claude-out   mandataire -> api.anthropic.com
-# Ni la passerelle ni le mandataire ne sont sur `internal` : aucun acces a la base.
+# Un projet Compose A PART (`lorakus-claude`), jamais ajoute a compose.yml : ni une panne d'ici ni un
+# arret ne touche l'API. Lance et arrete par infra/deploy/my-claude.sh, qui donne LORAKUS_CLAUDE_DIR
+# et les images. L'API le rejoint par compose.claude-api.yml, seulement quand un jeton est la.
+#
+# Des reseaux separes, pour que personne ne voie plus que son voisin :
+#   lorakus-claude  api <-> passerelle                 (ferme)
+#   proxy           passerelle <-> mandataire          (ferme)
+#   login           connexion <-> son mandataire       (ferme, le temps de creer un jeton)
+#   out             mandataires -> Anthropic
+# Ni la passerelle ni les mandataires ne sont sur `internal` : aucun acces a la base.
+name: lorakus-claude
+
 x-hardening: &hardening
-  image: ${LORAKUS_CLAUDE_IMAGE:-lorakus-claude:dev}
+  image: ${LORAKUS_CLAUDE_IMAGE:?image de la passerelle}
   restart: unless-stopped
   init: true # transmet l'arret, et ramasse les processus finis
   read_only: true
@@ -17,24 +23,41 @@ x-hardening: &hardening
     driver: json-file
     options: { max-size: "10m", max-file: "3" }
 
-services:
-  api:
-    environment:
-      LORAKUS_CLAUDE_GATEWAY_URL: http://claude:8080
-    networks: [claude]
+x-program: &program
+  type: bind
+  source: ${LORAKUS_CLAUDE_DIR:?dossier de Mon Claude}/bin # rempli par infra/claude/fetch-claude.sh
+  target: /opt/claude
+  read_only: true
+  bind: { create_host_path: false }
 
+# Sans lui, `up` rend la main avant que le mandataire ecoute : la premiere connexion est refusee, et
+# passe pour une panne d'Anthropic.
+x-listening: &listening
+  test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 3).close()"]
+  interval: 30s
+  timeout: 5s
+  start_period: 20s
+  start_interval: 1s
+  retries: 3
+
+services:
   claude:
     <<: *hardening
     environment:
       HTTPS_PROXY: http://claude-proxy:3128
       NO_PROXY: 127.0.0.1
-    # Le jeton (`claude setup-token`) : un fichier, jamais une variable, que `docker inspect` montre.
-    secrets: [claude_token]
     volumes:
-      - ${LORAKUS_CLAUDE_BIN_DIR:?dossier rempli par infra/claude/fetch-claude.sh}:/opt/claude:ro
+      - *program
+      # Le jeton (`claude setup-token`) : un fichier, jamais une variable, que `docker inspect`
+      # montre. Le dossier et non le fichier : un jeton remplace est vu sans redemarrage.
+      - type: bind
+        source: ${LORAKUS_CLAUDE_DIR}/token
+        target: /run/claude
+        read_only: true
+        bind: { create_host_path: false }
     # Dossier personnel jetable de chaque processus ; compte dans la limite de memoire.
     tmpfs: ["/tmp:size=64m,mode=1777"]
-    networks: [claude, claude-proxy]
+    networks: [claude, proxy]
     depends_on: [claude-proxy]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
@@ -55,16 +78,71 @@ services:
   claude-proxy:
     <<: *hardening
     command: ["python", "/app/proxy.py"]
-    networks: [claude-proxy, claude-out]
-    deploy:
+    networks: [proxy, out]
+    healthcheck: *listening
+    deploy: &small
       resources:
         limits:
           memory: 64m
           pids: 50
 
-secrets:
-  claude_token:
-    file: ${LORAKUS_CLAUDE_TOKEN_FILE:?fichier du jeton, lisible par l'utilisateur 10001}
+  # ---- Jamais en service : lances un instant par my-claude.sh.
+
+  # Cree un jeton : affiche l'adresse a ouvrir, attend le code, affiche le jeton. N'a pas le jeton en
+  # service, et ne le voit que parce qu'il le cree.
+  claude-login:
+    <<: *hardening
+    profiles: ["tools"]
+    restart: "no"
+    command: ["/opt/claude/claude", "setup-token"]
+    environment:
+      HOME: /tmp
+      TERM: xterm-256color
+      DISABLE_UPDATES: "1"
+      DISABLE_TELEMETRY: "1"
+      DISABLE_ERROR_REPORTING: "1"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+      HTTPS_PROXY: http://claude-login-proxy:3128
+      NO_PROXY: 127.0.0.1
+    volumes: [*program]
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    working_dir: /tmp
+    networks: [login]
+    depends_on: [claude-login-proxy]
+    logging: { driver: none } # le jeton s'affiche : jamais dans un journal
+    memswap_limit: 384m
+    deploy:
+      resources:
+        limits:
+          memory: 384m
+          pids: 200
+
+  # Admet en plus l'adresse qui echange le code contre le jeton. Le mandataire permanent, jamais.
+  claude-login-proxy:
+    <<: *hardening
+    profiles: ["tools"]
+    restart: "no"
+    command: ["python", "/app/proxy.py", "platform.claude.com:443"]
+    networks: [login, out]
+    healthcheck: *listening
+    deploy: *small
+
+  # Le banc des reponses, par la passerelle installee. Donnees inventees : ni base, ni secret.
+  claude-bench:
+    <<: *hardening
+    profiles: ["tools"]
+    restart: "no"
+    image: ${LORAKUS_API_IMAGE:-lorakus-api}
+    command: ["python", "/bench/gateway_measure.py", "http://claude:8080"]
+    volumes: ["./backend/tests/evals:/bench:ro"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    networks: [claude]
+    healthcheck: { disable: true }
+    deploy:
+      resources:
+        limits:
+          memory: 384m
+          pids: 100
 
 # `internal` coupe Internet, mais laisse la machine hote joignable par l'adresse du pont.
 # `isolated` retire cette adresse (Docker 28 ou plus).
@@ -74,6 +152,9 @@ x-closed: &closed
     com.docker.network.bridge.gateway_mode_ipv4: isolated
 
 networks:
-  claude: *closed
-  claude-proxy: *closed
-  claude-out:
+  claude:
+    <<: *closed
+    name: lorakus-claude # nom fixe : l'API le rejoint depuis l'autre projet
+  proxy: *closed
+  login: *closed
+  out:

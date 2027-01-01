@@ -1,0 +1,12 @@
+# L'API rejoint « Mon Claude » (ADR 0047). Ajoute par deploy.sh seulement si un jeton est installe ET
+# si le reseau existe : sans cela, les reglages disent « pas encore installe » et la cle repond.
+services:
+  api:
+    environment:
+      LORAKUS_CLAUDE_GATEWAY_URL: http://claude:8080
+    networks: [claude]
+
+networks:
+  claude:
+    external: true # cree par compose.claude.yml
+    name: lorakus-claude

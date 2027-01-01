@@ -72,7 +72,7 @@ CLAUDE := PYTHONPATH=../../backend/tests/evals uv --directory infra/claude run -
 claude-check: ## Passerelle de « Mon Claude » (infra/claude) : style, types, tests avec le vrai Claude Code, sans compte
 > $(UV) run ruff check ../infra/claude
 > $(UV) run ruff format --check ../infra/claude
-> $(CLAUDE) pyright --pythonversion 3.13 conftest.py fake_api.py gateway.py lock.py measure.py proxy.py test_end_to_end.py test_fetch.py test_gateway.py test_proxy.py
+> $(CLAUDE) pyright --pythonversion 3.13 check.py conftest.py fake_api.py gateway.py lock.py measure.py proxy.py test_end_to_end.py test_fetch.py test_gateway.py test_my_claude.py test_proxy.py
 > ./infra/claude/fetch-claude.sh $(CLAUDE_BIN)
 > CLAUDE_TEST_BINARY=$(CLAUDE_BIN)/claude $(CLAUDE) python -m pytest -q -p no:cacheprovider
 
