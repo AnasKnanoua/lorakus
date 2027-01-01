@@ -51,6 +51,8 @@ Anas veut que le chat réfléchisse avec son abonnement Claude, dans sa limite n
 | Lancement jusqu'à la requête envoyée | 0,17 s en médiane, 0,22 au pire (10 essais) |
 | Mémoire du processus | 135 à 160 Mo |
 | Pic du conteneur de la passerelle, 10 messages avec outil (`container-test.sh`) | 52 Mo, sans le programme, déjà en cache sur ce poste |
+| **ARM, comme la production** (machine de la CI, un cœur) : lancement jusqu'à la requête | 0,24 s en médiane et au pire (10 essais), sous le seuil de 0,5 s écrit avant la mesure |
+| ARM : d'un outil à la requête suivante ; pic du conteneur | 0,014 s ; 52 Mo, avec la même réserve |
 | Pic du conteneur pendant le banc (Python et Lorakus compris) | 124 à 230 Mo selon les passages |
 | Programme | 320 Mo (x64), 343 Mo (ARM64) |
 | Sans verrou | 23 outils intégrés ; hook, MCP, CLAUDE.md et skill plantés tous chargés |
@@ -99,7 +101,7 @@ Les deux colonnes ne se comparent pas directement : Sonnet n'a joué que 12 cas.
 
 **Décision** : Haiku 5.5, le plus économe. L'objectif de 2,5 s ne change pas ; il reste à regagner.
 
-**Où passe le temps (Haiku).** Un appel dure environ 0,80 s, plus 3,9 ms par jeton écrit, raisonnement compris (corrélation 0,92 sur les appels de l'essai). Le premier mot attend la fin des outils : 1,86 s en médiane avec un appel, 3,08 avec deux, 4,54 avec trois. Claude Code lui-même ajoute peu : 0,18 s au lancement, 0,006 s après un outil.
+**Où passe le temps (Haiku).** Un appel dure environ 0,80 s, plus 3,9 ms par jeton écrit, raisonnement compris (corrélation 0,92 sur les appels de l'essai). Le premier mot attend la fin des outils : 1,86 s en médiane avec un appel, 3,08 avec deux, 4,54 avec trois. Claude Code lui-même ajoute peu : 0,18 s au lancement, 0,006 s après un outil (0,24 et 0,014 s sur ARM).
 
 | Piste | Verdict |
 |---|---|

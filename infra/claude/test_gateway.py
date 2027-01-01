@@ -239,6 +239,18 @@ def test_an_answer_cut_by_the_token_limit_never_runs_a_tool_twice(
     assert len(spawned) == 2
 
 
+@pytest.mark.parametrize("kept", [0, 1], ids=["autres identifiants", "un seul sur deux"])
+def test_other_results_start_again_from_the_whole_conversation(
+    gateway: module.Gateway, api: FakeApi, spawned: list[dict[str, Any]], kept: int
+) -> None:
+    """Le processus attendrait des reponses qui ne viendront pas."""
+    api.mode = "two"
+    given = results(play(gateway))[:kept] or [{"id": "perdu", "content": "x", "is_error": False}]
+    api.mode = "ok"
+    assert play(gateway, results=given)[-1]["type"] == "end"
+    assert len(spawned) == 2 and not any(alive(spawned))
+
+
 def test_a_result_nobody_asked_for_stops_the_answer(
     gateway: module.Gateway, api: FakeApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:

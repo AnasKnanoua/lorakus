@@ -4,6 +4,7 @@ La vraie passerelle et le vrai Claude Code sont testes dans infra/claude.
 """
 
 import json
+import traceback
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -176,7 +177,7 @@ CUTS: dict[str, tuple[tuple[dict[str, Any] | bytes, ...], dict[str, Any]]] = {
     "ligne coupee": ((b'{"type": "te',), {}),
     "octets illisibles": ((b"\xff\xfe\n",), {}),
     "ligne sans champ": (({"type": "text"},), {}),
-    "erreur de la passerelle": ((), {"status": 422}),
+    "erreur de la passerelle": ((END,), {"status": 500}),
     "genre d'erreur inconnu": (({"type": "error", "kind": "?", "detail": ""},), {}),
 }
 
@@ -188,7 +189,8 @@ async def test_anything_else_is_an_unavailable_provider(cut: str) -> None:
     with pytest.raises(ProviderError) as raised:
         await read(provider, ask())
     assert raised.value.kind == "unavailable"
-    assert raised.value.__cause__ is None and "secret" not in str(raised.value)
+    # Ni dans le message, ni dans la trace : l'erreur d'origine peut citer la requete.
+    assert "secret" not in "".join(traceback.format_exception(raised.value))
 
 
 async def test_an_absent_gateway_is_an_unavailable_provider() -> None:
