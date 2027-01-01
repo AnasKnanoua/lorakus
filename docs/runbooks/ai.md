@@ -17,6 +17,32 @@ dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select date_trunc('day'
 dc exec -T postgres psql -U lorakus_admin -d lorakus -c "select task, count(*) as appels, sum(input_tokens) as entree, sum(output_tokens) as sortie, round(sum(cost_usd), 4) as dollars, round(avg(cost_usd) * 1000, 3) as millidollars_par_appel, min(created_at)::date as depuis from lorakus.core_ai_usage group by task order by task" </dev/null
 ```
 
+## Comparer les modèles du chat (ADR 0046)
+
+La production ne change pas. Chaque passage coûte (estimation du 2027-01-01) : environ 0,25 $ avec Haiku 5.5, 5 $ avec Sonnet 5.6, 10 $ avec Opus 5.6. Vérifier d'abord, dans la Console Anthropic (*Billing*), que les crédits de l'abonnement sont reliés : sinon, ce sont les crédits achetés qui paient.
+
+Depuis le Dell, **un passage à la fois** (GitHub ne garde qu'une exécution en attente) :
+
+```bash
+gh workflow run model-eval.yml --ref main -f model=claude-sonnet-5-6
+```
+
+- Modèles admis : `claude-haiku-5-5` (par défaut), `claude-sonnet-5-6`, `claude-opus-5-6`.
+- Lire le job `reply-behaviour` : le journal donne chaque objectif (atteint ou non), le coût, les réponses ratées et dix réponses à comparer. Le résumé de l'exécution donne en plus le rapport complet.
+- Le job échoue si la sécurité, la qualité ou un cas joué cinq fois manque son objectif. Vitesse et coût sont seulement écrits : les lire aussi avant de choisir.
+- « fournisseur en erreur » trois fois : le passage s'arrête. Un passage où un message manque est nul : le refaire. `rejected` ou `unavailable` dès le premier cas : vérifier les crédits.
+
+## Crédits de l'abonnement et plafond
+
+| | Suit | Repart |
+|---|---|---|
+| Crédits de l'abonnement Max (100 $) | le cycle de facturation de l'abonnement | à chaque cycle ; le reste est perdu |
+| Plafond de l'application (`LORAKUS_AI_MONTHLY_BUDGET_USD`) | le mois civil (UTC) | le 1er du mois |
+
+- Les crédits de l'abonnement sont dépensés d'abord, puis les crédits achetés, sans prévenir. Quand il ne reste rien, l'API refuse les appels : message de secours dans le chat, idée sur Telegram ; les rappels continuent.
+- Le plafond ne compte pas les bancs (`model-eval.yml`), payés par les mêmes crédits.
+- Solde et date de fin : Console Anthropic, *Billing*, « Promotional credits ».
+
 ## Couper toute l'IA (incident)
 
 Fuite suspectée de la clé, dépense qui s'emballe, comportement inquiétant du modèle :
@@ -64,14 +90,15 @@ dc logs --since 1h worker </dev/null | grep '"event": "telegram_poll_round"' | g
 - **Vérifier** : la page d'état d'Anthropic ; les journaux `ai_provider_failed`, dont le champ `kind` donne la cause.
 - **Selon `kind`** :
   - `unavailable` ou `rate_limited` : panne ou surcharge chez le fournisseur. Rien à faire ; le disjoncteur réessaie seul toutes les 2 minutes, et l'alerte se résout au premier appel réussi.
-  - `misconfigured` : clé refusée (révoquée, crédit épuisé). Vérifier le crédit dans la console Anthropic, puis remplacer la clé (section précédente).
-  - `rejected` : requête refusée (modèle retiré, format). Vérifier que le modèle de `routing.toml` existe toujours ; corriger par une PR.
+  - `misconfigured` : clé refusée (révoquée ou expirée). Remplacer la clé (« Couper toute l'IA »).
+  - **Crédits épuisés** : pas de cause à part. D'après le code de l'adaptateur, l'erreur 400 donne `rejected` et l'erreur 402 `unavailable` ; la documentation d'Anthropic ne dit pas laquelle arrive. Si l'un des deux dure, regarder d'abord le solde dans la Console (*Billing*).
+  - `rejected` : requête refusée (modèle retiré, format, crédits épuisés). Vérifier que le modèle de `routing.toml` existe toujours ; corriger par une PR.
 
 ## LorakusAiUsageNotRecorded
 
 - **Symptôme** : un appel réussi n'a pas pu être écrit dans `core_ai_usage` ; le plafond mensuel le sous-estime.
 - **Vérifier** : journaux `ai_usage_record_failed` (type d'erreur) ; santé de PostgreSQL (`dc ps`, [runbook de l'API](api-down.md)).
-- **Action** : corriger la cause côté base. Les appels non enregistrés restent visibles dans la métrique `lorakus_ai_cost_usd_total` et dans la console Anthropic. Le crédit prépayé sans rechargement reste la limite absolue.
+- **Action** : corriger la cause côté base. Les appels non enregistrés restent visibles dans la métrique `lorakus_ai_cost_usd_total` et dans la console Anthropic. Les crédits (abonnement, puis achetés, sans rechargement automatique) restent la limite absolue.
 
 ## LorakusAiSpendHigh
 
@@ -83,7 +110,7 @@ dc logs --since 1h worker </dev/null | grep '"event": "telegram_poll_round"' | g
 ## LorakusAiBudgetReached
 
 - **Symptôme** : un utilisateur a atteint son plafond mensuel ; ses messages reçoivent le message de secours jusqu'au 1er du mois (UTC).
-- **Action** : rien d'urgent. Si c'est inattendu, voir `LorakusAiSpendHigh`. Pour relever le plafond (décision D-D à réviser), modifier `LORAKUS_AI_MONTHLY_BUDGET_USD` dans `/opt/lorakus/.env`, puis `dc up -d --force-recreate api worker`.
+- **Action** : rien d'urgent. Si c'est inattendu, voir `LorakusAiSpendHigh`. Pour relever le plafond (D-D et D-AM ; valeur proposée avec un meilleur modèle : 40, ADR 0046), modifier `LORAKUS_AI_MONTHLY_BUDGET_USD` dans `/opt/lorakus/.env`, puis `dc up -d --force-recreate api worker`.
 
 ## LorakusAssistantInternalError
 
