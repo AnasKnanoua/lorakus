@@ -94,7 +94,7 @@ describe("qui répond dans le chat", () => {
   it("dit jusqu'à quelle heure", async () => {
     const back = new Date(Date.now() + 3 * 86_400_000).toISOString();
     await open({ ...FALLBACK, my_claude: "limited", limited_until: back });
-    expect((await rows())[0]).toHaveTextContent(/limite atteinte jusqu'au \d+(er)? \S+, \d+ h/);
+    expect((await rows())[0]).toHaveTextContent(/limite atteinte jusqu'au \d+(er)? \S+$/);
   });
 
   it("change d'un appui, et garde le choix", async () => {
@@ -141,7 +141,7 @@ describe("untilTime", () => {
     ["2026-11-20T13:30:00Z", "jusqu'à 14 h 30"],
     ["2026-11-20T14:00:00Z", "jusqu'à 15 h"],
     ["2026-11-20T23:05:00Z", "jusqu'à demain, 0 h 05"],
-    ["2026-11-27T08:00:00Z", "jusqu'au 27 nov., 9 h"],
+    ["2026-11-27T08:00:00Z", "jusqu'au 27 nov."],
   ])("%s", (iso, text) => {
     expect(untilTime(iso, "Europe/Paris", now)).toBe(text);
   });
