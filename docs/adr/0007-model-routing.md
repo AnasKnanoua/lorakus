@@ -44,9 +44,9 @@ Coût de quelques dollars par mois ; aucune donnée personnelle sur un free tier
 - **Mesuré en production le 2026-11-13** (ARM, Oracle Linux 9) : chargement 1,66 s ; mémoire d'un processus +407 Mo avec le modèle (123 → 530 Mo) ; API au repos 545 Mo ; question 33 ms en médiane, 38 ms au 95e centile ; lot de 32 faits 623 ms ; trois contrôles de sens réussis. Limite de l'API gardée à 768 Mo (41 % de marge au repos), alerte à 650 Mo.
 - **À retenir pour la recherche** : les similarités cosinus d'e5 sont tassées (0,80 à 0,88 sur nos contrôles, écart de 0,01 à 0,05 entre le bon fait et les autres). Aucun seuil absolu de pertinence n'est fiable : la PR 37b classe par rang (fusion RRF) et calibre tout seuil sur le jeu d'évaluation.
 
-## Amendement du 2027-01-01 (D-AM, ADR 0046)
+## Amendement du 2027-01-01 (D-AN, ADR 0047)
 
-- **Argent** : les crédits API de l'abonnement Max d'Anas (100 $ par cycle de facturation) doivent payer l'API, une fois reliés à l'organisation de la clé. Ils passent avant les 10 $ achetés, qui restent en réserve. Le « plafond global matériel » devient donc le reste des crédits plus le solde acheté ; rechargement automatique toujours désactivé.
-- **Plafond de l'application** : toujours 3 $. 40 $ sont proposés pour le jour où le modèle du chat change (calcul dans l'ADR 0046).
-- **Modèle du chat** : toujours Haiku 5.5. Sonnet 5.6 et Opus 5.6 ont un prix dans `pricing.toml` pour le banc seulement ; aucune tâche de `routing.toml` ne les utilise.
-- **Prix** de tous les modèles relus dans la documentation officielle le 2027-01-01 ; ceux de Haiku 5.5 n'ont pas changé.
+- **Chat** : « Mon Claude » (l'abonnement d'Anas, par Claude Code) deviendra la première cible, quand il sera construit et mesuré. La clé API passe en secours.
+- **Argent** : inchangé. 10 $ achetés, sans rechargement automatique, plafond de 3 $ par mois. Les crédits API de l'abonnement ne sont pas utilisés.
+- **Autres tâches** (Telegram, mémoire) : toujours Haiku 5.5 par la clé API.
+- **Prix** de tous les modèles relus dans la documentation officielle le 2027-01-01 ; ceux de Haiku 5.5 n'ont pas changé. Sonnet 5.6 et Opus 5.6 ont un prix dans `pricing.toml` pour le banc seulement.

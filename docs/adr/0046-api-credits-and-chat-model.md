@@ -1,52 +1,17 @@
 # ADR-0046 — Les crédits API de l'abonnement plutôt que « Mon Claude », et le choix du modèle du chat
 
-- **Statut** : Accepté (2027-01-01, D-AM) ; modèle du chat à choisir après la mesure
+- **Statut** : **Remplacé par l'[ADR 0047](0047-my-claude-subscription.md)** le 2027-01-01 (D-AN), le jour même. Restent valables : le cache du prompt, et le banc comme mesure de la clé API
 - **Date** : 2027-01-01
-- **Amendé** : 2027-01-01 (cache du prompt du chat)
-- **Revue prévue** : après la mesure des modèles ; si les crédits sont supprimés ou si Anas quitte Max ; avant tout deuxième utilisateur
 
-## Contexte
+> **Ne pas relier les crédits de l'abonnement à la Console, et ne pas relever le plafond de 3 $.** Anas utilise ces crédits pour autre chose, et la cible est Pro, qui n'en donne pas. Le chat passe par « Mon Claude », la clé API en secours.
 
-Le 2026-12-31, Anas a demandé que Lorakus réfléchisse avec son abonnement Claude, la clé API en secours (« Mon Claude »). Le but réel : un **meilleur modèle** sans payer plus. Il a l'abonnement **Max**, qui donne 100 $ de crédits API par mois.
+## Ce qui avait été décidé
 
-## Décision
+Payer l'API du chat avec les crédits de l'abonnement Max, et écarter « Mon Claude », jugé plus risqué pour le même but. C'était contraire à la demande d'Anas, qui voulait utiliser son abonnement dans sa limite normale. Les risques relevés alors restent vrais : ils sont dans l'ADR 0047.
 
-1. **Le chat reste sur l'API, avec l'adaptateur actuel, payée par les crédits de l'abonnement.** Aucun code à ajouter, les données restent chez le même fournisseur, par la même clé.
-2. **« Mon Claude » est écarté** : même but, avec beaucoup plus de risques (ci-dessous).
-3. **Le modèle du chat se choisit sur mesures**, avec les objectifs et la règle écrits ici avant tout appel. D'ici là, la production reste sur `claude-haiku-5-5`.
+## Comparer les modèles du chat par la clé API
 
-## Les crédits (documentation lue le 2027-01-01)
-
-Source : `platform.claude.com/docs/en/about-claude/api-credits-for-subscribers` et `support.claude.com`, article 17154008.
-
-- 100 $ par cycle de facturation avec Max, perdus à la fin du cycle. Dépensés avant les crédits achetés. Ils couvrent l'API, pas Claude Code.
-- Reliés à **une seule** organisation de la Console ; Anas ne peut pas en changer seul. La clé de production et la clé d'évaluation doivent être dans cette organisation : **à vérifier avant de relier**.
-- **Pas écrit dans ces pages** : si les conditions commerciales et le traitement des données s'appliquent à l'identique.
-- Au 2027-01-01, les crédits ne sont **pas encore reliés** : seuls les 10 $ achetés paieraient.
-
-## « Mon Claude » : ce que l'essai a montré
-
-Essai hors ligne du 2027-01-01 : Claude Code 2.1.352 non modifié, PC x86, un cœur, faux serveur Anthropic. Jamais essayé avec un vrai compte, ni sur ARM.
-
-| Mesure | Résultat |
-|---|---|
-| Cartes de confirmation et boucle d'outils gardées | oui, par un serveur MCP qui attend la réponse de notre boucle |
-| Lancement jusqu'à la requête envoyée | 0,17 s en médiane, 0,22 au pire (10 essais) |
-| Mémoire | 135 Mo pour le processus, 124 à 130 Mo au pic du conteneur |
-| Programme | 320 Mo (x64), 343 Mo (ARM64) |
-| Sans verrou | 23 outils intégrés ; hook, MCP, CLAUDE.md et skill plantés tous chargés |
-| Avec verrou | 0 outil intégré, aucun fichier planté chargé |
-
-Techniquement possible, donc, mais écarté :
-
-- **Conditions** : l'usage personnel dans sa propre application n'est tranché nulle part ; le risque porte sur le compte Claude d'Anas, celui de son travail.
-- **Données** : elles passeraient des conditions commerciales aux conditions grand public.
-- **Fragile** : le mode `--bare`, annoncé comme futur défaut de `claude -p`, ignore l'abonnement.
-- **Coût** : un jeton d'un an à garder, un conteneur, un mandataire et trois PR, pour ce que les crédits donnent déjà.
-
-**Rouvrir seulement si** les crédits sont supprimés ou deviennent trop petits, ou si Anas passe à un abonnement sans crédits (Pro). La conception complète est dans le premier commit de la PR de ce document (`4a9e2e3`).
-
-## Comparer les modèles du chat
+Gardé pour la clé de secours, qui reste sur Haiku 5.5. Mesurer Sonnet ou Opus ici n'a plus d'usage prévu : ce serait payé par les crédits achetés.
 
 `model-eval.yml` accepte un modèle d'une **liste fermée** (`CANDIDATES`, `backend/tests/evals/test_reply_behaviour.py`).
 
@@ -135,12 +100,3 @@ Gain estimé sur le prix de l'entrée, selon le nombre d'appels du message :
 **Le cache perd dans un seul cas** : un message isolé auquel le modèle répond sans outil (environ 0,0002 $ de plus avec Haiku). Il faudrait qu'environ trois messages sur quatre soient ainsi pour que l'ensemble coûte plus cher. L'usage réel d'Anas n'est pas connu ici : une requête du runbook le mesure (`docs/runbooks/ai.md`, « Le cache du chat sert-il ? »).
 
 **Seul un appel réel peut confirmer** : que l'API accepte les deux points ensemble ; que les jetons relus apparaissent au deuxième appel, puis au message suivant ; le nombre exact de jetons ; l'effet sur le premier mot.
-
-## Plafond proposé : 40 $ (pas changé ici)
-
-`LORAKUS_AI_MONTHLY_BUDGET_USD` vaut 3 $ par défaut, et le code accepte 100 au plus.
-
-- **Pourquoi 40** : le plafond suit le mois civil, les crédits suivent le cycle de facturation. Un cycle touche deux mois civils : au pire, il voit deux fois le plafond, soit 80 $. Il reste 20 $ pour les bancs, que le plafond ne compte pas.
-- **Si les crédits s'épuisent avant le plafond** : les 10 $ achetés paient la suite, sans prévenir. Ensuite l'API refuse les appels : le chat répond par le message de secours, un message Telegram devient une idée, les rappels continuent. L'alerte `LorakusAiProviderFailing` peut partir. Retour à la normale au cycle suivant, ou en achetant des crédits.
-- **Si le plafond est atteint avant** : même message de secours jusqu'au 1er du mois (UTC), sans rien dépenser.
-- **Quand le relever** : avec le changement de modèle, pas avant. L'alerte `LorakusAiSpendHigh` (0,50 $ en 24 heures) devra suivre : elle sonnerait chaque jour à 32 $ par mois.

@@ -36,7 +36,7 @@ dc exec -T postgres psql -U lorakus_admin -d lorakus -c "with appels as (select 
 
 ## Comparer les modèles du chat (ADR 0046)
 
-La production ne change pas. Chaque passage coûte (estimation du 2027-01-01, cache compris) : environ 0,10 $ avec Haiku 5.5, 2 $ avec Sonnet 5.6, 4 $ avec Opus 5.6. Vérifier d'abord, dans la Console Anthropic (*Billing*), que les crédits de l'abonnement sont reliés : sinon, ce sont les crédits achetés qui paient.
+La production ne change pas. Chaque passage coûte (estimation du 2027-01-01, cache compris) : environ 0,10 $ avec Haiku 5.5, 2 $ avec Sonnet 5.6, 4 $ avec Opus 5.6. Ce sont les crédits achetés (10 $) qui paient, les mêmes que la production, et le plafond de l'application ne compte pas ces passages. Mesurer Sonnet ou Opus ici n'a plus d'usage prévu (ADR 0047).
 
 Depuis le Dell, **un passage à la fois** (GitHub ne garde qu'une exécution en attente) :
 
@@ -46,20 +46,9 @@ gh workflow run model-eval.yml --ref main -f model=claude-sonnet-5-6
 
 - Modèles admis : `claude-haiku-5-5` (par défaut), `claude-sonnet-5-6`, `claude-opus-5-6`.
 - Lire le job `reply-behaviour` : le journal donne chaque objectif (atteint ou non), le coût, les réponses ratées et dix réponses à comparer. Le résumé de l'exécution donne en plus le rapport complet.
-- Le coût par mois est donné deux fois : messages isolés (c'est lui qui se compare aux 32 $) et messages qui se suivent. Les deux doivent différer : s'ils sont égaux, aucun message n'a relu les outils du précédent, et le cache est à corriger.
+- Le coût par mois est donné deux fois : messages isolés (c'est lui que juge le banc) et messages qui se suivent. Les deux doivent différer : s'ils sont égaux, aucun message n'a relu les outils du précédent, et le cache est à corriger.
 - Le job échoue si la sécurité, la qualité ou un cas joué cinq fois manque son objectif. Vitesse et coût sont seulement écrits : les lire aussi avant de choisir.
 - « fournisseur en erreur » trois fois : le passage s'arrête. Un passage où un message manque est nul : le refaire. `rejected` ou `unavailable` dès le premier cas : vérifier les crédits.
-
-## Crédits de l'abonnement et plafond
-
-| | Suit | Repart |
-|---|---|---|
-| Crédits de l'abonnement Max (100 $) | le cycle de facturation de l'abonnement | à chaque cycle ; le reste est perdu |
-| Plafond de l'application (`LORAKUS_AI_MONTHLY_BUDGET_USD`) | le mois civil (UTC) | le 1er du mois |
-
-- Les crédits de l'abonnement sont dépensés d'abord, puis les crédits achetés, sans prévenir. Quand il ne reste rien, l'API refuse les appels : message de secours dans le chat, idée sur Telegram ; les rappels continuent.
-- Le plafond ne compte pas les bancs (`model-eval.yml`), payés par les mêmes crédits.
-- Solde et date de fin : Console Anthropic, *Billing*, « Promotional credits ».
 
 ## Couper toute l'IA (incident)
 
@@ -116,7 +105,7 @@ dc logs --since 1h worker </dev/null | grep '"event": "telegram_poll_round"' | g
 
 - **Symptôme** : un appel réussi n'a pas pu être écrit dans `core_ai_usage` ; le plafond mensuel le sous-estime.
 - **Vérifier** : journaux `ai_usage_record_failed` (type d'erreur) ; santé de PostgreSQL (`dc ps`, [runbook de l'API](api-down.md)).
-- **Action** : corriger la cause côté base. Les appels non enregistrés restent visibles dans la métrique `lorakus_ai_cost_usd_total` et dans la console Anthropic. Les crédits (abonnement, puis achetés, sans rechargement automatique) restent la limite absolue.
+- **Action** : corriger la cause côté base. Les appels non enregistrés restent visibles dans la métrique `lorakus_ai_cost_usd_total` et dans la console Anthropic. Les crédits achetés, sans rechargement automatique, restent la limite absolue.
 
 ## LorakusAiSpendHigh
 
@@ -128,7 +117,7 @@ dc logs --since 1h worker </dev/null | grep '"event": "telegram_poll_round"' | g
 ## LorakusAiBudgetReached
 
 - **Symptôme** : un utilisateur a atteint son plafond mensuel ; ses messages reçoivent le message de secours jusqu'au 1er du mois (UTC).
-- **Action** : rien d'urgent. Si c'est inattendu, voir `LorakusAiSpendHigh`. Pour relever le plafond (D-D et D-AM ; valeur proposée avec un meilleur modèle : 40, ADR 0046), modifier `LORAKUS_AI_MONTHLY_BUDGET_USD` dans `/opt/lorakus/.env`, puis `dc up -d --force-recreate api worker`.
+- **Action** : rien d'urgent. Si c'est inattendu, voir `LorakusAiSpendHigh`. Pour relever le plafond (D-D), modifier `LORAKUS_AI_MONTHLY_BUDGET_USD` dans `/opt/lorakus/.env`, puis `dc up -d --force-recreate api worker`.
 
 ## LorakusAssistantInternalError
 
