@@ -34,6 +34,7 @@ from lorakus.core.identity.service import CurrentUser, audit
 from lorakus.core.memory.models import MemoryRejection
 from lorakus.core.memory.service import MemoryService
 from lorakus.core.modules.service import ModuleService
+from lorakus.core.my_claude.service import my_claude
 from lorakus.core.planning.models import AgendaEntry, PlanningDay, Task
 from lorakus.core.preparations.models import PreparationRow
 from lorakus.core.presence.models import PresenceRow
@@ -125,6 +126,7 @@ class DataExportService:
             tz = await timezone_name(session)
             starts = await planned_starts(session)
             invites = await free_time_invites(session)
+            claude = await my_claude(session, user.id)
         return {
             "id": user.id,
             "email": row.email,
@@ -136,6 +138,12 @@ class DataExportService:
             "timezone": tz,
             "planned_starts": starts,
             "free_time_invites": invites,
+            "chat_ai": {
+                "choice": claude.choice,
+                "my_claude_status": claude.status,
+                "my_claude_status_at": claude.status_at,
+                "my_claude_closed_until": claude.closed_until,
+            },
         }
 
     async def _module_states(self, user_id: uuid.UUID) -> list[dict[str, Any]]:

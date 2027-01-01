@@ -804,6 +804,96 @@
         "title": "CaptureOut",
         "type": "object"
       },
+      "ChatAIIn": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "my_claude",
+              "api_key"
+            ],
+            "title": "Choice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "ChatAIIn",
+        "type": "object"
+      },
+      "ChatAIOut": {
+        "description": "answering : qui repond vraiment au prochain message, d'apres le dernier etat connu.",
+        "properties": {
+          "answering": {
+            "anyOf": [
+              {
+                "enum": [
+                  "my_claude",
+                  "api_key"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answering"
+          },
+          "api_key": {
+            "enum": [
+              "ready",
+              "capped",
+              "absent",
+              "paused"
+            ],
+            "title": "Api Key",
+            "type": "string"
+          },
+          "choice": {
+            "enum": [
+              "my_claude",
+              "api_key"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "limited_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limited Until"
+          },
+          "my_claude": {
+            "enum": [
+              "connected",
+              "untried",
+              "limited",
+              "reconnect",
+              "down",
+              "absent",
+              "paused"
+            ],
+            "title": "My Claude",
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice",
+          "answering",
+          "my_claude",
+          "limited_until",
+          "api_key"
+        ],
+        "title": "ChatAIOut",
+        "type": "object"
+      },
       "Confidence": {
         "properties": {
           "level": {
@@ -4707,6 +4797,67 @@
         "summary": "Remove Course",
         "tags": [
           "Cours"
+        ]
+      }
+    },
+    "/api/v1/account/chat-ai": {
+      "get": {
+        "description": "Rien ne part vers « Mon Claude » ici : son etat est celui du dernier message.",
+        "operationId": "read_chat_ai_api_v1_account_chat_ai_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatAIOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Chat Ai",
+        "tags": [
+          "compte"
+        ]
+      },
+      "put": {
+        "operationId": "update_chat_ai_api_v1_account_chat_ai_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatAIIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatAIOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Chat Ai",
+        "tags": [
+          "compte"
         ]
       }
     },

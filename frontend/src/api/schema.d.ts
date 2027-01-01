@@ -155,6 +155,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/chat-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Chat Ai
+         * @description Rien ne part vers « Mon Claude » ici : son etat est celui du dernier message.
+         */
+        get: operations["read_chat_ai_api_v1_account_chat_ai_get"];
+        /** Update Chat Ai */
+        put: operations["update_chat_ai_api_v1_account_chat_ai_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/free-time-invites": {
         parameters: {
             query?: never;
@@ -1984,6 +2005,39 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** ChatAIIn */
+        ChatAIIn: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "my_claude" | "api_key";
+        };
+        /**
+         * ChatAIOut
+         * @description answering : qui repond vraiment au prochain message, d'apres le dernier etat connu.
+         */
+        ChatAIOut: {
+            /** Answering */
+            answering: ("my_claude" | "api_key") | null;
+            /**
+             * Api Key
+             * @enum {string}
+             */
+            api_key: "ready" | "capped" | "absent" | "paused";
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "my_claude" | "api_key";
+            /** Limited Until */
+            limited_until: string | null;
+            /**
+             * My Claude
+             * @enum {string}
+             */
+            my_claude: "connected" | "untried" | "limited" | "reconnect" | "down" | "absent" | "paused";
+        };
         /** Confidence */
         Confidence: {
             /** Level */
@@ -3598,6 +3652,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_chat_ai_api_v1_account_chat_ai_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAIOut"];
+                };
+            };
+        };
+    };
+    update_chat_ai_api_v1_account_chat_ai_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatAIIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAIOut"];
+                };
             };
             /** @description Validation Error */
             422: {

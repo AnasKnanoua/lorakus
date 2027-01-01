@@ -153,7 +153,7 @@ def test_an_open_lock_is_refused_by_what_claude_code_announces(
     at = options.index("--tools")
     monkeypatch.setattr(lock, "ARGUMENTS", tuple(options[:at] + options[at + 2 :]))
     lines = play(gateway)
-    assert lines[-1]["kind"] == "misconfigured"
+    assert lines[-1]["kind"] == "locked"
     assert lines[-1]["detail"].startswith("verrou : tools")
 
 
@@ -198,7 +198,7 @@ def test_without_any_announcement_nothing_is_shown(
 
     monkeypatch.setattr(module.Process, "_next", renamed)
     assert play(gateway) == [
-        {"type": "error", "kind": "misconfigured", "detail": "verrou : aucune annonce"}
+        {"type": "error", "kind": "locked", "detail": "verrou : aucune annonce"}
     ]
 
 
@@ -491,7 +491,7 @@ def test_two_messages_at_once_the_second_is_told_busy(
     deadline = time.monotonic() + 10
     while not api.requests and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert play(gateway) == [{"type": "error", "kind": "unavailable", "detail": "occupe"}]
+    assert play(gateway) == [{"type": "error", "kind": "busy", "detail": "occupe"}]
     stop.set()
     first.join(5)
     assert not first.is_alive()

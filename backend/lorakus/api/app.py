@@ -41,6 +41,7 @@ from lorakus.core.identity.service import IdentityService
 from lorakus.core.memory.service import MemoryService
 from lorakus.core.modules.registry import ModuleRegistry
 from lorakus.core.modules.service import ModuleService
+from lorakus.core.my_claude.service import MyClaudeGate
 from lorakus.core.ratelimit.service import AICallQuota, Limit, RateLimiter, SpeechCallQuota
 from lorakus.core.tools.runtime import ToolRuntime
 from lorakus.core.tools.spec import ToolPorts
@@ -89,6 +90,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             per_day=settings.ai_calls_per_day,
         ),
         max_concurrent_per_user=settings.ai_concurrent_calls,
+        gate=MyClaudeGate(database),
     )
     # Dictee (PR 63, ADR 0045) : meme coupure que le modele, rythme compte a part.
     app.state.transcriber = Transcriber(
