@@ -27,7 +27,7 @@ from lorakus.ai.testing import FakeProvider
 from lorakus.ai.usage import UsageStore
 from lorakus.api.app import create_app
 from lorakus.core.memory.prompts import EXTRACT_SYSTEM
-from lorakus.core.memory.service import MAX_PENDING, MemoryService
+from lorakus.core.memory.service import MAX_PENDING, MemoryService, SourceMessage
 from lorakus.settings import get_settings
 
 pytestmark = pytest.mark.integration
@@ -221,6 +221,22 @@ def test_ai_failure_keeps_the_messages_for_later(owner: TestClient) -> None:
     # Le message non analyse pendant la panne l'est maintenant.
     assert PREFERENCE in provider.requests("extract")[0].messages[0].content
     assert [f["content"] for f in facts(owner)] == ["Préfère réviser le soir"]
+
+
+def test_an_analysis_cut_halfway_is_only_skipped(owner: TestClient) -> None:
+    use(owner, FakeProvider(replies=["un deux trois"], fail_after_chunks=1))
+    [(user_id,)] = sql("SELECT id FROM lorakus.core_users")
+
+    async def analyse() -> str:
+        outcome = await _app(owner).state.memory.propose_from_messages(
+            user_id,
+            source_ref="conversation:test",
+            messages=[SourceMessage(id=uuid.uuid4(), text=PREFERENCE)],
+        )
+        return outcome.reason
+
+    # Cette raison garde les messages pour la prochaine analyse (_MEMORY_DONE ne la contient pas).
+    assert owner.portal.call(analyse) == "ai_unavailable"  # type: ignore[union-attr]
 
 
 def test_budget_reached_means_no_analysis_and_no_error(owner: TestClient) -> None:

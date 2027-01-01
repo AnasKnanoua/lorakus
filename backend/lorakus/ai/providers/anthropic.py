@@ -3,6 +3,9 @@
 Seul fichier de Lorakus a importer le SDK `anthropic` (verifie par test). Il traduit la
 requete, lit les evenements du flux, et convertit toute erreur du SDK en ProviderError.
 
+Une fois le flux ouvert, le SDK laisse passer les erreurs du transport (httpx2) et ne signale pas
+un flux qui se ferme avant la fin. Les deux sont une panne du fournisseur, jamais une reponse.
+
 Outils (PR 38) : les definitions et les blocs tool_use / tool_result sont traduits tels quels.
 Les arguments d'un appel arrivent en morceaux de JSON (input_json_delta) : ils sont
 reassembles, puis l'appel est emis a la fin de son bloc. Un JSON illisible donne un appel
@@ -14,6 +17,7 @@ from collections.abc import AsyncIterator, Iterable
 from typing import Any, Final
 
 import anthropic
+import httpx2
 from anthropic.types import (
     AssistantMessageParam,
     CacheControlEphemeralParam,
@@ -51,8 +55,8 @@ CACHE: Final = CacheControlEphemeralParam(type="ephemeral")
 TIMEOUT_S: Final = 30.0
 
 
-def _translate(error: anthropic.AnthropicError) -> ProviderError:
-    """Erreur du SDK -> ProviderError. Le message ne contient jamais la cle."""
+def _translate(error: Exception) -> ProviderError:
+    """Erreur du SDK ou du transport -> ProviderError. Le message ne contient jamais la cle."""
     if isinstance(error, anthropic.RateLimitError):
         return ProviderError("rate_limited", "limite de debit du fournisseur atteinte")
     if isinstance(error, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
@@ -133,6 +137,7 @@ class AnthropicProvider:
         messages = [_message(m) for m in request.messages]
         input_tokens = output_tokens = cache_read = cache_write = 0
         stop_reason = "end_turn"
+        finished = False
         # Appels d'outils en cours de reception, par index de bloc : (id, nom, JSON partiel).
         pending: dict[int, tuple[str, str, list[str]]] = {}
         extra: dict[str, Any] = {}
@@ -193,8 +198,18 @@ class AnthropicProvider:
                         cache_write = event.usage.cache_creation_input_tokens or cache_write
                         if event.delta.stop_reason is not None:
                             stop_reason = event.delta.stop_reason
-        except anthropic.AnthropicError as error:
-            raise _translate(error) from None
+                    elif event.type == "message_stop":
+                        finished = True
+        except (
+            anthropic.AnthropicError,
+            httpx2.HTTPError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as error:
+            if not finished:  # une coupure apres la fin n'enleve rien a la reponse
+                raise _translate(error) from None
+        if not finished:
+            raise ProviderError("unavailable", "flux ferme avant la fin de la reponse")
         yield Completion(
             usage=Usage(
                 input_tokens=input_tokens,

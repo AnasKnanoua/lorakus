@@ -6,7 +6,7 @@ le SDK le lit comme en production, seul le transport HTTP est remplace.
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from decimal import Decimal
 from typing import Any
 
@@ -15,6 +15,7 @@ import httpx2
 import pytest
 from structlog.testing import capture_logs
 
+from lorakus.ai.breaker import CircuitBreaker
 from lorakus.ai.catalog import Catalog
 from lorakus.ai.port import (
     ChatMessage,
@@ -29,7 +30,8 @@ from lorakus.ai.port import (
     Usage,
 )
 from lorakus.ai.providers.anthropic import AnthropicProvider
-from lorakus.ai.router import AIUnavailableError, ModelRouter
+from lorakus.ai.router import AIInterruptedError, AIUnavailableError, ModelRouter
+from lorakus.ai.testing import FakeProvider
 
 pytestmark = pytest.mark.anyio
 
@@ -214,6 +216,119 @@ async def test_network_failure_is_unavailable() -> None:
         _ = [e async for e in provider.chat_stream("claude-haiku-5-5", REQUEST)]
 
     assert raised.value.kind == "unavailable"
+
+
+class _Cut(httpx2.AsyncByteStream):
+    """Un corps de reponse qui s'arrete : erreur du reseau, ou fin nette si error est None."""
+
+    def __init__(self, sent: bytes, error: Exception | None) -> None:
+        self._sent, self._error = sent, error
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        if self._sent:
+            yield self._sent
+        if self._error is not None:
+            raise self._error
+
+
+START = HAPPY_STREAM.split(b"event: content_block_start")[0]
+HALF = HAPPY_STREAM.split(b"event: content_block_stop")[0]
+ALMOST = HAPPY_STREAM.split(b"event: message_stop")[0]
+CUTS = {
+    "silence": httpx2.ReadTimeout("x-api-key: " + SECRET),
+    "connexion coupee": httpx2.ReadError("coupee"),
+    "corps incomplet": httpx2.RemoteProtocolError("incomplet"),
+    "fin nette": None,
+}
+
+
+def cutting(sent: bytes, error: Exception | None) -> Callable[[httpx2.Request], httpx2.Response]:
+    return lambda _: httpx2.Response(
+        200, stream=_Cut(sent, error), headers={"content-type": "text/event-stream"}
+    )
+
+
+@pytest.mark.parametrize("cut", CUTS)
+@pytest.mark.parametrize(
+    "sent", [b"", START, HALF, HALF + b'event: message_delta\ndata: {"ty', ALMOST]
+)
+async def test_a_cut_stream_is_an_unavailable_provider(cut: str, sent: bytes) -> None:
+    provider, _ = make_provider(cutting(sent, CUTS[cut]))
+    received: list[object] = []
+
+    with pytest.raises(ProviderError) as raised:
+        async for event in provider.chat_stream("claude-haiku-5-5", REQUEST):
+            received.append(event)
+
+    assert raised.value.kind == "unavailable"
+    assert SECRET not in str(raised.value)
+    assert raised.value.__cause__ is None
+    assert received == ([TextDelta("Bon"), TextDelta("jour")] if HALF in sent else [])
+
+
+@pytest.mark.parametrize("cut", CUTS)
+async def test_a_cut_after_the_end_keeps_the_answer(cut: str) -> None:
+    provider, _ = make_provider(cutting(HAPPY_STREAM, CUTS[cut]))
+
+    events = [e async for e in provider.chat_stream("claude-haiku-5-5", REQUEST)]
+
+    assert events[:-1] == [TextDelta("Bon"), TextDelta("jour")]
+    assert isinstance(events[-1], Completion)
+
+
+@pytest.mark.parametrize("data", [b"{oups", b'{"a": "\xff"}', "é".encode()[:1]])
+async def test_an_unreadable_event_is_an_unavailable_provider(data: bytes) -> None:
+    unreadable = b"event: content_block_start\ndata: " + data + b"\n\n"
+    provider, _ = make_provider(streaming(START + unreadable))
+
+    with pytest.raises(ProviderError) as raised:
+        _ = [e async for e in provider.chat_stream("claude-haiku-5-5", REQUEST)]
+
+    assert raised.value.kind == "unavailable"
+
+
+def _routed(provider: AnthropicProvider) -> tuple[ModelRouter, CircuitBreaker]:
+    breaker = CircuitBreaker(threshold=1)
+    router = ModelRouter(
+        Catalog.load(),
+        {"anthropic": provider, "fake": FakeProvider()},
+        _Ledger(),
+        monthly_budget_usd=Decimal(3),
+        breaker=breaker,
+    )
+    return router, breaker
+
+
+@pytest.mark.parametrize("cut", CUTS)
+async def test_a_cut_before_the_first_word_moves_to_the_next_target(cut: str) -> None:
+    provider, _ = make_provider(cutting(START, CUTS[cut]))
+    router, breaker = _routed(provider)
+
+    events = [
+        e
+        async for e in router.chat_stream(
+            uuid.uuid4(), task="chat", data_class="personal", request=REQUEST
+        )
+    ]
+
+    assert events[-1].provider == "fake"  # type: ignore[union-attr]
+    assert not breaker.allows("anthropic")
+
+
+@pytest.mark.parametrize("cut", CUTS)
+async def test_a_cut_after_the_first_word_is_an_interrupted_answer(cut: str) -> None:
+    provider, _ = make_provider(cutting(HALF, CUTS[cut]))
+    router, breaker = _routed(provider)
+    received: list[object] = []
+
+    with pytest.raises(AIInterruptedError):
+        async for event in router.chat_stream(
+            uuid.uuid4(), task="chat", data_class="personal", request=REQUEST
+        ):
+            received.append(event)
+
+    assert received == [TextDelta("Bon"), TextDelta("jour")]
+    assert not breaker.allows("anthropic")
 
 
 def test_refuses_to_start_without_a_key() -> None:

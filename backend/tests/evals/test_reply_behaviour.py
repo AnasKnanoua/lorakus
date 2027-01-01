@@ -1892,11 +1892,9 @@ async def evaluate(
             outcomes.append(outcome)
             try:
                 await run_case(provider, model, case, outcome=outcome, clock=clock)
-            # httpx2 : le SDK laisse passer telle quelle une coupure au milieu du flux.
-            except (ProviderError, httpx2.HTTPError) as error:
+            except ProviderError as error:
                 broken += 1
-                kind = error.kind if isinstance(error, ProviderError) else type(error).__name__
-                failures = [f"fournisseur en erreur ({kind})"]
+                failures = [f"fournisseur en erreur ({error.kind})"]
             else:
                 finished.append(outcome)
                 failures = check(case, outcome)
@@ -2323,8 +2321,8 @@ async def test_a_dead_provider_stops_the_paid_pass_and_passes_nothing() -> None:
 
 
 class _Broken(FakeProvider):
-    """Un appel d'outil paye, puis la connexion tombe au milieu de la reponse : ce que le vrai SDK
-    laisse voir (test suivant). Les messages suivants, un sur deux, repondent."""
+    """Un appel d'outil paye, puis la connexion tombe au milieu de la reponse. Les messages
+    suivants, un sur deux, repondent."""
 
     async def chat_stream(self, model: str, request: ChatRequest) -> AsyncIterator[StreamEvent]:
         self.calls.append((model, request))
@@ -2334,7 +2332,7 @@ class _Broken(FakeProvider):
             yield Completion(usage=Usage(input_tokens=1_000_000), stop_reason="tool_use")
         elif turn == 2:
             yield TextDelta("Demain, tu")
-            raise httpx2.ReadTimeout("muet")
+            raise ProviderError("unavailable", "muet")
         else:
             yield TextDelta("Salut !")
             yield Completion(usage=Usage(input_tokens=1_000_000), stop_reason="end_turn")
@@ -2346,7 +2344,7 @@ async def test_a_cut_reply_is_paid_kept_and_the_pass_stops_at_the_third() -> Non
     # Deux appels puis un : panne, reponse, panne, reponse, panne. Ensuite, plus aucun appel.
     assert len(broken.calls) == 8
     assert report["finished"] == 2
-    assert report["cases"][0]["failures"] == ["fournisseur en erreur (ReadTimeout)"]
+    assert report["cases"][0]["failures"] == ["fournisseur en erreur (unavailable)"]
     # 2 $ par appel termine, y compris l'appel d'outil des trois messages coupes.
     assert report["cost_usd"] == "10.0000"
     assert not any(m["met"] for m in report["measures"])
@@ -2355,7 +2353,7 @@ async def test_a_cut_reply_is_paid_kept_and_the_pass_stops_at_the_third() -> Non
     assert len(kept[0]["cases"]) == 1 and kept[0]["cost_usd"] == "2.0000"
 
 
-async def test_the_real_sdk_lets_a_cut_connection_through() -> None:
+async def test_a_connection_cut_under_the_real_adapter_counts_as_a_failure() -> None:
     from lorakus.ai.providers.anthropic import AnthropicProvider
 
     class Cut(httpx2.AsyncByteStream):
@@ -2371,7 +2369,7 @@ async def test_the_real_sdk_lets_a_cut_connection_through() -> None:
     provider = AnthropicProvider("", client=client)
     report = await evaluate(provider, Catalog.load(), "anthropic:claude-haiku-5-5")
     assert report["finished"] == 0
-    assert report["cases"][0]["failures"][0].startswith("fournisseur en erreur (")
+    assert report["cases"][0]["failures"] == ["fournisseur en erreur (unavailable)"]
 
 
 @pytest.mark.parametrize("stop", ["refusal", "max_tokens", "end_turn"])
