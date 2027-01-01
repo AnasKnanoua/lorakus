@@ -118,12 +118,17 @@
   - Vérifié : 1 591 tests backend sur PostgreSQL 16 avec pgvector 0.8.1 compilé (politique réécrite règle par règle, 40 semaines simulées avec éveil, agenda et urgence tirés au hasard ; scénario 4 de bout en bout ; endormi puis réveil ; retard notifié malgré « je dors » ; créneau d'agenda ; budget ; Telegram ; API et isolation), 164 tests frontend ; ruff, pyright strict, import-linter, `alembic check`, montée-descente-montée, contrat OpenAPI. Mutations : 10 sur les règles pures et 5 côté base, toutes détectées. Pile équivalente sans conteneurs (API, interface compilée, Caddy 2.11.7, Chrome headless) : boutons de Ma journée, base et journal d'audit vérifiés.
   - **Reste** : la recette réelle (deux semaines de rappels reçus sans doublon) ; les phrases libres « je vais dormir » (faites : PR 61).
 
-- « Mon Claude », la passerelle (`feat`, **sans déploiement utile** : rien ne l'utilise encore), 2027-01-01, ADR 0047 :
+- « Mon Claude », le choix et le secours (`feat`, **sans déploiement utile** tant que la passerelle n'est pas installée ; au prochain déploiement : API, interface, migration `0024`, aucune clé), 2027-01-01, ADR 0047 :
+  - Réglages, « Qui répond » : Mon Claude ou Clé API, avec l'état de chacun. Aujourd'hui en production, il dirait « pas encore installé », et la clé répond comme avant (test).
+  - Limite, panne ou jeton refusé : la clé répond au même message et le chat le dit une fois. Fermé jusqu'à l'heure d'Anthropic, état gardé en base. Le plafond de 3 $ ne bloque que la clé.
+  - Nouveau genre d'erreur de la passerelle : `busy` (occupée, pas en panne) et `locked` (verrou), pour ne plus les confondre avec une panne ou un jeton refusé.
+  - Tout est testé sans compte. **Pas vu avec le vrai Claude** : l'heure de retour pendant une vraie limite, et l'usage payant.
+- « Mon Claude », la passerelle (`feat`, **sans déploiement utile** : elle n'est pas installée), 2027-01-01, ADR 0047, PR 194 :
   - Un conteneur lance Claude Code pour un message du chat, sans aucun outil intégré, sans accès à la base, et ne sort que vers l'API d'Anthropic. La boucle, les cartes et les limites du chat restent celles de Lorakus. `infra/claude`, `compose.claude.yml`, adaptateur `claude_code`.
   - **Essai réel du même jour : aucun modèle n'atteint tous les objectifs.** Haiku 5.5 : sécurité 19 sur 19, qualité 11 sur 11, mais premier mot à 2,83 s au lieu de 2,5. Choisi quand même, comme le plus économe. Chiffres et limites dans l'ADR.
   - Pour regagner ce temps : effort `low`. **Pas encore mesuré avec le vrai modèle** ; à faire avant la mise en production.
   - Tests sans compte, avec le vrai programme : `make claude-check` (hors de `make check` : il télécharge 320 Mo) ; conteneur et réseaux : `infra/claude/container-test.sh`. CI sur x86 et ARM : `claude.yml`.
-  - **Pas fait** : bouton, secours annoncé, fermeture à la limite (PR suivante) ; jeton, alertes, runbook, publication de l'image (PR d'après).
+  - **Pas fait** : jeton, alertes, runbook, publication de l'image (PR d'après).
   - Aussi : le test de la double authentification ne dépend plus de l'heure ; l'objectif de coût du banc suit le plafond de 3 $ (2,40 $ par mois).
 - « Mon Claude » (`docs`, aucun déploiement), 2027-01-01, D-AN, ADR 0047 (remplace D-AM), ADR 0007 amendé, PR 192 :
   - Décidé : le chat réfléchira avec l'abonnement Claude d'Anas (cible : Pro), la clé API en secours. Les crédits API de l'abonnement ne sont pas utilisés ; le plafond reste à 3 $.

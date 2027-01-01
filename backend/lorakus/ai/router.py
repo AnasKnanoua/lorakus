@@ -106,6 +106,7 @@ class ChatResult:
     budget_warning: bool  # 80 % du plafond mensuel atteint avec cet appel
     # Raison de fin donnee par le fournisseur (end_turn, tool_use, max_tokens, refusal...).
     stop_reason: str = "end_turn"
+    metered: bool = True  # paye a l'appel ; faux : l'abonnement a repondu
 
 
 # Pourquoi un abonnement ne repond pas : limite atteinte, jeton refuse, ou panne.
@@ -131,10 +132,12 @@ RouterEvent = TextDelta | ToolUseEvent | KeyAnswers | ChatResult
 
 @dataclass(frozen=True)
 class Access:
-    """chosen : l'utilisateur a droit a l'abonnement et l'a choisi. closed : limite en cours."""
+    """chosen : l'utilisateur a droit a l'abonnement et l'a choisi. closed : limite en cours.
+    trouble : ce que le dernier appel a donne, s'il n'a pas marche ; il est quand meme reessaye."""
 
     chosen: bool
     closed: Closed | None = None
+    trouble: ClosedReason | None = None
 
 
 class SubscriptionGate(Protocol):
@@ -259,10 +262,16 @@ class ModelRouter:
             paused=self._kill_switch,
         )
 
-    async def _plan(self, user_id: uuid.UUID, task: str, targets: list[str]) -> _Plan:
+    async def _plan(
+        self, user_id: uuid.UUID, task: str, targets: list[str], metered_only: bool
+    ) -> _Plan:
         """Ecarte l'abonnement pas choisi ou ferme, puis, plafond atteint, tout le reste."""
         access = Access(chosen=False)
-        if self._gate is not None and any(self._subscription(t) for t in targets):
+        if (
+            self._gate is not None
+            and not metered_only
+            and any(self._subscription(t) for t in targets)
+        ):
             access = await self._gate.access(user_id)
         if not access.chosen or access.closed is not None:
             targets = [t for t in targets if not self._subscription(t)]
@@ -289,10 +298,13 @@ class ModelRouter:
         request: ChatRequest,
         no_ai: bool = False,
         continuation: bool = False,
+        metered_only: bool = False,
     ) -> AsyncGenerator[RouterEvent]:
         """Reponse en flux : des TextDelta et ToolUseEvent, puis un ChatResult.
 
         continuation : tour suivant d'une boucle d'outils pour le meme message (voir l'en-tete).
+        metered_only : la cle a deja pris la place de l'abonnement pour ce message. Elle le finit :
+        une panne muette ne s'attend qu'une fois, et la reponse ne change plus de voix.
 
         Leve AIRefusedError ou AIUnavailableError avant tout texte, AIInterruptedError si la reponse
         s'arrete en cours de route. Un generateur : l'appelant le ferme (aclose) si le client
@@ -316,7 +328,7 @@ class ModelRouter:
         if not targets:
             self._refuse(task, AIRefusedError("data_class"))
 
-        plan = await self._plan(user_id, task, targets)
+        plan = await self._plan(user_id, task, targets, metered_only)
 
         # Le compteur de reponses en cours d'abord : un refus pour cause de reponse deja en
         # cours ne consomme pas le quota par minute.
@@ -357,12 +369,13 @@ class ModelRouter:
             update={"max_output_tokens": min(request.max_output_tokens, route.max_output_tokens)}
         )
         closed = plan.access.closed  # pourquoi l'abonnement choisi ne repond pas
+        busy = False
         for target in plan.targets:
             name, model = split_target(target)
             subscription = self._subscription(target)
             if not self._breaker.allows(name):
                 if subscription:
-                    closed = Closed("down")
+                    closed = Closed(plan.access.trouble or "down")
                 continue
             completion: Completion | None = None
             emitted = False
@@ -404,6 +417,7 @@ class ModelRouter:
                     raise ProviderError("unavailable", "flux termine sans fin de reponse")
             except ProviderError as error:
                 if error.kind == "busy":
+                    busy = True
                     self._breaker.abandoned(name)
                 else:
                     self._breaker.failure(name)
@@ -469,9 +483,13 @@ class ModelRouter:
                 budget_warning=not subscription
                 and plan.spent + cost >= self._budget * BUDGET_WARNING_RATIO,
                 stop_reason=completion.stop_reason,
+                metered=not subscription,
             )
             return
 
+        if busy and len(plan.targets) == 1:
+            # Seul a pouvoir repondre, il finit un autre message : a redemander dans une minute.
+            self._refuse(task, AIUnavailableError("rate_limited"))
         self._refuse(task, AIUnavailableError("budget" if plan.capped else "no_provider", closed))
 
     # L'etat de l'abonnement ne doit jamais gacher une reponse : un echec d'ecriture se voit au

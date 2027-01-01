@@ -29,6 +29,9 @@ Status = Literal["untried", "ok", "limit", "refused", "down"]
 OWNER: Final = "owner"
 # Limite sans heure de retour (ou une heure impossible) : un essai apres ce delai.
 RETRY: Final = timedelta(minutes=30)
+# Le meme delai quand l'usage payant a commence : chaque essai se paie. La duree de la plus courte
+# fenetre de l'abonnement.
+PAID_RETRY: Final = timedelta(hours=5)
 # La plus longue fenetre d'un abonnement est d'une semaine : une heure plus lointaine est fausse.
 LONGEST: Final = timedelta(days=8)
 
@@ -100,27 +103,34 @@ class MyClaudeGate:
             return Access(chosen=False)
         if state.limited(self._clock()):
             return Access(chosen=True, closed=Closed("limit", state.closed_until))
-        return Access(chosen=True)
+        known = state.status if state.status in ("refused", "down") else None
+        return Access(chosen=True, trouble=known)
 
     async def answered(self, user_id: uuid.UUID, exhausted: Exhausted | None) -> None:
         if exhausted is not None:
-            await self._set(user_id, "limit", exhausted.until)
+            until = self._usable(exhausted.until) or self._clock() + PAID_RETRY
+            await self._set(user_id, "limit", until)
         else:
             await self._set(user_id, "ok", None)
 
     async def failed(self, user_id: uuid.UUID, closed: Closed) -> None:
-        await self._set(user_id, closed.reason, closed.until)
+        until = self._usable(closed.until) if closed.reason == "limit" else None
+        await self._set(user_id, closed.reason, until)
+
+    def _usable(self, until: datetime | None) -> datetime | None:
+        """Une heure passee ou trop lointaine ne vaut rien."""
+        now = self._clock()
+        return until if until is not None and now < until <= now + LONGEST else None
 
     async def _set(self, user_id: uuid.UUID, status: Status, until: datetime | None) -> None:
         now = self._clock()
-        if status != "limit" or until is None or not now < until <= now + LONGEST:
-            until = None
         same = and_(
             MyClaudeRow.status == status, MyClaudeRow.closed_until.is_not_distinct_from(until)
         )
-        # Une limite en cours ne s'ouvre pas parce qu'une reponse plus ancienne finit apres elle.
-        ended = func.coalesce(MyClaudeRow.closed_until, MyClaudeRow.status_at + RETRY) <= now
-        keep = (MyClaudeRow.status != "limit") | ended
+        # Deux reponses peuvent finir ensemble : une limite en cours ne s'ouvre jamais plus tot.
+        # Seule une limite qui ferme plus tard la remplace.
+        later = (until or now + RETRY) if status == "limit" else now
+        end = func.coalesce(MyClaudeRow.closed_until, MyClaudeRow.status_at + RETRY)
         async with self._db.transaction(user_id) as session:
             await session.execute(
                 pg_insert(MyClaudeRow)
@@ -133,7 +143,7 @@ class MyClaudeGate:
                         "status_at": now,
                         "announced": case((same, MyClaudeRow.announced), else_=False),
                     },
-                    where=None if status == "limit" else keep,
+                    where=(MyClaudeRow.status != "limit") | (end <= later),
                 )
             )
 

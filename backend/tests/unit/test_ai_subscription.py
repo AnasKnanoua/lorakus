@@ -130,11 +130,13 @@ def router(
     )
 
 
-async def ask(model: ModelRouter) -> list[RouterEvent]:
+async def ask(model: ModelRouter, *, metered_only: bool = False) -> list[RouterEvent]:
     request = ChatRequest(
         system="Tu es Lorakus.", messages=[ChatMessage(role="user", content="Salut")]
     )
-    stream = model.chat_stream(USER, task="chat", data_class="personal", request=request)
+    stream = model.chat_stream(
+        USER, task="chat", data_class="personal", request=request, metered_only=metered_only
+    )
     return [event async for event in stream]
 
 
@@ -201,6 +203,44 @@ async def test_busy_with_another_message_is_neither_a_breakdown_nor_news() -> No
     assert (text(events), news(events), gate.notes) == ("Bonjour de la cle", [], [])
     mine.fail_before = None
     assert text(await ask(model)) == "Bonjour de Claude"  # le disjoncteur n'a rien compte
+
+
+async def test_busy_and_alone_it_asks_to_come_back_in_a_minute() -> None:
+    """Plafond atteint ou pas de cle : il repondra bientot, et non « le mois prochain »."""
+    for api, spent in ((key(), "3"), (None, "0")):
+        gate, mine = Gate(), claude()
+        mine.fail_before = ProviderError("busy", "occupe")
+        with pytest.raises(AIUnavailableError) as raised:
+            await ask(router(gate, mine, api, spent=spent))
+        assert (raised.value.reason, raised.value.closed, gate.notes) == ("rate_limited", None, [])
+    mine, api = claude(), key()
+    mine.fail_before, api.fail_before = (ProviderError(k, "") for k in ("busy", "unavailable"))
+    with pytest.raises(AIUnavailableError) as raised:
+        await ask(router(Gate(), mine, api))
+    assert raised.value.reason == "no_provider"  # la cle aussi a echoue
+
+
+async def test_once_the_key_answers_it_finishes_the_message() -> None:
+    gate, mine, api = Gate(), claude(), key()
+    model = router(gate, mine, api)
+    first = await ask(model)
+    assert [e.metered for e in first if isinstance(e, ChatResult)] == [False]
+    rest = await ask(model, metered_only=True)
+    assert [e.metered for e in rest if isinstance(e, ChatResult)] == [True]
+    assert (text(rest), news(rest)) == ("Bonjour de la cle", [])
+    assert (len(mine.calls), gate.asked) == (1, 1)
+
+
+async def test_at_rest_a_refused_token_is_still_said_as_refused() -> None:
+    gate, mine, api = Gate(), claude(), key()
+    gate.state = Access(True, None, "refused")
+    mine.fail_before = ProviderError("misconfigured", "")
+    model = router(gate, mine, api, spent="3", breaker=CircuitBreaker(threshold=1))
+    for _ in range(2):
+        with pytest.raises(AIUnavailableError) as raised:
+            await ask(model)
+        assert raised.value.closed == Closed("refused")
+    assert len(mine.calls) == 1
 
 
 async def test_closed_it_is_not_even_called() -> None:

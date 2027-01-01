@@ -39,8 +39,8 @@ function keyDetail(state: ChatAI): string {
   }
 }
 
-/** Qui répond dans le chat (ADR 0047). La coche dit qui répond vraiment au prochain message : un
- * choix qui ne marche pas n'est jamais coché, son état dit pourquoi. */
+/** Qui répond dans le chat (ADR 0047). La coche dit qui répond au prochain message, d'après le
+ * dernier : un choix connu pour ne pas marcher n'est jamais coché, son état dit pourquoi. */
 export function ChatAIGroup() {
   const queryClient = useQueryClient();
   const { data, isError } = useQuery(chatAIQuery);

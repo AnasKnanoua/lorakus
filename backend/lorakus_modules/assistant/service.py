@@ -287,10 +287,11 @@ def key_answers(closed: Closed, now: datetime, tz: ZoneInfo) -> str:
     return f"{_CLOSED[closed.reason]} : la clé API répond {_back(closed, now, tz) or 'à sa place'}."
 
 
-def nobody_answers(closed: Closed, now: datetime, tz: ZoneInfo) -> str:
-    """Ni l'un ni l'autre : le plafond de la cle est atteint aussi."""
+def nobody_answers(closed: Closed, now: datetime, tz: ZoneInfo, *, capped: bool) -> str:
+    """Ni l'un ni l'autre. capped : la cle a atteint son plafond ; sinon elle manque ou echoue."""
     first = f"{_CLOSED[closed.reason]} {_back(closed, now, tz)}".strip()
-    return f"{first}, et la clé API a atteint son plafond du mois. Ton message est bien enregistré."
+    key = "a atteint son plafond du mois" if capped else "ne répond pas non plus"
+    return f"{first}, et la clé API {key}. Ton message est bien enregistré."
 
 
 class ConversationNotFoundError(Exception):
@@ -1005,6 +1006,7 @@ class AssistantService:
                         data_class="personal",
                         request=request,
                         continuation=call_index > 0,
+                        metered_only=result is not None and result.metered,
                     ):
                         if isinstance(event, TextDelta):
                             round_text.append(event.text)
@@ -1072,9 +1074,17 @@ class AssistantService:
                         and not (cut or counters.failed)
                         and worth_a_second_try(turn.asked, "".join(parts))
                     ):
-                        again, uses, news = await self._second_try(turn, messages, "".join(parts))
-                        if news is not None:
-                            yield switched(news)
+                        # Notee des qu'elle arrive : gardee si la page se ferme pendant l'appel.
+                        news: list[Activity] = []
+                        again, uses = await self._second_try(
+                            turn,
+                            messages,
+                            "".join(parts),
+                            metered_only=result is not None and result.metered,
+                            on_key=lambda event: news.append(switched(event)),
+                        )
+                        for line in news:
+                            yield line
                         if again is not None:
                             result = again
                             cost += again.cost_usd
@@ -1107,8 +1117,10 @@ class AssistantService:
                 reason = error.reason
                 key = error.reason if error.reason in ("budget", "rate_limited") else "unavailable"
                 both = None
-                if key == "budget" and error.closed is not None:
-                    both = nobody_answers(error.closed, self._clock(), turn.timezone)
+                if key != "rate_limited" and error.closed is not None:
+                    both = nobody_answers(
+                        error.closed, self._clock(), turn.timezone, capped=key == "budget"
+                    )
                 notice = fallback(key, both)
                 if notice.text:
                     yield notice
@@ -1251,14 +1263,19 @@ class AssistantService:
         return missing if isinstance(missing, str) else None
 
     async def _second_try(
-        self, turn: Turn, messages: Sequence[ChatMessage], said: str
-    ) -> tuple[ChatResult | None, list[ToolUse], KeyAnswers | None]:
+        self,
+        turn: Turn,
+        messages: Sequence[ChatMessage],
+        said: str,
+        *,
+        metered_only: bool,
+        on_key: Callable[[KeyAnswers], None],
+    ) -> tuple[ChatResult | None, list[ToolUse]]:
         """Redemande au modele la carte qu'il a annoncee : ses demandes d'outils, sans son texte.
         Une panne ou un budget epuise ne gache pas la reponse deja ecrite."""
         request = turn.request.model_copy(update={"messages": second_try(messages, said)})
         result: ChatResult | None = None
         uses: list[ToolUse] = []
-        news: KeyAnswers | None = None
         try:
             async for event in self._ai.chat_stream(
                 turn.user_id,
@@ -1266,17 +1283,18 @@ class AssistantService:
                 data_class="personal",
                 request=request,
                 continuation=True,
+                metered_only=metered_only,
             ):
                 if isinstance(event, ToolUseEvent):
                     uses.append(event.tool_use)
                 elif isinstance(event, KeyAnswers):
-                    news = event
+                    on_key(event)
                 elif not isinstance(event, TextDelta):
                     result = event
         except (AIUnavailableError, AIRefusedError, AIInterruptedError) as error:
             log.info("assistant_second_try_failed", reason=type(error).__name__)
-            return None, [], news
-        return result, uses, news
+            return None, []
+        return result, uses
 
     async def _save_reply(
         self,

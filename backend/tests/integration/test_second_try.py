@@ -6,6 +6,7 @@ aucun appel d'outil. L'utilisateur devait tout redire.
 
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
 from typing import Any, cast
 
 import pytest
@@ -15,16 +16,18 @@ from conftest import migrator_sql
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_chat_tools import of, requests, send, use_model
+from test_my_claude import api_key, claude, use
 from test_project_progress import PROGRESS, SAAS, texts
 from test_projects import LIST, project
 from test_task_tools import confirm
 
-from lorakus.ai.port import ProviderError, ToolUseEvent
+from lorakus.ai.port import ChatRequest, ProviderError, StreamEvent, ToolUseEvent
 from lorakus.ai.testing import FakeReply
 from lorakus_modules.assistant.announced import NO_CARD_SHOWN, SECOND_TRY
 from lorakus_modules.assistant.config import AssistantConfig
 from lorakus_modules.assistant.service import (
     CUT_SHORT,
+    KEY_ANSWERS,
     MAX_CARDS,
     MAX_MODEL_CALLS,
     NOT_READY,
@@ -225,3 +228,38 @@ def test_leaving_during_the_second_try_keeps_no_false_promise(
     saved = owner.get(f"/api/v1/assistant/conversations/{conversation}").json()["messages"][-1]
     assert saved["status"] == "interrupted" and saved["actions"] == []
     assert saved["content"] == f"{PROMISED}\n\n{NO_CARD_SHOWN}"
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_the_key_taking_over_the_second_try_is_said_and_kept(
+    owner: TestClient, conversation: str, broken: bool
+) -> None:
+    """Une panne de « Mon Claude » pendant la relance : la phrase est gardee, meme si l'appel de la
+    cle est coupe avant la fin (page fermee, bogue)."""
+    project(owner, SAAS)
+    mine, key = claude(PROMISED), api_key(FakeReply("", tool_calls=(NOTE,)))
+    first, real = mine.chat_stream, key.chat_stream
+
+    async def once(model: str, request: ChatRequest) -> AsyncIterator[StreamEvent]:
+        if mine.calls:
+            raise ProviderError("unavailable", "")
+        async for event in first(model, request):
+            yield event
+
+    async def cut(model: str, request: ChatRequest) -> AsyncIterator[StreamEvent]:
+        async for event in real(model, request):
+            yield event
+            raise RuntimeError("coupe")
+
+    mine.chat_stream = once
+    if broken:
+        key.chat_stream = cut
+    use(owner, mine, key)
+    events = send(owner, conversation, SAID)
+    detail = owner.get(f"/api/v1/assistant/conversations/{conversation}").json()["messages"][-1]
+    assert detail["content"].startswith(PROMISED)
+    assert [a["tool"] for a in detail["actions"]] == (
+        [KEY_ANSWERS] if broken else [KEY_ANSWERS, "projects.add_progress"]
+    )
+    if not broken:
+        assert [e["tool"] for e in of(events, "tool")] == [KEY_ANSWERS]

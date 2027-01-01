@@ -30,8 +30,16 @@ from lorakus.ai.testing import FakeProvider, FakeReply
 from lorakus.ai.usage import UsageStore
 from lorakus.api.app import create_app
 from lorakus.core.identity.service import IdentityService
-from lorakus.core.my_claude.service import LONGEST, RETRY, MyClaudeGate, choose, my_claude
+from lorakus.core.my_claude.service import (
+    LONGEST,
+    PAID_RETRY,
+    RETRY,
+    MyClaudeGate,
+    choose,
+    my_claude,
+)
 from lorakus.db.database import Database
+from lorakus.settings import get_settings
 from lorakus_modules.assistant.service import KEY_ANSWERS, key_answers, nobody_answers
 
 pytestmark = pytest.mark.integration
@@ -113,16 +121,63 @@ async def test_an_older_answer_does_not_open_a_running_limit(
     owner, _ = await _owner_and_other(identity)
     clock = Clock()
     gate = MyClaudeGate(database, clock)
-    for until in (BACK, None):
+    for until in (None, BACK):
         await gate.failed(owner, Closed("limit", until))
         await gate.answered(owner, None)
         await gate.failed(owner, Closed("down"))
         assert (await gate.access(owner)).closed == Closed("limit", until)
-    clock.now = NOW + RETRY
+    clock.now = BACK
     await gate.answered(owner, None)
     async with database.transaction(owner) as session:
         state = await my_claude(session, owner)
     assert (state.status, state.closed_until) == ("ok", None)
+
+
+@pytest.mark.anyio
+async def test_a_running_limit_is_never_shortened(
+    database: Database, identity: IdentityService
+) -> None:
+    """Deux messages partis ensemble : le second echoue sans heure, ou avec une plus proche."""
+    owner, _ = await _owner_and_other(identity)
+    gate = MyClaudeGate(database, Clock())
+    thursday = NOW + timedelta(days=5)
+    await gate.answered(owner, Exhausted(thursday))
+    assert await gate.announce(owner) == Closed("limit", thursday)
+    await gate.failed(owner, Closed("limit"))
+    await gate.failed(owner, Closed("limit", BACK))
+    await gate.answered(owner, Exhausted(None))
+    assert (await gate.access(owner)).closed == Closed("limit", thursday)
+    assert await gate.announce(owner) is None  # rien n'a change
+    later = thursday + timedelta(days=1)
+    await gate.failed(owner, Closed("limit", later))
+    assert (await gate.access(owner)).closed == Closed("limit", later)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("until", [None, NOW - timedelta(days=1), NOW + LONGEST * 2])
+async def test_the_paid_usage_without_a_usable_hour_waits_longer(
+    database: Database, identity: IdentityService, until: datetime | None
+) -> None:
+    """Chaque essai se paierait : pas toutes les 30 minutes."""
+    owner, _ = await _owner_and_other(identity)
+    clock = Clock()
+    gate = MyClaudeGate(database, clock)
+    await gate.answered(owner, Exhausted(until))
+    clock.now = NOW + PAID_RETRY - timedelta(seconds=1)
+    assert (await gate.access(owner)).closed == Closed("limit", NOW + PAID_RETRY)
+    clock.now = NOW + PAID_RETRY
+    assert await gate.access(owner) == Access(chosen=True)
+
+
+@pytest.mark.anyio
+async def test_the_last_trouble_is_known_but_it_is_tried_again(
+    database: Database, identity: IdentityService
+) -> None:
+    owner, _ = await _owner_and_other(identity)
+    gate = MyClaudeGate(database)
+    for reason in ("refused", "down"):
+        await gate.failed(owner, Closed(reason))
+        assert await gate.access(owner) == Access(chosen=True, closed=None, trouble=reason)
 
 
 @pytest.mark.anyio
@@ -303,11 +358,36 @@ def test_when_neither_can_answer_the_reply_says_why(owner: TestClient) -> None:
     use(owner, mine, key, budget="0")
     conversation = owner.post(CHAT).json()["id"]
     lines, answer = said(send(owner, conversation))
-    assert (lines, answer) == ([], nobody_answers(Closed("limit"), NOW, PARIS))
+    assert (lines, answer) == ([], nobody_answers(Closed("limit"), NOW, PARIS, capped=True))
     assert answer.startswith("Mon Claude a atteint sa limite, et la clé API a atteint son plafond")
     assert key.calls == []
     state = owner.get(URL).json()
     assert (state["answering"], state["api_key"]) == (None, "capped")
+
+
+def test_without_a_key_the_reply_says_until_when(owner: TestClient) -> None:
+    back = datetime.now(UTC) + timedelta(days=3)
+    use(owner, claude(fail=ProviderError("rate_limited", "", until=back)), None)
+    _, answer = said(send(owner, owner.post(CHAT).json()["id"]))
+    assert answer == nobody_answers(Closed("limit", back), datetime.now(UTC), PARIS, capped=False)
+    assert "jusqu'au" in answer and "la clé API ne répond pas non plus" in answer
+
+
+def test_the_real_app_is_wired_to_the_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rien n'est appele : seule l'adresse de la passerelle est donnee, comme en production."""
+    asyncio.run(wipe_identity())
+    monkeypatch.setenv("LORAKUS_CLAUDE_GATEWAY_URL", "http://claude:8080")
+    get_settings.cache_clear()
+    try:
+        with TestClient(create_app(), base_url=BASE_URL) as client:
+            create_user_sync()
+            login = {"email": OWNER_EMAIL, "password": OWNER_PASSWORD}
+            assert client.post("/api/v1/auth/login", json=login).status_code == 204
+            found = client.get(URL).json()
+            assert (found["my_claude"], found["answering"]) == ("untried", "my_claude")
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
 
 
 def test_at_the_cap_my_claude_still_answers(owner: TestClient) -> None:
@@ -339,6 +419,23 @@ def test_a_breakdown_between_two_tools_is_said_during_the_answer(owner: TestClie
     assert answer == "Je regarde.\n\nRien de prévu."
     assert events[-1][1]["status"] == "ok"
     assert len(key.calls[0][1].messages[-1].tool_results) == 1  # la cle reprend avec le resultat
+
+
+def test_the_key_keeps_the_message_it_has_taken_over(owner: TestClient) -> None:
+    """Une panne muette ne s'attend qu'une fois, et la reponse ne change plus de voix."""
+    mine = claude("Jamais", fail=ProviderError("unavailable", ""))
+    read = FakeReply("", (("assistant__list_reminders", {}),))
+    use(owner, mine, api_key(read, read, "Rien de prévu."))
+    tries: list[str] = []
+    real = mine.chat_stream
+
+    def counted(model: str, request: ChatRequest) -> AsyncIterator[StreamEvent]:
+        tries.append(model)
+        return real(model, request)
+
+    mine.chat_stream = counted
+    lines, answer = said(send(owner, owner.post(CHAT).json()["id"]))
+    assert (len(lines), answer, len(tries)) == (1, "Rien de prévu.", 1)
 
 
 def test_the_key_when_it_is_chosen(owner: TestClient) -> None:
