@@ -12,7 +12,7 @@
  * affiche en texte brut, sans Markdown ni lien.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, CircleAlert, Clock, Search, TriangleAlert, X } from "lucide-react";
+import { Check, CircleAlert, Clock, KeyRound, Search, TriangleAlert, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import { reauthenticate } from "@/api/auth";
@@ -31,6 +31,9 @@ import { List, RowCheck, RowResult } from "@/components/ui/list";
 
 import { unticked } from "./replies";
 
+/** La cle API a pris la place de « Mon Claude » (ADR 0047) : une phrase du serveur, pas un outil. */
+const KEY_ANSWERS = "assistant.key_answers";
+
 /**
  * Ce que Lorakus a consulte, sur une seule ligne discrete au-dessus de la reponse (comme
  * « Recherche effectuee » chez les assistants de reference) : une etiquette par outil, sans
@@ -39,21 +42,32 @@ import { unticked } from "./replies";
 export function ToolActivity({ actions }: { actions: readonly ToolAction[] }) {
   const labels: string[] = [];
   const failures: string[] = [];
+  const switched: string[] = [];
   for (const action of actions) {
     if (action.kind !== "activity") {
       continue;
     }
     const label = action.label ?? "Outil";
+    if (action.tool === KEY_ANSWERS) {
+      switched.push(label);
+      continue;
+    }
     const target = action.ok === false ? failures : labels;
     if (!target.includes(label)) {
       target.push(label);
     }
   }
-  if (labels.length === 0 && failures.length === 0) {
+  if (labels.length === 0 && failures.length === 0 && switched.length === 0) {
     return null;
   }
   return (
     <div className="mb-2 flex flex-col gap-1 text-sm text-ink-muted">
+      {switched.map((line) => (
+        <p key={line} className="flex gap-1.5">
+          <KeyRound aria-hidden="true" className="mt-0.75 size-3.5 shrink-0" />
+          <span>{line}</span>
+        </p>
+      ))}
       {labels.length > 0 && (
         <p className="flex items-center gap-1.5">
           <Search aria-hidden="true" className="size-3.5 shrink-0" />

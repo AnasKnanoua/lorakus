@@ -8,7 +8,9 @@ import { savePlace, usePlace } from "@/features/capture/place";
 import { TopBar } from "@/features/chat/layout";
 import { factsQuery } from "@/lib/queries";
 
-/** Réglages : les mêmes noms que les pages ouvertes, puis le côté du bouton « Noter » (il se
+import { ChatAIGroup } from "./ChatAIGroup";
+
+/** Réglages : les mêmes noms que les pages ouvertes, qui répond dans le chat, puis le côté du bouton « Noter » (il se
  * déplace aussi par un appui long) et se déconnecter. */
 export function SettingsScreen() {
   const facts = useQuery(factsQuery);
@@ -34,6 +36,7 @@ export function SettingsScreen() {
             Mes données
           </RowLink>
         </List>
+        <ChatAIGroup />
         <List>
           <RowButton
             onClick={() => {
