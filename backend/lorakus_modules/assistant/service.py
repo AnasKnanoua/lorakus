@@ -691,6 +691,7 @@ class AssistantService:
             messages=messages,
             tools=wire_definitions(tools),
             max_output_tokens=MAX_OUTPUT_TOKENS,
+            cache=True,
         )
         self._schedule_memory(user_id, conversation_id)
         span.set_attributes(

@@ -311,6 +311,8 @@ class ModelRouter:
                     "lorakus.ai.outcome": "ok",
                     "lorakus.ai.input_tokens": completion.usage.input_tokens,
                     "lorakus.ai.output_tokens": completion.usage.output_tokens,
+                    "lorakus.ai.cache_read_tokens": completion.usage.cache_read_tokens,
+                    "lorakus.ai.cache_write_tokens": completion.usage.cache_write_tokens,
                     "lorakus.ai.cost_usd": float(cost),
                     "lorakus.ai.stop_reason": completion.stop_reason,
                 }
@@ -322,6 +324,9 @@ class ModelRouter:
                 target=target,
                 input_tokens=completion.usage.input_tokens,
                 output_tokens=completion.usage.output_tokens,
+                # Avec le cache, input_tokens ne compte que la partie ni lue ni ecrite en cache.
+                cache_read_tokens=completion.usage.cache_read_tokens,
+                cache_write_tokens=completion.usage.cache_write_tokens,
                 cost_usd=str(cost),
                 duration_ms=duration_ms,
                 stop_reason=completion.stop_reason,

@@ -24,7 +24,7 @@ from lorakus.db.database import Database
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 PASSWORD = "mot de passe de test assez long"
-USAGE = Usage(input_tokens=3000, output_tokens=400)
+USAGE = Usage(input_tokens=3000, output_tokens=400, cache_read_tokens=7000, cache_write_tokens=200)
 
 
 async def _two_users(identity: IdentityService) -> tuple[uuid.UUID, uuid.UUID]:
@@ -62,6 +62,16 @@ async def test_month_cost_sums_only_the_current_users_spending(
 
     assert await store.month_cost(first) == Decimal("0.0017")
     assert await store.month_cost(second) == Decimal("1.5")
+
+
+async def test_every_kind_of_token_is_kept(database: Database, identity: IdentityService) -> None:
+    first, _ = await _two_users(identity)
+    await _record(UsageStore(database), first, "0.0005")
+    rows = await migrator_sql(
+        "SELECT input_tokens, output_tokens, cache_read_tokens, cache_write_tokens "
+        "FROM lorakus.core_ai_usage"
+    )
+    assert [tuple(r) for r in rows] == [(3000, 400, 7000, 200)]
 
 
 async def test_users_only_see_their_own_usage_rows(

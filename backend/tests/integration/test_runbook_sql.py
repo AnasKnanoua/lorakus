@@ -216,3 +216,40 @@ async def test_the_runbook_query_runs_on_a_migrated_database(
                 await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_the_cache_query_tells_isolated_messages_from_close_ones(
+    database: Database, identity: IdentityService
+) -> None:
+    """Son resultat dira si le cache du chat vaut son prix (ADR 0046)."""
+    user = await identity.create_owner("cache@example.com", PASSWORD)
+    now = datetime.now(UTC)
+    # (fin de l'appel, secondes avant maintenant ; tache ; jetons relus) ; duree 1 s
+    calls = [
+        (7200, "chat", 0),  # isole, un seul appel
+        (3600, "chat", 0),  # isole, deux appels : le second part une seconde apres le premier
+        (3598, "chat", 900),  # relit le premier appel, pas un message precedent
+        (3500, "chat", 800),  # rapproche, un seul appel
+        (3499, "telegram_understand", 0),  # pas le chat
+    ]
+    for seconds, task, read in calls:
+        await migrator_sql(
+            "INSERT INTO lorakus.core_ai_usage (id, user_id, task, provider, model, data_class, "
+            "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, "
+            "duration_ms, created_at) VALUES (:id, :user, :task, 'anthropic', 'm', 'personal', "
+            "1, 1, :read, 0, 0, 1000, :at)",
+            {
+                "id": uuid.uuid4(),
+                "user": user,
+                "task": task,
+                "read": read,
+                "at": now - timedelta(seconds=seconds),
+            },
+        )
+    [query] = [q.sql for q in QUERIES if "un_seul_appel" in q.sql]
+
+    rows = [tuple(str(value) for value in row) for row in await migrator_sql(query)]
+
+    assert rows == [("rapproche", "1", "1", "1.0", "1"), ("isole", "2", "1", "1.5", "0")]
