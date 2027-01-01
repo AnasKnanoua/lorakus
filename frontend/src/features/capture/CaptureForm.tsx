@@ -38,9 +38,9 @@ const NO_COURSE = "";
 
 export const EMPTY: Draft = { kind: "idea", text: "", due: "", course: null, about: "" };
 
-/** `max` : les limites du serveur. `hint` : un exemple, quand la phrase dit plus qu'un nom. */
+/** `max` : les limites du serveur ; un texte partagé peut les dépasser. `hint` : un exemple, quand la phrase dit plus qu'un nom. */
 const KINDS: Record<Kind, { label: string; ask: string; hint?: string; max: number; done: string; again: string[] }> = {
-  idea: { label: "Idée", ask: "Quelle idée ?", max: 4096, done: "Idée notée", again: ["projects"] },
+  idea: { label: "Idée", ask: "Quelle idée ?", max: 500, done: "Idée notée", again: ["projects"] },
   homework: {
     label: "Devoir",
     ask: "Quel devoir ?",
@@ -67,7 +67,8 @@ export const TITLES: Record<Kind, string> = {
   project: "Noter un projet",
 };
 
-function refusal(error: unknown): string {
+/** Ce que le serveur refuse ; nul pour une panne : réessayer peut suffire. */
+function refusal(error: unknown): string | null {
   if (
     error instanceof CaptureRefusedError ||
     error instanceof AcademicRefusedError ||
@@ -77,7 +78,7 @@ function refusal(error: unknown): string {
   }
   // Seul un module désactivé rend 404 ici.
   if (error instanceof ApiError && error.status === 404) return "Active d'abord ce module depuis Mes choses.";
-  return "Ça n'a pas été noté. Réessaie.";
+  return null;
 }
 
 /**
@@ -89,18 +90,26 @@ export function CaptureForm({
   draft,
   onChange,
   kinds,
+  onSend,
+  onFailed,
   onDone,
 }: {
   draft: Draft;
   onChange: (next: Partial<Draft>) => void;
   kinds: readonly Kind[];
+  onSend: () => void;
+  /** Pas noté, et pourquoi : la feuille est peut-être déjà fermée. */
+  onFailed: (why: string) => void;
   onDone: (said: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const { kind, text, about } = draft;
   const { ask, hint, max, done, again } = KINDS[kind];
+
+  const extra = Array.from(text.trim()).length - max;
 
   const graded = kind === "homework" || kind === "exam";
   const courses = useQuery({ ...coursesQuery, enabled: graded }).data ?? [];
@@ -130,6 +139,8 @@ export function CaptureForm({
     }
     setBusy(true);
     setError(null);
+    setFailed(false);
+    onSend();
     try {
       if (kind === "idea") await captureText(text);
       else if (kind === "project") await addProject({ name: text.trim(), description: about.trim() || null });
@@ -142,7 +153,11 @@ export function CaptureForm({
       onDone(done);
       await Promise.all(again.map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
     } catch (failure) {
-      setError(refusal(failure));
+      const refused = refusal(failure);
+      const why = refused ?? "Ça n'a pas été noté. Ton texte est toujours là.";
+      setError(why);
+      setFailed(refused === null);
+      onFailed(why);
     } finally {
       setBusy(false);
     }
@@ -158,10 +173,17 @@ export function CaptureForm({
       error={error}
       onError={setError}
       busy={busy}
+      ready={text.trim() !== "" && extra <= 0}
+      action={failed ? "Réessayer" : "Noter"}
       onSubmit={() => {
         void submit();
       }}
     >
+      {extra > 0 && (
+        <p role="status" className="text-sm text-danger">
+          {extra === 1 ? "1 caractère de trop." : `${String(extra)} caractères de trop.`} Raccourcis pour noter.
+        </p>
+      )}
       {kinds.length > 1 && (
         <div
           role="group"

@@ -182,7 +182,7 @@ describe("noter un devoir", () => {
     expect(field).toHaveValue("TP de stats pour vendredi");
 
     broken = false;
-    await user.click(pick("Noter"));
+    await user.click(pick("Réessayer"));
     expect(await screen.findByText("Devoir noté")).toBeVisible();
     expect(posted(api)).toMatchObject({ title: "TP de stats", course_id: "c1" });
   }, 15_000);

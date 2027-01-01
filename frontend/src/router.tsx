@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 
 import { AcademicScreen } from "@/features/academic/AcademicScreen";
+import { MissedShareScreen, StoppedScreen, UnreachableError } from "@/features/capture/ShareScreens";
 import { NowScreen } from "@/features/now/NowScreen";
 import { IdeasScreen } from "@/features/projects/IdeasScreen";
 import { ProjectScreen } from "@/features/projects/ProjectScreen";
@@ -35,13 +36,31 @@ interface RouterContext {
   queryClient: QueryClient;
 }
 
-const rootRoute = createRootRouteWithContext<RouterContext>()({ component: Outlet });
+/**
+ * Qui est connecté. Sans réponse du serveur, ce qu'on savait déjà vaut encore : changer de page dans
+ * le métro ne doit pas remplacer l'application, ni perdre ce qui est écrit. L'API garde le dernier mot.
+ */
+async function session(queryClient: QueryClient) {
+  try {
+    return await queryClient.query(meQuery);
+  } catch (cause) {
+    const known = queryClient.getQueryData(meQuery.queryKey);
+    if (known === undefined) throw new UnreachableError("serveur injoignable", { cause });
+    return known;
+  }
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: Outlet,
+  // Serveur injoignable à l'ouverture, ou page en panne : le partage en attente y est montré (D-AL).
+  errorComponent: StoppedScreen,
+});
 
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/connexion",
   beforeLoad: async ({ context }) => {
-    if (await context.queryClient.query(meQuery)) {
+    if (await session(context.queryClient)) {
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- API du routeur
       throw redirect({ to: "/" });
     }
@@ -54,7 +73,7 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "app",
   beforeLoad: async ({ context }) => {
-    if (!(await context.queryClient.query(meQuery))) {
+    if (!(await session(context.queryClient))) {
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- API du routeur
       throw redirect({ to: "/connexion" });
     }
@@ -210,8 +229,17 @@ const nowRoute = createRoute({
   component: NowScreen,
 });
 
+// Un partage que le service worker n'a pas reçu (D-AL). Sans session : effacer les données du
+// navigateur enlève à la fois le service worker et la session.
+const missedShareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/partage",
+  component: MissedShareScreen,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
+  missedShareRoute,
   appRoute.addChildren([homeRoute, remindersRoute, morningRoute, settingsRoute, conversationsRoute, newConversationRoute, conversationRoute, memoryRoute, dataRoute, notificationsRoute, revisionRoute, calendarsRoute, academicRoute, projectsRoute, projectRoute, ideasRoute, todayRoute, nowRoute]),
 ]);
 

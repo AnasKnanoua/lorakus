@@ -8,6 +8,12 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
+  "share_target": {
+    "action": "/partage",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  },
   "background_color": "#000000",
   "theme_color": "#000000",
   "icons": [

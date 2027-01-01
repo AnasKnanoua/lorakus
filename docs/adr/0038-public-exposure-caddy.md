@@ -49,3 +49,13 @@ Elles s'ajoutent au plafond mensuel (3 $) et au crédit prépayé sans rechargem
 ## Amendement du 2026-11-22 (P6, PR 56)
 
 L'expiration du certificat et l'accès depuis Internet sont surveillés par la sonde externe (amendement de l'ADR 0037, runbook `docs/runbooks/external-probe.md`).
+
+## Amendement du 2027-01-01 (« Partager → Lorakus », D-AL)
+
+Le manifeste déclare `share_target` : Android envoie titre, texte et lien à `/partage`, en POST `multipart/form-data`. C'est la première adresse de l'interface qui reçoit autre chose que des GET.
+
+- **Service worker actif** (`frontend/public/sw.js`) : il répond lui-même, rien ne part sur le réseau. Il garde les trois champs dans un cache à part du téléphone (`lorakus-shares`, 4 096 caractères par champ, 10 partages sans réponse au plus), puis renvoie vers `/` par un 303. L'application lit ce cache, montre le texte, et l'efface une fois noté ou fermé ; la déconnexion l'efface aussi.
+- **Pas encore actif** (premier passage, données du navigateur effacées, ancienne version) : la requête arrive à Caddy, qui répond 303 vers `GET /partage` sans lire le corps. Cette page, accessible sans session, dit de recommencer et installe le service worker. Le journal d'accès montre alors `POST /partage`, 303, `bytes_read: 0` : le cas se voit, le contenu non. Vérifié avec l'image de production, et rejoué par le staging dès que la version en service contient cette règle ; pour une version antérieure, le staging dit qu'il saute ce contrôle.
+- **Menace** : n'importe quel site peut faire envoyer ce formulaire par le navigateur, et le service worker ne sait pas le distinguer d'un vrai partage. Conséquence maximale : une feuille remplie d'un texte choisi par ce site, que rien n'enregistre sans un appui. Le texte est montré dans un champ, jamais interprété ; caractères invisibles et inversions du sens d'écriture sont retirés, comme sur le serveur. Pas de contrôle d'origine sur `/partage` : il ne protégerait rien de plus.
+- **Sans âge limite** : un partage jamais répondu reste sur le téléphone, y compris quand la session expire (on se reconnecte, puis on le retrouve). Le compte suivant sur le même téléphone le verrait. Acceptable avec un seul utilisateur ; à borner avant d'en accueillir d'autres.
+- **CSP et API inchangées** : l'enregistrement reste `POST /api/v1/capture`, avec son contrôle d'origine.

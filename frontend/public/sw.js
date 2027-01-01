@@ -9,8 +9,17 @@
  *   le navigateur le dechiffre et le passe ici. Toucher la notification ouvre la page dite
  *   (meme origine seulement), ou ramene l'onglet deja ouvert. Aucune action depuis la
  *   notification elle-meme : repondre au rappel se fait dans la page.
+ * - « Partager → Lorakus » (D-AL) : Android envoie le partage en POST a /partage. Il s'arrete ici :
+ *   garde sur le telephone, jamais dans une adresse ni sur le reseau, jusqu'a ce que la page le
+ *   montre et qu'on y reponde (src/features/capture/share.ts). N'importe quel site peut envoyer
+ *   ce formulaire : rien n'est note sans un geste.
  */
 const CACHE = "lorakus-shell-v1";
+/** A part : survit a une nouvelle version, et la page le lit sous ce nom. */
+const SHARES = "lorakus-shares";
+const SHARE_PATH = "/partage";
+const MAX_SHARE_CHARS = 4096; // par champ, la limite de POST /api/v1/capture
+const MAX_SHARES = 10; // sans reponse ; les plus anciens partent
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -22,7 +31,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== SHARES).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -30,6 +39,15 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
+  if (
+    request.method === "POST" &&
+    request.mode === "navigate" &&
+    url.origin === self.location.origin &&
+    url.pathname === SHARE_PATH
+  ) {
+    event.respondWith(receiveShare(request));
+    return;
+  }
   if (request.method !== "GET" || url.origin !== self.location.origin) {
     return;
   }
@@ -66,6 +84,30 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+/** Garde le partage, puis ouvre l'application. Vide ou pas garde : la page /partage le dit. */
+async function receiveShare(request) {
+  let page = SHARE_PATH;
+  try {
+    const form = await request.formData();
+    const field = (name) => {
+      const value = form.get(name);
+      return typeof value === "string" ? value.slice(0, MAX_SHARE_CHARS) : "";
+    };
+    const share = { title: field("title"), text: field("text"), url: field("url") };
+    if (Object.values(share).some((value) => value.trim() !== "")) {
+      const cache = await caches.open(SHARES);
+      await cache.put(`${SHARE_PATH}/${crypto.randomUUID()}`, new Response(JSON.stringify(share)));
+      page = "/";
+      const kept = await cache.keys(); // du plus ancien au plus recent
+      await Promise.all(kept.slice(0, -MAX_SHARES).map((key) => cache.delete(key)));
+    }
+  } catch {
+    // Formulaire illisible, ou plus de place sur le telephone.
+  }
+  // 303 : la page s'ouvre en GET, et « recharger » ne renvoie pas le partage.
+  return Response.redirect(new URL(page, self.location.origin).href, 303);
+}
 
 /** Une page de l'application, jamais une autre origine (« //ailleurs.fr » compris). */
 function appPage(raw) {

@@ -18,6 +18,7 @@ pnpm installe les dépendances et refuse toute version publiée depuis moins de 
 | Adresse | Écran |
 | --- | --- |
 | `/connexion` | Connexion, avec le code de double authentification si le compte l'exige |
+| `/partage` | Un partage qui n'a pas été gardé (`features/capture/ShareScreens.tsx`, D-AL) : dit de recommencer. Sans session. Un partage réussi n'ouvre pas cette page, mais `/` et la feuille « Noter » |
 | `/` | Mes choses (D-AC, l'accueil, `features/things/ThingsScreen.tsx`) : la première chose à faire (`GET /planning/next`, la même que « Quoi faire » ; « Je commence » fait taire son rappel sans changer de page), quatre tuiles (Cours, Projets, Idées, Révisions) avec leur état en mots (« 2 en retard », « 7 notées », « à faire », « à activer » si le module est désactivé), puis « Résumé du matin » (son jour, ou « rien à lire »), Calendriers et Réglages (« N à confirmer » si des souvenirs attendent). Chaque chose a sa place et sa hauteur dès l'ouverture : les réponses les remplissent, rien ne glisse. Rien à faire, ou lecture ratée : le bloc du haut reste et le dit |
 | `/rappels` | Rappels (`features/reminders/RemindersScreen.tsx`), depuis Mes choses : ceux demandés dans le chat ou sur Telegram et pas encore partis, le plus proche d'abord. Toucher un rappel ouvre sa feuille : « Jour » (le calendrier du mois), « Heure » (l'horloge du téléphone), « Changer », « Supprimer » après une question. Déjà parti entre-temps : la feuille le dit et la liste se relit. « Demander un rappel » mène à Discuter : la page n'en crée pas. « Réguliers » : lecture seule, un lien vers la page qui les règle. Les phrases du moment viennent du serveur, jamais recalculées. Un avertissement si aucune notification n'est activée |
 | `/resume` | Résumé du matin (`features/things/MorningScreen.tsx`) : le briefing du Sergent, un titre par partie ; « J'ai lu » le retire et ramène à Mes choses. L'ouvrir ne le marque pas comme lu |
@@ -104,6 +105,21 @@ Un appui corrige : `DateSheet` (`components/DateSheet.tsx`, le mois entier de `u
 
 **Le déplacer** (`useLongPressMove.ts`, `place.ts`) : un appui long de 420 ms le soulève, il suit le doigt sans sortir de la page, puis se range du côté le plus proche. Sa place est gardée dans le navigateur, en proportion de la hauteur. Sans geste, au clavier ou au lecteur d'écran : « Bouton Noter » dans Réglages le change de côté. Les pages qui défilent ont `pb-28` : leur dernière ligne passe au-dessus du bouton.
 
+## « Partager → Lorakus » (D-AL)
+
+Android envoie le partage à `/partage`, en POST. Le service worker (`public/sw.js`) le garde dans le cache `lorakus-shares` et ouvre `/`. `CaptureButton` y lit le plus récent (`features/capture/share.ts`) et ouvre la feuille « Noter » déjà remplie, sur « Idée » ; Devoir, Examen et Projet restent à un appui.
+
+- **Une phrase, chaque chose une fois** (`sharedText`) : titre, texte et lien réunis sur une ligne, comme le serveur l'enregistrera. Un lien déjà dit n'est pas répété, ni un titre déjà dans le texte.
+- **Effacé du téléphone** une fois noté, fermé, ou à la déconnexion. Fermé, son texte reste dans « Noter » jusqu'à la fermeture de l'application, comme tout ce qu'on y écrit.
+- **Plusieurs en attente** : le dernier d'abord ; une fois noté, le précédent s'ouvre. Fermer n'enchaîne pas : l'autre attend la prochaine ouverture. Le même partagé deux fois ne se demande qu'une fois.
+- **Trop long** (500 caractères pour une idée) : la feuille dit de combien et « Noter » attend. Rien n'est coupé en silence, sauf au-delà de 4 096 caractères.
+- **Fermé pendant l'envoi** : effacé seulement une fois noté ; une panne se dit en bas de l'écran.
+- **Pas connecté** : la connexion, puis le partage.
+- **Le serveur ne répond pas** : à l'ouverture, `StoppedScreen` (page d'erreur de toute l'application) montre le partage gardé et « Réessayer ». Application déjà ouverte : elle reste, avec ce qui est écrit. Au moment de noter, le texte reste et le bouton devient « Réessayer », pour tout ce qu'on note.
+- **Limite** : Android ouvre le partage en rechargeant l'application. Une phrase commencée dans « Noter » et pas encore notée est alors perdue (elle n'est gardée qu'en mémoire).
+
+**Mise à jour d'une application déjà installée.** Selon la documentation de Chrome ([web.dev, « How Chrome handles updates to the web app manifest »](https://web.dev/articles/manifest-updates)), réinstaller n'est pas nécessaire. Au lancement, si le manifeste n'a pas été vérifié depuis 24 heures, Chrome le compare ; un changement de la cible de partage suffit à déclencher la mise à jour. Elle se fait une fois l'application fermée, le téléphone **en charge et en Wi-Fi**. La documentation ne promet aucun délai au-delà, et dit que Chrome peut espacer ses vérifications à 30 jours s'il n'a pas pu lire le manifeste. Pour la demander tout de suite : `about://webapks` dans Chrome, « Update » sur Lorakus, puis ouvrir et fermer Lorakus. Pas vérifié sur le téléphone d'Anas.
+
 ## Navigation
 
 L'application doit rester aussi simple avec vingt fonctionnalités qu'avec trois. Tout est déclaré dans `src/navigation.ts`.
@@ -149,7 +165,7 @@ Les écrans sont capturés dans un vrai navigateur (Chromium sans interface) con
 
 - Réponses du modèle rendues comme données non fiables : pas de HTML brut, liens limités à `http`, `https` et `mailto`, ouverts sans référent, **aucune image distante** (une image chargerait une adresse choisie par le texte, moyen connu de faire fuiter des données). Testé (`src/components/Markdown.test.tsx`).
 - Session par cookie `__Host-` (`HttpOnly`, même origine) : aucun jeton en `localStorage`. À la déconnexion, tout le cache en mémoire est vidé.
-- Le service worker (`public/sw.js`) ne met **jamais** `/api/` en cache : aucune donnée personnelle sur l'appareil, seulement la coquille de l'application.
+- Le service worker (`public/sw.js`) ne met **jamais** `/api/` en cache : seulement la coquille de l'application. Seule donnée personnelle sur l'appareil : un partage pas encore noté (D-AL), effacé dès la réponse et à la déconnexion.
 - En-têtes de sécurité : posés par Caddy (`infra/web/Caddyfile`, ADR 0038). CSP `script-src 'self'` : aucun script en ligne ni externe, jamais d'`eval`. Les styles en ligne sont admis (Radix). Toute nouvelle ressource externe (police, image, script) doit être ajoutée à la CSP, ou mieux, embarquée dans le build.
 
 ## Outils et cartes de confirmation (PR 38)
