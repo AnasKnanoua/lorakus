@@ -3,7 +3,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help bootstrap dev test test-all lint format typecheck check \
         db-up db-down db-reset db-shell db-check migrate migration migrate-check \
-        image up down logs obs-up obs-check alert-test probe-check zap-check \
+        image up down logs obs-up obs-check alert-test probe-check zap-check claude-check \
         backup-image backup restore-test \
         pr merge deploy deploy-skip-staging rollback prod-status release-pr release new-module
 
@@ -64,6 +64,17 @@ zap-check: ## Barriere du scan ZAP (infra/zap) : style, types stricts, tests
 > $(UV) run ruff format --check ../infra/zap
 > $(ZAP) pyright --pythonversion 3.12 zap_gate.py test_zap_gate.py
 > $(ZAP) python -m unittest test_zap_gate
+
+# « Mon Claude » (ADR 0047). Hors de `check` : le programme pese 320 Mo. claude.yml le lance sur
+# chaque PR qui touche a ce chemin. CLAUDE_BIN : hors du depot, pour ne jamais le publier.
+CLAUDE_BIN ?= $(HOME)/.cache/lorakus/claude
+CLAUDE := PYTHONPATH=../../backend/tests/evals uv --directory infra/claude run --project ../../backend --locked
+claude-check: ## Passerelle de « Mon Claude » (infra/claude) : style, types, tests avec le vrai Claude Code, sans compte
+> $(UV) run ruff check ../infra/claude
+> $(UV) run ruff format --check ../infra/claude
+> $(CLAUDE) pyright --pythonversion 3.13 conftest.py fake_api.py gateway.py lock.py measure.py proxy.py test_end_to_end.py test_fetch.py test_gateway.py test_proxy.py
+> ./infra/claude/fetch-claude.sh $(CLAUDE_BIN)
+> CLAUDE_TEST_BINARY=$(CLAUDE_BIN)/claude $(CLAUDE) python -m pytest -q -p no:cacheprovider
 
 front-dev: ## Lance l'interface en local (http://localhost:5173), /api relaye vers localhost:8001
 > cd frontend && pnpm dev

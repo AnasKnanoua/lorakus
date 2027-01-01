@@ -45,6 +45,7 @@ from lorakus.ai.port import (
     ToolUseEvent,
     Usage,
 )
+from lorakus.ai.providers.tool_input import parse_tool_input
 
 # Une seule nouvelle tentative du SDK (erreurs reseau et 5xx) : au-dela, le routeur passe
 # au repli plutot que de laisser l'utilisateur attendre.
@@ -105,17 +106,6 @@ def _tools(definitions: Iterable[ToolDefinition]) -> list[ToolParam]:
         ToolParam(name=d.name, description=d.description, input_schema=dict(d.input_schema))
         for d in definitions
     ]
-
-
-def _parse_input(raw: str) -> dict[str, Any]:
-    """Arguments reassembles ; tout ce qui n'est pas un objet JSON donne {}."""
-    if not raw.strip():
-        return {}
-    try:
-        value: object = json.loads(raw)
-    except json.JSONDecodeError:
-        return {}
-    return value if isinstance(value, dict) else {}  # type: ignore[return-value]
 
 
 class AnthropicProvider:
@@ -188,7 +178,7 @@ class AnthropicProvider:
                     elif event.type == "content_block_stop" and event.index in pending:
                         tool_id, name, chunks = pending.pop(event.index)
                         yield ToolUseEvent(
-                            ToolUse(id=tool_id, name=name, input=_parse_input("".join(chunks)))
+                            ToolUse(id=tool_id, name=name, input=parse_tool_input("".join(chunks)))
                         )
                     elif event.type == "message_delta":
                         # Compteurs cumules : la derniere valeur est la bonne.

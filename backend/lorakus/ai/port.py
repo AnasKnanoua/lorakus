@@ -170,6 +170,9 @@ class Capabilities:
     structured_output: bool = False
 
 
+type ProviderErrorKind = Literal["unavailable", "rate_limited", "rejected", "misconfigured"]
+
+
 class ProviderError(Exception):
     """Echec d'un fournisseur, traduit depuis son SDK.
 
@@ -181,7 +184,7 @@ class ProviderError(Exception):
 
     def __init__(
         self,
-        kind: Literal["unavailable", "rate_limited", "rejected", "misconfigured"],
+        kind: ProviderErrorKind,
         message: str,
     ) -> None:
         super().__init__(message)

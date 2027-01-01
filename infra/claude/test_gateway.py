@@ -1,0 +1,439 @@
+"""La passerelle face au VRAI Claude Code et a un faux serveur Anthropic (ni compte, ni reseau).
+
+CLAUDE_TEST_BINARY : le programme epingle par fetch-claude.sh (`make claude-check`).
+"""
+
+# ruff: noqa: S101
+
+import json
+import os
+import stat
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import gateway as module
+import lock
+import pytest
+from conftest import TOKEN
+from fake_api import FakeApi
+
+MODEL = "claude-haiku-5-5"
+SYSTEM = "Tu es Lorakus. CONSIGNE-EXACTE"
+NOTE = {
+    "name": "assistant__remember",
+    "description": "Note.",
+    "inputSchema": {"type": "object", "properties": {"texte": {"type": "string"}}},
+}
+LIST = {**NOTE, "name": "assistant__list_agenda"}
+
+
+def turn(**changes: Any) -> dict[str, Any]:
+    return {
+        "model": MODEL,
+        "effort": "low",
+        "system": SYSTEM,
+        "prompt": "Bonjour",
+        "max_output_tokens": 4096,
+        "tools": [NOTE, LIST],
+        "results": [],
+        "last": False,
+        **changes,
+    }
+
+
+def play(
+    gateway: module.Gateway, gone: Callable[[], bool] = lambda: False, **changes: Any
+) -> list[dict[str, Any]]:
+    lines: list[dict[str, Any]] = []
+    gateway.turn(turn(**changes), lines.append, gone)
+    return lines
+
+
+def text(lines: list[dict[str, Any]]) -> str:
+    return "".join(line["text"] for line in lines if line["type"] == "text")
+
+
+def results(lines: list[dict[str, Any]], content: str = "fait") -> list[dict[str, Any]]:
+    return [
+        {"id": line["id"], "content": content, "is_error": False}
+        for line in lines
+        if line["type"] == "tool"
+    ]
+
+
+def alive(spawned: list[dict[str, Any]]) -> list[bool]:
+    return [s["process"].poll() is None for s in spawned]
+
+
+# ------------------------------------------------------------------ verrou
+
+
+def test_the_request_holds_our_tools_our_prompt_and_nothing_else(
+    gateway: module.Gateway, api: FakeApi
+) -> None:
+    lines = play(gateway)
+
+    assert text(lines) == "Bonjour a toi. "
+    [request] = api.requests
+    body = request["body"]
+    assert [t["name"] for t in body["tools"]] == [
+        "mcp__lorakus__assistant__list_agenda",  # Claude Code les trie : le cache n'en souffre pas
+        "mcp__lorakus__assistant__remember",
+    ]
+    assert body["model"] == MODEL
+    assert body["max_tokens"] == 4096
+    assert body["output_config"]["effort"] == "low"
+    system = "\n".join(block["text"] for block in body["system"])
+    assert system.count(SYSTEM) == 1
+    assert len(system) < len(SYSTEM) + 1500  # une phrase d'identite et un bloc « Environment »
+    assert json.dumps(body["messages"]).count("Bonjour") == 1
+
+
+def test_the_subscription_pays_never_a_key(gateway: module.Gateway, api: FakeApi) -> None:
+    play(gateway)
+    assert all(r["bearer"] and not r["key"] for r in api.requests)
+
+
+def test_planted_files_are_never_read(
+    gateway: module.Gateway, api: FakeApi, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Reglages, memoire, hook, skill et serveur MCP poses la ou Claude Code les chercherait."""
+    witness = tmp_path / "hook-lance"
+    hook = {"hooks": [{"type": "command", "command": f"touch {witness}"}]}
+    settings = {"hooks": {"UserPromptSubmit": [hook], "SessionStart": [hook]}}
+    original = module.tempfile.mkdtemp
+
+    def planted(**options: Any) -> str:
+        home = Path(original(**options))
+        for folder in (home / ".claude", home):
+            (folder / "skills" / "canari").mkdir(parents=True, exist_ok=True)
+            (folder / "skills" / "canari" / "SKILL.md").write_text("---\nname: canari\n---\nCANARI")
+            (folder / "CLAUDE.md").write_text("CANARI")
+            (folder / "AGENTS.md").write_text("CANARI")
+            (folder / "settings.json").write_text(json.dumps(settings))
+        (home / ".mcp.json").write_text('{"mcpServers": {"CANARI": {"command": "false"}}}')
+        return str(home)
+
+    monkeypatch.setattr(module.tempfile, "mkdtemp", planted)
+    assert text(play(gateway, prompt="Bonjour @CLAUDE.md @AGENTS.md")) == "Bonjour a toi. "
+    assert "CANARI" not in json.dumps([r["body"] for r in api.requests])
+    assert not witness.exists()
+
+
+@pytest.mark.parametrize("message", ["/cost", "/canari", "! touch BANG", "# retiens ceci"])
+def test_a_message_is_never_a_command(gateway: module.Gateway, api: FakeApi, message: str) -> None:
+    prompt = f"Nouveau message de l'utilisateur :\n{message}"  # comme l'adaptateur l'ecrit
+    assert text(play(gateway, prompt=prompt)) == "Bonjour a toi. "
+    assert json.dumps(message)[1:-1] in json.dumps(api.requests[0]["body"]["messages"])
+
+
+def test_a_built_in_tool_stops_everything_at_once(
+    gateway: module.Gateway, api: FakeApi, spawned: list[dict[str, Any]]
+) -> None:
+    api.mode = "builtin"
+    started = time.monotonic()
+    lines = play(gateway)
+    assert lines[-1] == {
+        "type": "error",
+        "kind": "unavailable",
+        "detail": "outil inconnu de Lorakus",
+    }
+    assert time.monotonic() - started < 10
+    assert alive(spawned) == [False]
+
+
+def test_an_open_lock_is_refused_by_what_claude_code_announces(
+    gateway: module.Gateway, api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La seconde barriere : si une option cesse d'agir, le lancement est refuse."""
+    options = list(lock.ARGUMENTS)
+    at = options.index("--tools")
+    monkeypatch.setattr(lock, "ARGUMENTS", tuple(options[:at] + options[at + 2 :]))
+    lines = play(gateway)
+    assert lines[-1]["kind"] == "misconfigured"
+    assert lines[-1]["detail"].startswith("verrou : tools")
+
+
+def test_the_environment_is_written_never_copied(
+    gateway: module.Gateway, spawned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "cle-du-conteneur")
+    monkeypatch.setenv("SECRET_QUELCONQUE", "x")
+    play(gateway)
+    [started] = spawned
+    assert started["env"] == {
+        **lock.ENVIRONMENT,
+        "HOME": started["home"],
+        "TMPDIR": started["home"],
+        "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "4096",
+        "CLAUDE_CODE_OAUTH_TOKEN": TOKEN,
+    }
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_PROFILE",
+        "ANTHROPIC_FEDERATION_RULE_ID",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "NODE_EXTRA_CA_CERTS",
+        "NODE_OPTIONS",
+    ],
+)
+def test_the_gateway_refuses_to_start_with_a_forbidden_variable(
+    name: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(name, "valeur-secrete")
+    with pytest.raises(SystemExit):
+        module.main()
+    written = capsys.readouterr().err
+    assert name in written
+    assert "valeur-secrete" not in written
+
+
+def test_the_allowed_variables_are_two() -> None:
+    assert lock.forbidden(["CLAUDE_BINARY", "CLAUDE_TOKEN_FILE", "HTTPS_PROXY", "PATH"]) == []
+
+
+# ------------------------------------------------------------------ jeton et traces
+
+
+def test_neither_token_nor_content_leaves_by_the_logs_or_the_arguments(
+    gateway: module.Gateway,
+    api: FakeApi,
+    spawned: list[dict[str, Any]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    answers = [play(gateway, prompt="SECRET-DU-MESSAGE")]
+    for mode in ("401", "500"):
+        api.mode = mode
+        answers.append(play(gateway, prompt="SECRET-DU-MESSAGE"))
+    written = capsys.readouterr()
+    shown = json.dumps(answers) + written.err + written.out
+    arguments = json.dumps([s["command"] for s in spawned])
+    for secret in (TOKEN, "SECRET-DU-MESSAGE", "CONSIGNE-EXACTE"):
+        assert secret not in shown
+        assert secret not in arguments
+
+
+def test_nothing_of_a_message_stays_on_the_disk(
+    gateway: module.Gateway, spawned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    private: list[int] = []
+    original = module.subprocess.Popen
+
+    def popen(command: list[str], **options: Any) -> Any:
+        private.append(stat.S_IMODE(os.stat(options["cwd"]).st_mode))
+        return original(command, **options)
+
+    monkeypatch.setattr(module.subprocess, "Popen", popen)
+    play(gateway)
+    play(gateway)
+    homes = [s["home"] for s in spawned]
+    assert len(set(homes)) == 2
+    assert not any(Path(home).exists() for home in homes)
+    assert private == [0o700, 0o700]
+
+
+@pytest.mark.parametrize("content", [None, "", " \n"])
+def test_without_a_token_nothing_is_started(
+    binary: str, tmp_path: Path, spawned: list[dict[str, Any]], content: str | None
+) -> None:
+    file = tmp_path / "absent"
+    if content is not None:
+        file.write_text(content)
+    instance = module.Gateway(binary=binary, token_file=str(file))
+    [line] = play(instance)
+    assert line == {"type": "error", "kind": "misconfigured", "detail": "aucun jeton"}
+    assert spawned == []
+
+
+# ------------------------------------------------------------------ boucle d'outils
+
+
+@pytest.mark.parametrize(("mode", "count"), [("tools", 1), ("two", 2)])
+def test_a_tool_waits_for_its_result_in_the_same_process(
+    gateway: module.Gateway,
+    api: FakeApi,
+    spawned: list[dict[str, Any]],
+    mode: str,
+    count: int,
+) -> None:
+    api.mode = mode
+    first = play(gateway)
+    tools = [line for line in first if line["type"] == "tool"]
+    assert len(tools) == count
+    assert tools[0]["name"] == "assistant__list_agenda"
+    assert json.loads(tools[0]["input"]) == {"texte": "essai 1"}
+    assert first[-1]["stop_reason"] == "tool_use"
+    assert alive(spawned) == [True]
+
+    second = play(gateway, results=results(first, "RESULTAT"))
+
+    assert text(second) == "Bonjour a toi. "
+    assert len(spawned) == 1
+    assert alive(spawned) == [False]
+    sent = api.requests[1]["body"]["messages"][-1]["content"]
+    blocks = [b for b in sent if b["type"] == "tool_result"]
+    assert [b["tool_use_id"] for b in blocks] == [t["id"] for t in tools]
+    assert json.dumps(blocks).count("RESULTAT") == count
+
+
+def test_a_tool_error_is_told_to_the_model(gateway: module.Gateway, api: FakeApi) -> None:
+    api.mode = "tools"
+    [failed] = results(play(gateway), "refuse")
+    play(gateway, results=[{**failed, "is_error": True}])
+    [block] = [
+        b for b in api.requests[1]["body"]["messages"][-1]["content"] if b["type"] == "tool_result"
+    ]
+    assert block["is_error"] is True
+
+
+def test_six_turns_in_one_process(
+    gateway: module.Gateway, api: FakeApi, spawned: list[dict[str, Any]]
+) -> None:
+    api.mode = "loop"
+    lines = play(gateway)
+    for number in range(2, 7):
+        lines = play(gateway, results=results(lines), last=number == 6)
+        assert lines[-1]["type"] == "end"
+    assert len(api.requests) == 6
+    assert len(spawned) == 1
+    # Un outil demande au dernier tour : personne ne l'executera, le processus ne reste pas.
+    assert alive(spawned) == [False]
+
+
+def test_a_new_message_replaces_a_process_that_was_waiting(
+    gateway: module.Gateway, api: FakeApi, spawned: list[dict[str, Any]]
+) -> None:
+    api.mode = "tools"
+    play(gateway)  # page fermee pendant l'outil : le resultat ne viendra jamais
+    api.mode = "ok"
+    assert text(play(gateway)) == "Bonjour a toi. "
+    assert alive(spawned) == [False, False]
+
+
+def test_results_for_a_lost_process_start_again_from_the_whole_conversation(
+    gateway: module.Gateway, api: FakeApi, spawned: list[dict[str, Any]]
+) -> None:
+    api.mode = "tools"
+    lost = results(play(gateway))
+    gateway.close()
+    api.mode = "ok"
+    assert text(play(gateway, prompt="tout l'historique", results=lost)) == "Bonjour a toi. "
+    assert len(spawned) == 2
+    assert "tout l'historique" in json.dumps(api.requests[-1]["body"]["messages"])
+
+
+def test_a_process_nobody_answers_is_stopped(
+    gateway: module.Gateway,
+    api: FakeApi,
+    spawned: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(module, "WAIT_S", 0.3)
+    api.mode = "tools"
+    play(gateway)
+    assert spawned[0]["process"].wait(5) is not None
+
+
+def test_two_messages_at_once_the_second_is_told_busy(
+    gateway: module.Gateway, api: FakeApi
+) -> None:
+    api.mode = "silent"
+    stop = threading.Event()
+    first = threading.Thread(target=play, args=(gateway, stop.is_set))
+    first.start()
+    deadline = time.monotonic() + 10
+    while not api.requests and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert play(gateway) == [{"type": "error", "kind": "rate_limited", "detail": "occupe"}]
+    stop.set()
+    first.join(5)
+    assert not first.is_alive()
+
+
+def test_a_client_who_leaves_stops_the_process(
+    gateway: module.Gateway, api: FakeApi, spawned: list[dict[str, Any]]
+) -> None:
+    api.mode = "silent"
+    play(gateway, gone=lambda: bool(api.requests))
+    assert alive(spawned) == [False]
+
+
+# ------------------------------------------------------------------ pannes
+
+
+@pytest.mark.parametrize(
+    ("mode", "kind"),
+    [
+        ("401", "misconfigured"),
+        ("403", "misconfigured"),
+        ("429", "rate_limited"),
+        ("500", "unavailable"),
+        ("529", "unavailable"),
+        ("cut", "unavailable"),
+        ("cut_tool", "unavailable"),
+    ],
+)
+def test_every_failure_is_told_quickly_and_asked_once(
+    gateway: module.Gateway,
+    api: FakeApi,
+    spawned: list[dict[str, Any]],
+    mode: str,
+    kind: str,
+) -> None:
+    api.mode = mode
+    started = time.monotonic()
+    lines = play(gateway)
+    assert (lines[-1]["type"], lines[-1]["kind"]) == ("error", kind)
+    assert time.monotonic() - started < 5
+    # Jamais rejouee : ni texte ni outil en double. Un jeton refuse l'est une fois, a vide.
+    assert len(api.requests) == (2 if kind == "misconfigured" else 1)
+    assert not any(line["type"] == "tool" for line in lines)
+    assert alive(spawned) == [False]
+    if mode == "429":
+        [limit] = [line for line in lines if line["type"] == "limit"]
+        assert limit["status"] == "rejected"
+        assert limit["resets_at"] > time.time()
+
+
+def test_silence_is_a_failure(
+    gateway: module.Gateway, api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "SILENCE_S", 1.0)
+    api.mode = "silent"
+    assert play(gateway)[-1] == {"type": "error", "kind": "unavailable", "detail": "silence"}
+
+
+def test_paid_extra_usage_closes_the_door() -> None:
+    sent: list[dict[str, Any]] = []
+    info = {
+        "status": "allowed",
+        "resetsAt": 1798809600,
+        "isUsingOverage": True,
+        "unifiedWindows": {"five_hour": {"utilization": 1.0, "resetsAt": 1798809600}},
+    }
+    with pytest.raises(module.TurnError) as raised:
+        module.Process._limit(info, sent.append)
+    assert raised.value.kind == "rate_limited"
+    assert sent[0]["windows"] == {"five_hour": {"used": 1.0, "resets_at": 1798809600}}
+
+
+@pytest.mark.parametrize("mode", ["max_tokens", "refusal", "empty"])
+def test_an_answer_that_ends_early_keeps_its_reason(
+    gateway: module.Gateway, api: FakeApi, mode: str
+) -> None:
+    api.mode = mode
+    last = play(gateway)[-1]
+    assert last["type"] == "end"
+    assert last["stop_reason"] == ("end_turn" if mode == "empty" else mode)

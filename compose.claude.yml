@@ -1,0 +1,71 @@
+# « Mon Claude » (ADR 0047) : la passerelle qui lance Claude Code, et son seul acces a Internet.
+# S'ajoute a compose.yml. Pas encore deploye : deploy.sh ne l'utilise pas (suite du chantier).
+#
+# Trois reseaux, pour que personne ne voie plus que son voisin :
+#   claude       api <-> passerelle                 (ferme)
+#   claude-proxy passerelle <-> mandataire          (ferme)
+#   claude-out   mandataire -> api.anthropic.com
+# Ni la passerelle ni le mandataire ne sont sur `internal` : aucun acces a la base.
+x-hardening: &hardening
+  image: ${LORAKUS_CLAUDE_IMAGE:-lorakus-claude:dev}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  api:
+    environment:
+      LORAKUS_CLAUDE_GATEWAY_URL: http://claude:8080
+    networks: [claude]
+
+  claude:
+    <<: *hardening
+    environment:
+      HTTPS_PROXY: http://claude-proxy:3128
+      NO_PROXY: 127.0.0.1
+    # Le jeton (`claude setup-token`) : un fichier, jamais une variable, que `docker inspect` montre.
+    secrets: [claude_token]
+    volumes:
+      - ${LORAKUS_CLAUDE_BIN_DIR:?dossier rempli par infra/claude/fetch-claude.sh}:/opt/claude:ro
+    # Dossier personnel jetable de chaque processus ; compte dans la limite de memoire.
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    networks: [claude, claude-proxy]
+    depends_on: [claude-proxy]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 2s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          # Objectif fixe avant toute mesure ; pic de l'essai : 243 Mo, banc compris.
+          memory: 384m
+          pids: 200
+
+  claude-proxy:
+    <<: *hardening
+    command: ["python", "/app/proxy.py"]
+    networks: [claude-proxy, claude-out]
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+          pids: 50
+
+secrets:
+  claude_token:
+    file: ${LORAKUS_CLAUDE_TOKEN_FILE:?fichier du jeton, lisible par l'utilisateur 10001}
+
+networks:
+  claude:
+    internal: true
+  claude-proxy:
+    internal: true
+  claude-out:
