@@ -174,7 +174,7 @@ async def test_the_last_trouble_is_known_but_it_is_tried_again(
     database: Database, identity: IdentityService
 ) -> None:
     owner, _ = await _owner_and_other(identity)
-    gate = MyClaudeGate(database)
+    gate = MyClaudeGate(database, Clock())
     for reason in ("refused", "down"):
         await gate.failed(owner, Closed(reason, NOW + RETRY))  # seule une limite a une heure
         assert await gate.access(owner) == Access(chosen=True, closed=None, trouble=reason)
