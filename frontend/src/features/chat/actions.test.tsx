@@ -170,6 +170,22 @@ describe("cartes de confirmation", () => {
     expect(line.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("dit une fois, a part, que la cle API repond a la place de Mon Claude", async () => {
+    const line = "Mon Claude a atteint sa limite : la clé API répond jusqu'à 14 h 30.";
+    await ask(
+      [
+        { kind: "activity", tool: "assistant.key_answers", label: line, ok: true },
+        { kind: "activity", tool: "assistant.read_agenda", label: "A consulté ton agenda", ok: true },
+      ],
+      ["Mardi, tu as cours."],
+    );
+
+    expect(await screen.findByText(line)).toBeVisible();
+    expect(screen.getByText("A consulté ton agenda")).toBeVisible();
+    const answer = await screen.findByText("Mardi, tu as cours.");
+    expect(screen.getByText(line).compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("le texte de la carte est affiche brut, sans balisage interprete", async () => {
     await ask([card({ summary: "Retenir : « **gras** <b>html</b> [lien](https://exemple.fr) »" })]);
 

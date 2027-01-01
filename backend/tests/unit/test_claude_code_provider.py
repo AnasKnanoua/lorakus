@@ -6,6 +6,7 @@ La vraie passerelle et le vrai Claude Code sont testes dans infra/claude.
 import json
 import traceback
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx2
@@ -18,6 +19,7 @@ from lorakus.ai.port import (
     ChatMessage,
     ChatRequest,
     Completion,
+    Exhausted,
     ProviderError,
     StreamEvent,
     TextDelta,
@@ -163,7 +165,9 @@ def test_a_text_is_neither_a_command_nor_another_turn(text: str) -> None:
     assert json.loads(history) == [{"role": "user", "texte": text}]
 
 
-@pytest.mark.parametrize("kind", ["rate_limited", "misconfigured", "rejected", "unavailable"])
+@pytest.mark.parametrize(
+    "kind", ["rate_limited", "misconfigured", "rejected", "unavailable", "busy", "locked"]
+)
 async def test_the_gateways_error_keeps_its_kind(kind: str) -> None:
     provider, _ = gateway({"type": "error", "kind": kind, "detail": "raison"})
     with pytest.raises(ProviderError) as raised:
@@ -215,6 +219,66 @@ async def test_the_subscriptions_windows_are_logged_without_content() -> None:
     assert "Salut" not in json.dumps(logs)
 
 
+SOON, LATER = 1798809600, 1799200000
+
+
+def _limit(**changes: Any) -> dict[str, Any]:
+    return {"type": "limit", "status": "x", "resets_at": SOON, "overage": False, **changes}
+
+
+WINDOWS = {
+    "five_hour": {"used": 1.0, "resets_at": SOON},
+    "seven_day": {"used": 1.0, "resets_at": LATER},
+}
+
+
+@pytest.mark.parametrize(
+    ("limit", "back"),
+    [
+        ([_limit()], SOON),
+        ([_limit(windows=WINDOWS)], LATER),  # la semaine est vide aussi : elle decide
+        ([_limit(windows={**WINDOWS, "seven_day": {"used": 0.99, "resets_at": LATER}})], SOON),
+        ([_limit(windows={"five_hour": {"used": None, "resets_at": LATER}})], SOON),
+        ([_limit(resets_at=None)], None),
+        ([_limit(resets_at="demain")], None),
+        ([_limit(resets_at=True)], None),
+        ([_limit(resets_at=1e30)], None),
+        ([], None),
+    ],
+)
+async def test_the_time_of_the_return_comes_from_the_exhausted_windows(
+    limit: list[dict[str, Any]], back: int | None
+) -> None:
+    until = None if back is None else datetime.fromtimestamp(back, UTC)
+    refused, _ = gateway(*limit, {"type": "error", "kind": "rate_limited", "detail": ""})
+    with pytest.raises(ProviderError) as raised:
+        await read(refused, ask())
+    assert (raised.value.until, raised.value.paid) == (until, False)
+    told, _ = gateway(
+        *[{**line, "overage": True} for line in limit],
+        {"type": "error", "kind": "rate_limited", "detail": ""},
+    )
+    with pytest.raises(ProviderError) as raised:
+        await read(told, ask())
+    assert (raised.value.until, raised.value.paid) == (until, bool(limit))
+
+    # Usage payant commence : la reponse est entiere, et la suite est fermee.
+    paying, _ = gateway(*[{**line, "overage": True} for line in limit], END)
+    [done] = await read(paying, ask())
+    assert isinstance(done, Completion)
+    assert done.exhausted == (Exhausted(until) if limit else None)
+
+
+async def test_a_breakdown_or_a_normal_answer_has_no_time_of_return() -> None:
+    down, _ = gateway(_limit(), {"type": "error", "kind": "unavailable", "detail": ""})
+    with pytest.raises(ProviderError) as raised:
+        await read(down, ask())
+    assert raised.value.until is None
+    fine, _ = gateway(_limit(), END)
+    [done] = await read(fine, ask())
+    assert isinstance(done, Completion) and done.exhausted is None
+
+
 async def test_reasoning_cannot_be_turned_off_here() -> None:
     provider, seen = gateway(END)
     with pytest.raises(ProviderError) as raised:
@@ -228,14 +292,23 @@ def test_every_chat_tool_name_fits_with_claude_codes_prefix() -> None:
     assert max(len("mcp__lorakus__" + name.replace(".", "__")) for name in CHAT_TOOLS) <= 64
 
 
-def test_it_exists_only_with_a_gateway_and_no_task_uses_it_yet() -> None:
+def test_it_exists_only_with_a_gateway_and_only_the_chat_uses_it() -> None:
     def names(url: str) -> set[str]:
         return set(build_providers(Settings(environment="production", claude_gateway_url=url)))  # pyright: ignore[reportCallIssue]
 
     assert names("") == set()
     assert names(URL) == {"claude_code"}
-    routing = Catalog.load().routing
-    assert not any(t.startswith("claude_code:") for r in routing.tasks.values() for t in r.chain)
+    catalog = Catalog.load()
+    users = {
+        name: [t for t in route.chain if t.startswith("claude_code:")]
+        for name, route in catalog.routing.tasks.items()
+    }
+    assert {name: found for name, found in users.items() if found} == {
+        "chat": [f"claude_code:{MODEL}"]
+    }
+    # En premier, et hors du plafond mensuel : sans abonnement, le chat commence par la cle.
+    assert catalog.route("chat").chain[:2] == [f"claude_code:{MODEL}", f"anthropic:{MODEL}"]
+    assert [n for n, p in catalog.routing.providers.items() if p.subscription] == ["claude_code"]
     assert Catalog.load().policy("claude_code").max_data_class == "personal"
     assert ClaudeCodeProvider(URL).capabilities().external
 

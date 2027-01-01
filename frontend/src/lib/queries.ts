@@ -3,7 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { listAssessments, listCourses } from "@/api/academic";
 import { listIdeas, listProjects } from "@/api/projects";
 import { listUpcoming } from "@/api/reminders";
-import { getAccountSettings } from "@/api/account";
+import { getAccountSettings, getChatAI } from "@/api/account";
 import { listModules } from "@/api/modules";
 import { getNext, getToday } from "@/api/planning";
 import { getPushInfo, getReminder, listReminders } from "@/api/notifications";
@@ -70,6 +70,12 @@ export const accountSettingsQuery = queryOptions({
   queryKey: ["account", "settings"],
   queryFn: getAccountSettings,
   staleTime: 5 * 60_000,
+});
+
+/** L'état de « Mon Claude » change avec les messages : relu à chaque ouverture des réglages. */
+export const chatAIQuery = queryOptions({
+  queryKey: ["account", "chat-ai"],
+  queryFn: getChatAI,
 });
 
 /** Abonnements aux calendriers (PR 45) : relus souvent tant qu'une synchronisation attend. */

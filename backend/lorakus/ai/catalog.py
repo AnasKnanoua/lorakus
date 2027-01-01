@@ -34,6 +34,9 @@ class ProviderPolicy(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     max_data_class: DataClass
+    # Un abonnement (« Mon Claude », ADR 0047) : aucun cout par appel, hors du plafond mensuel, et
+    # seulement pour qui l'a choisi (SubscriptionGate du routeur).
+    subscription: bool = False
 
 
 class TaskRoute(BaseModel):

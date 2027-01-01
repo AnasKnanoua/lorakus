@@ -16,6 +16,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final, Literal, Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -143,11 +144,21 @@ class TextDelta:
 
 
 @dataclass(frozen=True)
+class Exhausted:
+    """L'abonnement est epuise ; `until` : l'heure de retour donnee par le fournisseur."""
+
+    until: datetime | None = None
+
+
+@dataclass(frozen=True)
 class Completion:
-    """Fin normale de la reponse : dernier evenement d'un flux."""
+    """Fin normale de la reponse : dernier evenement d'un flux.
+
+    exhausted : cette reponse-ci est entiere, mais la suivante serait refusee ou facturee."""
 
     usage: Usage
     stop_reason: str
+    exhausted: Exhausted | None = None
 
 
 @dataclass(frozen=True)
@@ -170,25 +181,35 @@ class Capabilities:
     structured_output: bool = False
 
 
-type ProviderErrorKind = Literal["unavailable", "rate_limited", "rejected", "misconfigured"]
+type ProviderErrorKind = Literal[
+    "unavailable", "rate_limited", "rejected", "misconfigured", "busy", "locked"
+]
 
 
 class ProviderError(Exception):
     """Echec d'un fournisseur, traduit depuis son SDK.
 
     kind : `unavailable` (panne, surcharge, delai, reseau), `rate_limited`,
-    `rejected` (requete refusee : trop longue, contenu refuse) ou `misconfigured`
-    (cle absente ou invalide). Le routeur passe au fournisseur suivant dans tous les cas ;
-    `kind` sert aux metriques et au diagnostic.
+    `rejected` (requete refusee : trop longue, contenu refuse), `misconfigured`
+    (cle absente ou invalide), `busy` (repond deja a un autre message : ce n'est pas une panne)
+    ou `locked` (le verrou de « Mon Claude » a refuse de repondre, ADR 0047). Le routeur passe au
+    fournisseur suivant dans tous les cas ; `kind` sert aux metriques, au diagnostic et a l'etat
+    d'un abonnement. until : fin de la limite, si le fournisseur la donne. paid : l'usage payant
+    d'un abonnement a commence, donc chaque nouvel essai se paie.
     """
 
     def __init__(
         self,
         kind: ProviderErrorKind,
         message: str,
+        *,
+        until: datetime | None = None,
+        paid: bool = False,
     ) -> None:
         super().__init__(message)
-        self.kind = kind
+        self.kind: ProviderErrorKind = kind
+        self.until = until
+        self.paid = paid
 
 
 class AIProvider(Protocol):

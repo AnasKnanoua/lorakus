@@ -17,6 +17,7 @@ from lorakus.core.identity import models as _identity_models  # noqa: F401
 from lorakus.core.memory import models as _memory_models  # noqa: F401
 from lorakus.core.modules import models as _module_models  # noqa: F401
 from lorakus.core.modules.registry import ModuleRegistry
+from lorakus.core.my_claude import models as _my_claude_models  # noqa: F401
 from lorakus.core.planning import models as _planning_models  # noqa: F401
 from lorakus.core.preparations import models as _preparation_models  # noqa: F401
 from lorakus.core.presence import models as _presence_models  # noqa: F401

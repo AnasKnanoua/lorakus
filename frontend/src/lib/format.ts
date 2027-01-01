@@ -107,6 +107,19 @@ export function localDay(iso: string, timeZone?: string): string {
   return `${String(at.getFullYear())}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
 
+/** « jusqu'à 14 h 30 », « jusqu'à demain, 9 h », sinon « jusqu'au 8 janv. » : une ligne, même à 375 px. */
+export function untilTime(iso: string, timeZone?: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  const [hours = "0", minutes = "00"] = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone })
+    .format(at)
+    .split(":");
+  const clock = `${String(Number(hours))} h${minutes === "00" ? "" : ` ${minutes}`}`;
+  const days = daysBetween(localDay(now.toISOString(), timeZone), localDay(iso, timeZone));
+  if (days <= 0) return `jusqu'à ${clock}`;
+  if (days === 1) return `jusqu'à demain, ${clock}`;
+  return `jusqu'au ${new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone }).format(at)}`;
+}
+
 /** « à 17:30 », « demain à 07:00 », sinon « jeudi 26 novembre à 09:00 », dans le fuseau du
  * compte (celui de l'appareil s'il n'est pas encore connu). */
 export function comingAt(iso: string, timeZone?: string, now: Date = new Date()): string {

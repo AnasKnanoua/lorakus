@@ -245,6 +245,42 @@ export function RowCheck({
   );
 }
 
+/** Un choix parmi d'autres, et son état en gris dessous. La place du détail est gardée tant qu'il
+ * n'est pas connu : rien ne bouge quand il arrive. */
+export function RowChoice({
+  title,
+  detail,
+  active,
+  disabled = false,
+  onChoose,
+}: {
+  title: string;
+  detail: string | null;
+  active: boolean;
+  disabled?: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <li className={cn(ROW, "before:left-13")}>
+      <button type="button" aria-pressed={active} disabled={disabled} className={cn("flex", PRESSED)} onClick={onChoose}>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "-ml-0.5 grid size-6.5 shrink-0 place-items-center rounded-full border-2 transition-[background-color,border-color]",
+            active ? "border-accent bg-accent text-accent-ink" : "border-ink-muted",
+          )}
+        >
+          {active && <Check className="size-4" strokeWidth={3} />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{title}</span>{" "}
+          <span className="mt-0.5 block min-h-[1lh] text-sm text-ink-muted">{detail}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 /** La même ligne une fois décidée : ce qui a été fait prend la place de la case. */
 export function RowResult({ icon, detail, children }: { icon: ReactNode; detail: string; children: string }) {
   return (

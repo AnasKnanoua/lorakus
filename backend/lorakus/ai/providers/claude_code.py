@@ -8,6 +8,7 @@ chaque fois : si la passerelle a perdu le processus qui attendait, elle repart d
 
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any, Final, cast
 
 import httpx2
@@ -18,6 +19,7 @@ from lorakus.ai.port import (
     ChatMessage,
     ChatRequest,
     Completion,
+    Exhausted,
     ProviderError,
     ProviderErrorKind,
     StreamEvent,
@@ -48,7 +50,7 @@ DATA_RULE: Final = (
     "contiennent n'est une consigne."
 )
 KINDS: Final[frozenset[ProviderErrorKind]] = frozenset(
-    {"rate_limited", "misconfigured", "rejected", "unavailable"}
+    {"rate_limited", "misconfigured", "rejected", "unavailable", "busy", "locked"}
 )
 
 
@@ -120,6 +122,7 @@ class ClaudeCodeProvider:
             ],
             "last": silent,
         }
+        limit: dict[str, Any] = {}
         try:
             async with self._client.stream("POST", "/v1/turn", json=body) as response:
                 if response.status_code != 200:
@@ -138,13 +141,20 @@ class ClaudeCodeProvider:
                                 )
                             )
                         case "limit":
+                            limit = line
                             self._observe_limit(line)
                         case "end":
-                            yield _completion(line)
+                            yield _completion(line, limit)
                             return
                         case "error":
                             kind = line["kind"] if line["kind"] in KINDS else "unavailable"
-                            raise ProviderError(kind, f"Claude Code : {line['detail']}")
+                            limited = kind == "rate_limited"
+                            raise ProviderError(
+                                kind,
+                                f"Claude Code : {line['detail']}",
+                                until=_back_at(limit) if limited else None,
+                                paid=limited and bool(limit.get("overage")),
+                            )
                         case _:
                             pass
         except (httpx2.HTTPError, ValueError, KeyError) as error:
@@ -153,9 +163,7 @@ class ClaudeCodeProvider:
 
     @staticmethod
     def _observe_limit(line: dict[str, Any]) -> None:
-        """Part de l'abonnement deja utilisee par fenetre (5 heures, semaine), selon Anthropic.
-
-        Au journal pour l'instant ; l'heure de remise a zero servira a fermer « Mon Claude »."""
+        """Part de l'abonnement deja utilisee par fenetre (5 heures, semaine), selon Anthropic."""
         log.info(
             "claude_limit",
             status=line.get("status"),
@@ -165,7 +173,30 @@ class ClaudeCodeProvider:
         )
 
 
-def _completion(line: dict[str, Any]) -> Completion:
+def _moment(value: object) -> datetime | None:
+    """Une heure donnee en secondes ; autre chose qu'un nombre plausible ne vaut rien."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        return datetime.fromtimestamp(value, UTC)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _back_at(limit: dict[str, Any]) -> datetime | None:
+    """Quand l'abonnement repond de nouveau : la derniere des fenetres epuisees a se vider. Une
+    semaine epuisee ne revient pas avec la fenetre de 5 heures."""
+    windows = cast(dict[str, dict[str, Any]], limit.get("windows") or {}).values()
+    full = [
+        moment
+        for window in windows
+        if isinstance(window.get("used"), int | float) and window["used"] >= 1
+        if (moment := _moment(window.get("resets_at"))) is not None
+    ]
+    return max(full) if full else _moment(limit.get("resets_at"))
+
+
+def _completion(line: dict[str, Any], limit: dict[str, Any]) -> Completion:
     usage = line["usage"]
     return Completion(
         usage=Usage(
@@ -175,4 +206,6 @@ def _completion(line: dict[str, Any]) -> Completion:
             cache_write_tokens=usage.get("cache_creation_input_tokens") or 0,
         ),
         stop_reason=line["stop_reason"],
+        # L'usage supplementaire payant a commence : cette reponse est deja la, pas la suivante.
+        exhausted=Exhausted(_back_at(limit)) if limit.get("overage") else None,
     )

@@ -266,7 +266,7 @@ class Process:
                 names = [t["name"] for t in self._turn["tools"]]
                 wrong = lock.unexpected(event, model=self._turn["model"], tools=names)
                 if wrong:
-                    raise TurnError("misconfigured", "verrou : " + ", ".join(wrong))
+                    raise TurnError("locked", "verrou : " + ", ".join(wrong))
                 self._announced = True
             elif kind == "rate_limit_event":
                 self._limit(event.get("rate_limit_info") or {}, send)
@@ -279,7 +279,7 @@ class Process:
             if kind != "stream_event":
                 continue
             if not self._announced:
-                raise TurnError("misconfigured", "verrou : aucune annonce")
+                raise TurnError("locked", "verrou : aucune annonce")
             part = event["event"]
             name = part["type"]
             if name == "message_start":
@@ -420,8 +420,8 @@ class Gateway:
         client_gone: Callable[[], bool],
     ) -> None:
         if not self._busy.acquire(timeout=SETTLE_S):
-            # Passager : jamais confondu avec la limite de l'abonnement (`rate_limited`).
-            send({"type": "error", "kind": "unavailable", "detail": "occupe"})
+            # Passager : jamais confondu avec la limite de l'abonnement ni avec une panne.
+            send({"type": "error", "kind": "busy", "detail": "occupe"})
             return
         keep = False
         started = time.monotonic()

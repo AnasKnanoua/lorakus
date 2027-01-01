@@ -143,19 +143,44 @@ Ajoutés le même jour, avant d'avoir vu un résultat réel, **à valider par An
 - **Données** : elles passent des conditions commerciales aux conditions grand public. Si le réglage d'amélioration des modèles est actif, elles servent à l'entraînement et sont gardées 5 ans ; sinon 30 jours. Il doit être coupé **avant** toute donnée réelle : c'est une condition du déploiement.
 - **Fragile** : `--bare`, annoncé comme futur défaut de `claude -p`, ignore l'abonnement. Chaque montée de version repasse par le test du verrou.
 
+## Choix, état et secours (PR 2)
+
+**Le choix** : « Mon Claude » (par défaut) ou « Clé API », dans Réglages, « Qui répond ». La coche va à celui qui **répondra** au prochain message, d'après ce que le dernier a appris, et non à celui qui a été choisi : un choix connu pour ne pas marcher n'est jamais coché. Seul le compte du propriétaire peut utiliser l'abonnement.
+
+**L'état est en base** (`core_my_claude`, migration 0024, RLS forcée, dans l'export), pas en mémoire. L'usage payant ne s'apprend qu'à la fin d'une réponse : un redémarrage de l'API qui l'oublierait ferait payer un message de plus. Il coûte une lecture par appel au modèle, et rien sans passerelle.
+
+| Ce qui arrive | État | Ce qui suit |
+|---|---|---|
+| Limite atteinte (429) | « limite atteinte jusqu'à 14 h 30 » | fermé jusqu'à l'heure donnée par Anthropic (la dernière des fenêtres épuisées), puis retour tout seul |
+| Usage payant commencé, réponse entière | le même | le même, dès le message suivant ; sans heure utilisable, fermé 5 heures, car chaque essai se paierait (l'heure affichée est alors celle du prochain essai, choisie par Lorakus) |
+| Une deuxième limite pendant la première | inchangé, sauf si elle finit plus tard | deux messages partis ensemble ne rouvrent jamais plus tôt |
+| Limite sans heure, ou heure impossible (passée, à plus de 8 jours) | « limite atteinte » | un essai après 30 minutes |
+| Jeton refusé | « à reconnecter » | réessayé à chaque message ; après trois échecs, le disjoncteur attend 2 minutes entre deux essais |
+| Panne, requête refusée, verrou | « n'a pas répondu au dernier message » | le même |
+| Déjà occupé par un autre message | inchangé | la clé répond à celui-ci ; plafond atteint ou pas de clé : « Réessaie dans une minute » |
+
+**Le secours** : la clé API répond au **même** message, et une phrase courte le dit au-dessus de la réponse, une fois par changement d'état. Le retour de « Mon Claude » n'est pas annoncé : rien n'est à faire, et les réglages le montrent. Après le premier mot d'un appel, la réponse ne change plus de modèle : « réponse interrompue ». Entre deux outils d'une même réponse, la clé peut reprendre, avec les résultats déjà obtenus : aucun outil n'est refait. Elle garde alors le message jusqu'à sa fin : une panne muette (30 s) ne s'attend qu'une fois. Seule exception : si le plafond est franchi en route, « Mon Claude » peut finir.
+
+**L'argent** : le plafond de 3 $ ne compte et ne bloque que la clé. Atteint, « Mon Claude » répond encore ; si lui aussi est fermé, la réponse dit les deux raisons. Sans clé, ou si elle échoue au premier appel, elle dit quand « Mon Claude » revient. Le rythme par utilisateur et la coupure générale s'appliquent aux deux.
+
 ## Limites connues
 
 - Si un processus est perdu entre deux tours, l'historique repart en JSON dans un message utilisateur : les résultats d'outils y sont annoncés comme des données, mais la barrière est plus faible qu'un vrai résultat d'outil. Les cas d'attaque sont rejoués dans cette situation.
 - Claude Code ajoute au prompt une phrase d'identité et un bloc « Environment ». Une consigne dit que seule la date de Lorakus compte.
-- Une seule réponse à la fois. Un deuxième message envoyé pendant qu'une réponse s'écrit passe à la cible suivante, donc à la clé API. Le signal est distinct de celui de la limite atteinte.
+- Une seule réponse à la fois. Un deuxième message envoyé pendant qu'une réponse s'écrit passe à la clé API, **sans phrase dans le chat** : ce n'est ni une panne ni un changement d'état.
+- L'état affiché est celui du dernier message : ouvrir les réglages n'appelle ni la passerelle ni Anthropic. Une panne finie reste donc affichée jusqu'au message suivant, qui essaie de nouveau « Mon Claude ».
+- Une limite ne se rouvre pas à la main, même en choisissant de nouveau « Mon Claude » : si Anthropic remet le compteur à zéro plus tôt, ou si l'abonnement change, la clé répond jusqu'à l'heure enregistrée (8 jours au plus).
+- La clé est affichée prête dès qu'elle est configurée : une clé refusée ou sans crédit ne se voit qu'au message.
+- L'usage payant peut commencer pendant un tour d'outils. La passerelle ne l'attend qu'après une réponse sans outil : les tours suivants du **même** message peuvent donc être payés aussi.
+- Si la page est fermée avant la fin d'une réponse, l'annonce de l'usage payant peut être perdue : elle revient avec le message suivant.
 - La passerelle peut joindre l'API (port 8000, sans session) et ses métriques (port 9464, sans contenu de conversation) : elles partagent un réseau.
 - L'annonce de Claude Code est vérifiée avant que rien ne soit affiché ni exécuté, mais la requête peut déjà être partie vers Anthropic.
-- Le message qui déclenche l'usage supplémentaire payant est déjà payé quand on l'apprend. La fermeture est pour la PR 2 ; le réglage éteint dans le compte reste la vraie barrière.
+- Le message qui déclenche l'usage supplémentaire payant est déjà payé quand on l'apprend. « Mon Claude » se ferme pour les suivants ; le réglage éteint dans le compte reste la vraie barrière.
 - Le manifeste, sa signature et la clé publique d'Anthropic (quelques kilo-octets) sont dans le dépôt pour tester le refus d'un faux téléchargement. Le programme, jamais.
 - Le dernier tour sans outil (`tool_choice: none`) n'existe pas : le modèle peut encore demander un outil. La passerelle arrête alors le processus.
 
 ## Découpage
 
 1. Passerelle, conteneur, mandataire, adaptateur et verrou (`infra/claude`, `compose.claude.yml`), contre le faux serveur, mesurés aussi sur ARM dans la CI (`claude.yml`). Rien ne change en production.
-2. Bouton des réglages, passage à la clé API annoncé dans le chat, plafond de 3 $ compté pour la clé seulement (aujourd'hui `ModelRouter` le vérifie avant de choisir la cible, et 3 $ dépensés par Telegram fermeraient aussi « Mon Claude »).
-3. Exploitation : saisie du jeton, état « à reconnecter », alerte, rappel avant l'expiration, runbook, publication de l'image. Puis nouvelle mesure réelle (`LORAKUS_EVAL_GATEWAY_URL`, cas piégés rejoués en perdant le processus compris), réglage d'entraînement coupé, et déploiement, avec l'accord d'Anas.
+2. Bouton des réglages, passage à la clé API annoncé dans le chat, fermeture à la limite, plafond de 3 $ compté pour la clé seulement (section « Choix, état et secours »). Sans passerelle configurée, la production se comporte comme avant.
+3. Exploitation : saisie du jeton, état « à reconnecter », alerte, rappel avant l'expiration, runbook, publication de l'image. Puis nouvelle mesure réelle (`LORAKUS_EVAL_GATEWAY_URL`, cas piégés rejoués en perdant le processus compris), réglage d'entraînement coupé, et déploiement, avec l'accord d'Anas. Un seul jeton, créé sur le serveur : « Clé API » choisie d'abord dans Réglages, la mesure passe par la passerelle de production sans qu'aucun vrai message n'y aille, puis Anas choisit « Mon Claude ».

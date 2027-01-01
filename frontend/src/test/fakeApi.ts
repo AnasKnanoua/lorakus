@@ -48,6 +48,9 @@ export interface FakeState {
   /** Prévenir au début de chaque tâche prévue ; `Fail` : l'enregistrer échoue. */
   plannedStarts: boolean;
   freeTimeInvites: boolean;
+  /** Qui répond dans le chat (ADR 0047). Par défaut : pas encore de passerelle. */
+  chatAI: Schemas["ChatAIOut"];
+  chatAIFail: boolean;
   plannedStartsFail: boolean;
   loggedIn: boolean;
   password: string;
@@ -304,6 +307,14 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     plannedStarts: true,
     freeTimeInvites: true,
+    chatAI: {
+      choice: "my_claude",
+      answering: "api_key",
+      my_claude: "absent",
+      limited_until: null,
+      api_key: "ready",
+    },
+    chatAIFail: false,
     plannedStartsFail: false,
     calendarsEnabled: true,
     subscriptions: [],
@@ -383,6 +394,16 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       planned_starts: state.plannedStarts,
       free_time_invites: state.freeTimeInvites,
     });
+    if (path === "/api/v1/account/chat-ai") {
+      if (request.method === "PUT") {
+        if (state.chatAIFail) return json(503, { detail: "Indisponible." });
+        const { choice } = body as { choice: "my_claude" | "api_key" };
+        const works = ["connected", "untried"].includes(state.chatAI.my_claude);
+        const key = state.chatAI.api_key === "ready" ? ("api_key" as const) : null;
+        state.chatAI = { ...state.chatAI, choice, answering: choice === "my_claude" && works ? "my_claude" : key };
+      }
+      return json(200, state.chatAI);
+    }
     if (path === "/api/v1/account/free-time-invites" && request.method === "PUT") {
       state.freeTimeInvites = (body as { enabled: boolean }).enabled;
       return json(200, account());

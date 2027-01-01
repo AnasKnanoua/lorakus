@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Final, Literal, cast
+from zoneinfo import ZoneInfo
 
 import anyio
 import structlog
@@ -46,14 +47,20 @@ from lorakus.ai.router import (
     AIRefusedError,
     AIUnavailableError,
     ChatResult,
+    Closed,
+    ClosedReason,
+    KeyAnswers,
     ModelRouter,
 )
+from lorakus.core.account.clock import DEFAULT_TIMEZONE
+from lorakus.core.account.dates import MONTHS
 from lorakus.core.account.service import user_timezone
 from lorakus.core.agents.orchestrator import Consultation, Orchestrator
 from lorakus.core.agents.routing import IntentRouter, Routing
 from lorakus.core.background import DebouncedTasks
 from lorakus.core.identity.service import audit
 from lorakus.core.memory.service import MemoryService, SourceMessage
+from lorakus.core.planning.days import local_clock
 from lorakus.core.tools.runtime import MAX_GROUP, ConfirmationStatus, ToolRuntime
 from lorakus.core.tools.spec import DIRECT, ToolError, ToolSpec
 from lorakus.db.database import Database
@@ -256,6 +263,37 @@ FALLBACKS: Final[dict[str, str]] = {
 }
 
 
+def _back(closed: Closed, now: datetime, tz: ZoneInfo) -> str:
+    """« jusqu'à 14 h 30 », « jusqu'à demain, 9 h », « jusqu'au 8 janvier, 9 h », ou rien."""
+    if closed.until is None:
+        return ""
+    day, hour = closed.until.astimezone(tz).date(), local_clock(closed.until, tz)
+    days = (day - now.astimezone(tz).date()).days
+    if days > 1:
+        number = "1er" if day.day == 1 else str(day.day)
+        return f"jusqu'au {number} {MONTHS[day.month - 1]}, {hour}"
+    return f"jusqu'à {'demain, ' if days == 1 else ''}{hour}"
+
+
+_CLOSED: Final[dict[ClosedReason, str]] = {
+    "limit": "Mon Claude a atteint sa limite",
+    "refused": "Mon Claude est à reconnecter",
+    "down": "Mon Claude ne répond pas",
+}
+
+
+def key_answers(closed: Closed, now: datetime, tz: ZoneInfo) -> str:
+    """La phrase du chat quand la cle API prend la place de « Mon Claude »."""
+    return f"{_CLOSED[closed.reason]} : la clé API répond {_back(closed, now, tz) or 'à sa place'}."
+
+
+def nobody_answers(closed: Closed, now: datetime, tz: ZoneInfo, *, capped: bool) -> str:
+    """Ni l'un ni l'autre. capped : la cle a atteint son plafond ; sinon elle manque ou echoue."""
+    first = f"{_CLOSED[closed.reason]} {_back(closed, now, tz)}".strip()
+    key = "a atteint son plafond du mois" if capped else "ne répond pas non plus"
+    return f"{first}, et la clé API {key}. Ton message est bien enregistré."
+
+
 class ConversationNotFoundError(Exception):
     """Conversation absente ou appartenant a un autre utilisateur (la RLS les confond)."""
 
@@ -295,6 +333,10 @@ class Done:
     budget_warning: bool
 
 
+# Nom d'outil de la phrase « la cle API repond » : un signe du chat, pas un outil du modele. Sous la
+# forme d'une Activity, une version d'avant sait encore l'afficher.
+KEY_ANSWERS: Final = "assistant.key_answers"
+
 ReplyEvent = Delta | Activity | Card | Done
 
 
@@ -322,6 +364,7 @@ class Turn:
     reply_id: uuid.UUID = field(default_factory=uuid.uuid4)
     # Ce que l'utilisateur vient d'ecrire, seul : l'historique peut le coller a un ancien message.
     asked: str = ""
+    timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE))
     # Une carte d'avant attend encore, meme sortie de l'historique envoye au modele.
     card_waiting: bool = False
     # La carte du plan lu dans le rapport du Sergent (announced.py), s'il demande sa journee.
@@ -716,6 +759,7 @@ class AssistantService:
             conversation_id=conversation_id,
             request=request,
             asked=text,
+            timezone=timezone,
             card_waiting=card_waiting(history),
             plan=plan_of_reports(text, consultations),
             tools=tools,
@@ -896,6 +940,13 @@ class AssistantService:
             parts.append(notice)
             return Delta(notice)
 
+        def switched(event: KeyAnswers) -> Activity:
+            """Dit, au-dessus de la reponse, que la cle API repond a la place de « Mon Claude »."""
+            line = key_answers(event.closed, self._clock(), turn.timezone)
+            shown = Activity(KEY_ANSWERS, line)
+            actions.append(_action(shown))
+            return shown
+
         def has_card() -> bool:
             """Une carte est affichee ; une lecture est aussi dans `actions`, sans rien proposer."""
             return any(action["kind"] == "card" for action in actions)
@@ -919,7 +970,7 @@ class AssistantService:
             }
             return await self._save_reply(turn, content, status, result, cost, actions, trace)
 
-        def fallback(key: str) -> Delta:
+        def fallback(key: str, text: str | None = None) -> Delta:
             # Avant tout texte et toute carte : la reponse est le gabarit. Apres : on garde ce
             # qui a ete montre (cartes comprises) et la reponse est marquee interrompue.
             nonlocal status
@@ -928,7 +979,7 @@ class AssistantService:
                 return say("")  # ce qui etait retenu
             status = "fallback"
             acted = ACTED_PARTLY if counters.broken else ACTED
-            parts[:] = [acted if counters.acted else FALLBACKS[key]]
+            parts[:] = [acted if counters.acted else text or FALLBACKS[key]]
             return Delta(parts[0])
 
         try:
@@ -955,6 +1006,7 @@ class AssistantService:
                         data_class="personal",
                         request=request,
                         continuation=call_index > 0,
+                        metered_only=result is not None and result.metered,
                     ):
                         if isinstance(event, TextDelta):
                             round_text.append(event.text)
@@ -965,6 +1017,8 @@ class AssistantService:
                             yield say(event.text)
                         elif isinstance(event, ToolUseEvent):
                             uses.append(event.tool_use)
+                        elif isinstance(event, KeyAnswers):
+                            yield switched(event)
                         else:
                             result = event
                             cost += event.cost_usd
@@ -1020,7 +1074,17 @@ class AssistantService:
                         and not (cut or counters.failed)
                         and worth_a_second_try(turn.asked, "".join(parts))
                     ):
-                        again, uses = await self._second_try(turn, messages, "".join(parts))
+                        # Notee des qu'elle arrive : gardee si la page se ferme pendant l'appel.
+                        news: list[Activity] = []
+                        again, uses = await self._second_try(
+                            turn,
+                            messages,
+                            "".join(parts),
+                            metered_only=result is not None and result.metered,
+                            on_key=lambda event: news.append(switched(event)),
+                        )
+                        for line in news:
+                            yield line
                         if again is not None:
                             result = again
                             cost += again.cost_usd
@@ -1052,7 +1116,12 @@ class AssistantService:
             except AIUnavailableError as error:
                 reason = error.reason
                 key = error.reason if error.reason in ("budget", "rate_limited") else "unavailable"
-                notice = fallback(key)
+                both = None
+                if key != "rate_limited" and error.closed is not None:
+                    both = nobody_answers(
+                        error.closed, self._clock(), turn.timezone, capped=key == "budget"
+                    )
+                notice = fallback(key, both)
                 if notice.text:
                     yield notice
             except AIRefusedError as error:
@@ -1194,7 +1263,13 @@ class AssistantService:
         return missing if isinstance(missing, str) else None
 
     async def _second_try(
-        self, turn: Turn, messages: Sequence[ChatMessage], said: str
+        self,
+        turn: Turn,
+        messages: Sequence[ChatMessage],
+        said: str,
+        *,
+        metered_only: bool,
+        on_key: Callable[[KeyAnswers], None],
     ) -> tuple[ChatResult | None, list[ToolUse]]:
         """Redemande au modele la carte qu'il a annoncee : ses demandes d'outils, sans son texte.
         Une panne ou un budget epuise ne gache pas la reponse deja ecrite."""
@@ -1208,9 +1283,12 @@ class AssistantService:
                 data_class="personal",
                 request=request,
                 continuation=True,
+                metered_only=metered_only,
             ):
                 if isinstance(event, ToolUseEvent):
                     uses.append(event.tool_use)
+                elif isinstance(event, KeyAnswers):
+                    on_key(event)
                 elif not isinstance(event, TextDelta):
                     result = event
         except (AIUnavailableError, AIRefusedError, AIInterruptedError) as error:

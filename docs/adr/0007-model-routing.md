@@ -46,7 +46,7 @@ Coût de quelques dollars par mois ; aucune donnée personnelle sur un free tier
 
 ## Amendement du 2027-01-01 (D-AN, ADR 0047)
 
-- **Chat** : « Mon Claude » (l'abonnement d'Anas, par Claude Code) deviendra la première cible, quand il sera construit et mesuré. La clé API passe en secours.
+- **Chat** : « Mon Claude » (l'abonnement d'Anas, par Claude Code) est la première cible de la tâche `chat` dès qu'une passerelle est configurée et que le compte l'a choisi. La clé API passe en secours. Un fournisseur `subscription` est hors du plafond mensuel, qui ne ferme plus que les fournisseurs payés à l'appel.
 - **Argent** : inchangé. 10 $ achetés, sans rechargement automatique, plafond de 3 $ par mois. Les crédits API de l'abonnement ne sont pas utilisés.
 - **Autres tâches** (Telegram, mémoire) : toujours Haiku 5.5 par la clé API.
 - **Prix** de tous les modèles relus dans la documentation officielle le 2027-01-01 ; ceux de Haiku 5.5 n'ont pas changé. Sonnet 5.6 et Opus 5.6 ont un prix dans `pricing.toml` pour le banc seulement.
