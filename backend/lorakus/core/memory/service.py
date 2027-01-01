@@ -35,7 +35,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.ai.embeddings import Embedder, EmbeddingError, Vector
 from lorakus.ai.port import ChatMessage, ChatRequest, estimate_tokens
-from lorakus.ai.router import AIRefusedError, AIUnavailableError, ModelRouter
+from lorakus.ai.router import (
+    AIInterruptedError,
+    AIRefusedError,
+    AIUnavailableError,
+    ModelRouter,
+)
 from lorakus.ai.structured import StructuredOutputError, complete_structured
 from lorakus.core.identity.service import audit
 from lorakus.core.memory.models import (
@@ -503,6 +508,9 @@ class MemoryService:
             )
         except AIUnavailableError as error:
             log.info("memory_extract_skipped", reason=error.reason)
+            return self._outcome(0, "ai_unavailable")
+        except AIInterruptedError:
+            log.info("memory_extract_skipped", reason="interrupted")
             return self._outcome(0, "ai_unavailable")
         except AIRefusedError as error:
             log.info("memory_extract_refused", reason=error.reason)

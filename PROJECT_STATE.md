@@ -122,6 +122,10 @@
   - Décidé : le chat réfléchira avec l'abonnement Claude d'Anas (cible : Pro), la clé API en secours. Les crédits API de l'abonnement ne sont pas utilisés ; le plafond reste à 3 $.
   - Essai hors ligne fait (cartes gardées, verrou, pannes). **Essai avec le compte d'Anas : pas encore de résultat.** Rien n'est construit.
   - **À valider par Anas** : la part de sa limite donnée à Lorakus (ADR 0047, « Objectifs ») ; couper le réglage d'amélioration des modèles avant toute donnée réelle.
+- Réponse coupée par le fournisseur (`fix`, **déploiement** de l'API et du worker, aucune migration, aucune clé), 2027-01-01 :
+  - Une coupure réseau au milieu d'une réponse d'Anthropic passait pour une erreur interne, sans repli et sans compter comme panne. Une connexion fermée proprement avant la fin donnait pire : une réponse tronquée, gardée comme complète.
+  - Les deux sont maintenant une panne : avant le premier mot, cible suivante ; après, « réponse interrompue ». Un outil demandé juste avant la coupure n'est jamais exécuté. La mémoire garde les messages pour la prochaine analyse.
+  - **Limite connue** : une réponse coupée n'entre pas dans le plafond de 3 $, alors qu'Anthropic peut la facturer. Le crédit prépayé reste la vraie limite (D-D).
 - Cache du prompt du chat (`feat`, **déploiement** de l'API, aucune migration, aucune clé), 2027-01-01, amendement de l'ADR 0046, PR 191 :
   - Les définitions d'outils (les trois quarts de chaque appel) et les tours d'une même boucle d'outils sont relus du cache du fournisseur pendant cinq minutes. Le texte de la consigne ne change pas ; Telegram et la mémoire envoient exactement la même chose qu'avant.
   - Gain **estimé** pour 30 messages par jour : Haiku de 2 $ à 0,60-1,70 $ par mois, Sonnet de 42 $ à 10-33 $. Un message isolé auquel le modèle répond sans outil coûte 25 % de plus à l'entrée.

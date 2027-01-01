@@ -8,7 +8,7 @@ rien ne change sans le clic de l'utilisateur, quoi que le modele fasse.
 import asyncio
 import json
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, cast
@@ -26,7 +26,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from lorakus.ai.catalog import Catalog
-from lorakus.ai.port import ChatRequest
+from lorakus.ai.port import ChatRequest, Completion, ProviderError, StreamEvent
 from lorakus.ai.router import ModelRouter
 from lorakus.ai.testing import FakeProvider, FakeReply
 from lorakus.ai.usage import UsageStore
@@ -397,6 +397,33 @@ def test_the_model_cannot_confirm_a_card_itself(owner: TestClient, conversation:
     result = requests(provider)[2].messages[-1].tool_results[0]
     assert result.is_error and "outil inconnu" in result.content
     assert of(events, "card")[0]["status"] == "pending"
+    assert facts(owner) == []
+
+
+def test_a_tool_asked_just_before_a_cut_is_never_run(owner: TestClient, conversation: str) -> None:
+    """La suite de la reponse est inconnue : rien ne s'execute, aucune carte ne s'affiche."""
+
+    class CutAfterTool(FakeProvider):
+        async def chat_stream(
+            self, model: str, request: ChatRequest
+        ) -> AsyncGenerator[StreamEvent]:
+            async for event in super().chat_stream(model, request):
+                if isinstance(event, Completion):
+                    raise ProviderError("unavailable", "coupe")
+                yield event
+
+    asked = FakeReply("Je note.", tool_calls=((REMEMBER, {"content": "Aime le café"}),))
+    use_model(owner)
+    app = cast(FastAPI, owner.app)
+    app.state.ai = ModelRouter(
+        Catalog.load(),
+        {"fake": CutAfterTool(replies=[asked])},
+        UsageStore(app.state.database),
+        monthly_budget_usd=Decimal(3),
+    )
+    events = send(owner, conversation, "Retiens que j'aime le café")
+    assert of(events, "card") == [] and of(events, "tool") == []
+    assert of(events, "done")[0]["status"] == "interrupted"
     assert facts(owner) == []
 
 
