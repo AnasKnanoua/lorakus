@@ -12,6 +12,8 @@ n'a pas ete vue dans le delai de son urgence, une notification (niveau 2, ADR 00
   l'ancienne date des que l'echeance change (`core/signals/deadline.py`), sans attendre ce job.
 - Une tache commencee (une etape terminee), terminee, supprimee ou repoussee au-dela de 3 jours
   retire son signal : sa carte disparait.
+- Un examen et ses seances de revision (D-AQ) : commencer ne suffit pas. Le rappel reste tant qu'il
+  manque une seance, dit combien, et son texte suit sans qu'une nouvelle notification parte.
 - « Commencee » ne se voit que par les etapes : sans decoupage, Lorakus ne peut pas savoir que
   tu as commence. La carte se ferme d'un geste (« OK »), et alors rien d'autre ne suit.
 
@@ -36,7 +38,7 @@ from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
 from lorakus.core.jobs.port import JobContext, periodic
 from lorakus.core.planning.service import MAX_LIST, TaskView, hold_due_dates, list_tasks
-from lorakus.core.signals.service import Fact, SignalDraft, emit, live_keys, withdraw
+from lorakus.core.signals.service import Fact, SignalDraft, emit, live_keys, reword, withdraw
 from lorakus.db.database import Database
 
 log = structlog.get_logger("lorakus.focus")
@@ -49,8 +51,8 @@ WATCH_DAYS: Final = 3
 OVERDUE_DAYS: Final = 5
 RULE: Final = (
     "Sergent : une tâche à rendre dans 3 jours ou moins, sans étape terminée, donne un seul "
-    "rappel. Notification si la carte n'est pas vue : après 24 h, 3 h si l'échéance approche, "
-    "tout de suite si le temps manque."
+    "rappel ; un examen, tant qu'il reste une séance. Notification si la carte n'est pas vue : "
+    "après 24 h, 3 h si l'échéance approche, tout de suite si le temps manque."
 )
 OVERDUE_RULE: Final = (
     "Sergent : une tâche dont l'échéance est passée depuis 5 jours au plus donne un seul "
@@ -83,6 +85,14 @@ def draft(
     firm = f"Toujours pas commencé : « {task.title} » est à rendre {when} ({absolute})."
     if task.estimate_minutes is not None:
         firm += f" Il te faut environ {estimate}."
+    title, body = f"À rendre {when}", f"{task.title} · {absolute}. Pas encore commencé."
+    progress = "aucune étape terminée"
+    if task.spread_from is not None and task.subtasks:
+        left = f"{task.open_subtasks} séance{'s' if task.open_subtasks > 1 else ''}"
+        sessions = f"Il reste {left} de révision sur {task.subtasks}."
+        title, body = f"Examen {when}", f"{task.title} · {absolute}. {sessions}"
+        firm = f"« {task.title} » : {when} ({absolute}). {sessions}"
+        progress = f"{task.subtasks - task.open_subtasks} séances faites sur {task.subtasks}"
     return SignalDraft(
         name=SIGNAL,
         kind="scheduled",
@@ -91,8 +101,8 @@ def draft(
         data_class="personal",
         dedup_key=key(task, due),
         subject_ref=f"task:{task.id}",
-        title=f"À rendre {when}",
-        body=f"{task.title} · {absolute}. Pas encore commencé.",
+        title=title,
+        body=body,
         firm_body=firm,
         rule=RULE,
         url="/today",
@@ -101,7 +111,7 @@ def draft(
         facts=(
             Fact("Tâche", task.title, source),
             Fact("Échéance", f"{absolute} ({when})", source),
-            Fact("Avancement", "aucune étape terminée", "Planning"),
+            Fact("Avancement", progress, "Planning"),
             Fact(
                 "Durée estimée",
                 estimate,
@@ -170,8 +180,11 @@ async def reconcile(session: AsyncSession, user_id: uuid.UUID, now: datetime) ->
         if due_now.get(task.id) != due:
             continue
         end = day_bounds(due, tz)[1]
-        if await emit(session, user_id, "focus", draft(task, due, today, now, end)):
+        signal = draft(task, due, today, now, end)
+        if await emit(session, user_id, "focus", signal):
             counts["emitted"] += 1
+        elif task.spread_from is not None:
+            await reword(session, "focus", signal)
     for task, due in late.values():
         if due_now.get(task.id) != due:
             continue
