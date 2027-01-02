@@ -202,6 +202,7 @@ class DataExportService:
                             Task.actual_minutes,
                             Task.owner_module,
                             Task.owner_ref,
+                            Task.spread_from,
                             Task.source_kind,
                             Task.source_ref,
                             Task.created_at,

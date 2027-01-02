@@ -165,6 +165,7 @@ class TaskView:
     # placee elle-meme, meme quand ses etapes sont faites.
     subtasks: int = 0
     step_number: int | None = None  # rang parmi les etapes de sa tache
+    spread_from: date | None = None  # ses etapes se repartissent des ce jour (spread.py)
 
     def overdue(self, today: date) -> bool:
         """En retard : ouverte, et son jour d'echeance est passe (pas « aujourd'hui »)."""
@@ -192,6 +193,7 @@ def _view(task: Task, counts: tuple[int, int] = (0, 0)) -> TaskView:
         actual_minutes=task.actual_minutes,
         subtasks=subtasks,
         step_number=task.step_number,
+        spread_from=task.spread_from,
     )
 
 
@@ -727,6 +729,70 @@ class ModuleTasks:
         await session.flush()
         await session.refresh(task)
         return _view(task)
+
+    async def steps(self, session: AsyncSession, ref: str) -> list[TaskView]:
+        """Les etapes de la tache de `ref`, terminees comprises, dans l'ordre de travail."""
+        whole = select(Task.id).where(*self._mine(ref)).scalar_subquery()
+        rows = await session.scalars(
+            select(Task)
+            .where(Task.parent_id == whole)
+            .order_by(Task.step_number.asc().nulls_last(), Task.created_at, Task.id)
+        )
+        return [_view(step) for step in rows]
+
+    async def set_steps(
+        self,
+        session: AsyncSession,
+        user_id: uuid.UUID,
+        ref: str,
+        steps: Sequence[tuple[str, int]],
+    ) -> None:
+        """Les etapes de la tache de `ref`, dans l'ordre : titre et minutes, estimes par Lorakus.
+        Rejouable sans doublon. Une etape terminee n'est jamais retiree, sauf si `steps` est vide :
+        les ouvertes en trop le sont, les manquantes sont creees."""
+        if len(steps) > MAX_SUBTASKS:
+            raise TaskLimitError(f"{MAX_SUBTASKS} sous-taches au plus")
+        task = await session.scalar(select(Task).where(*self._mine(ref)).with_for_update())
+        if task is None:
+            raise TaskNotFoundError(ref)
+        rows = list(
+            await session.scalars(
+                select(Task)
+                .where(Task.parent_id == task.id)
+                .order_by(Task.step_number.asc().nulls_last(), Task.created_at, Task.id)
+            )
+        )
+        ordered = sorted(rows, key=lambda row: row.status == "open")  # les terminees d'abord
+        kept = max(len(steps), sum(row.status != "open" for row in rows)) if steps else 0
+        for row in ordered[kept:]:
+            await session.delete(row)
+        for number, (title, minutes) in enumerate(steps, start=1):
+            clean = clean_line(title, MAX_TITLE_CHARS)
+            _check_numbers(2, minutes)
+            if number > len(ordered):
+                await _check_room(session, task.id)
+                row = Task(
+                    id=uuid.uuid4(),
+                    user_id=user_id,
+                    parent_id=task.id,
+                    source_kind="module",
+                    source_ref=self.module_id,
+                )
+                session.add(row)
+            else:
+                row = ordered[number - 1]
+            if row.status != "done":
+                row.estimate_minutes, row.estimate_source = minutes, "assistant"
+            row.title, row.step_number = clean, number
+            row.updated_at = datetime.now(UTC)
+            await session.flush()
+
+    async def spread(self, session: AsyncSession, ref: str, first: date | None) -> None:
+        """Repartit les etapes de la tache de `ref` de `first` a la veille de son echeance ;
+        None : elle ne se repartit plus."""
+        await session.execute(
+            update(Task).where(*self._mine(ref)).values(spread_from=first, updated_at=func.now())
+        )
 
     async def complete(
         self,

@@ -75,6 +75,8 @@ class Task(Base):
     actual_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Rang d'une etape parmi celles de sa tache (PR 50, decoupage) : l'ordre de travail.
     step_number: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # Ses etapes se repartissent de ce jour a la veille de l'echeance (spread.py, D-AQ).
+    spread_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     owner_module: Mapped[str | None] = mapped_column(Text, nullable=True)
     owner_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_kind: Mapped[str] = mapped_column(Text)

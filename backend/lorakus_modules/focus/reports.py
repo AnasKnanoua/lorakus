@@ -77,6 +77,14 @@ def task_source(task: TaskView) -> str:
     return f"{kind} « {_short(task.title, 90)} »"
 
 
+def _doing(view: TodayView, task: TaskView) -> str:
+    """« travailler sur DM 3 », mais « réviser Maths : Partiel (2 sur 4) »."""
+    whole = view.tasks.get(str(task.parent_id))
+    if whole is not None and whole.spread_from is not None and task.title.startswith("Réviser "):
+        return f"r{task.title[1:]}"
+    return f"travailler sur {task.title}"
+
+
 def _due(task: TaskView, today: date) -> str:
     if task.due_on is None:
         return "sans échéance"
@@ -314,7 +322,7 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
                 start,
                 Fact(
                     label=f"{_hour(start, tz, day)} - {_hour(end, tz, day)}",
-                    value=f"{_short(f'travailler sur {task.title}')}{rested}",
+                    value=f"{_short(_doing(view, task))}{rested}",
                     data_class="personal",
                     source=PLAN_SOURCE,
                     measured=False,  # une proposition, pas un fait

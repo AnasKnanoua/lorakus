@@ -186,7 +186,7 @@ async def create_assessment(body: AssessmentIn, request: Request, user: User) ->
             today = local_today(datetime.now(UTC), await user_timezone(session))
             check_due(body.due_on, today, allow_past=True)
             view = await add_assessment(
-                session, user.id, body.course_id, body.new(), ip=client_ip(request)
+                session, user.id, body.course_id, body.new(), ip=client_ip(request), today=today
             )
             return _assessment(view, today)
     except AcademicError as error:
@@ -210,6 +210,7 @@ async def change_assessment(
                 body.new(),
                 client_ip(request),
                 course=body.course(),
+                today=today,
             )
             return _assessment(view, today)
     except AcademicError as error:

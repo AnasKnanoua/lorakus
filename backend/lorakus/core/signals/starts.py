@@ -50,6 +50,7 @@ from lorakus.core.planning.service import (
     get_task,
     open_steps,
 )
+from lorakus.core.planning.spread import steps_for
 from lorakus.core.planning.today import TodayView, read_day
 from lorakus.core.signals.models import (
     FREE_TIME,
@@ -81,14 +82,15 @@ RULE: Final = (
 # ------------------------------------------------------------------- textes
 @dataclass(frozen=True)
 class Work:
-    """Ce qui reste a faire d'une tache, relu a l'instant."""
+    """Ce qui reste a faire d'une tache, relu a l'instant ; pour un examen, ses seances du jour."""
 
     minutes: int
     assumed: bool  # une duree au moins est supposee
 
 
-async def work_left(session: AsyncSession, task: TaskView) -> Work:
-    parts = await open_steps(session, task.id) or [task]
+async def work_left(session: AsyncSession, task: TaskView, day: date) -> Work:
+    steps = await open_steps(session, task.id)
+    parts = steps_for(task, steps, day) or steps[:1] or [task]
     known = [part.estimate_minutes for part in parts]
     return Work(sum(m or ASSUMED_MINUTES for m in known), not all(known))
 
@@ -262,7 +264,7 @@ async def accept_day(
         if ident in going_on or ident in before.started:
             continue
         task = view.tasks.get(str(ident)) or await get_task(session, ident)
-        work = await work_left(session, task)
+        work = await work_left(session, task, frame.day)
         agreed = before.agreed or now
         await emit(
             session, user_id, MODULE, draft(task, work, frame.day, start, frame.end, agreed, tz)
@@ -316,7 +318,7 @@ async def refresh(session: AsyncSession, row: SignalRow, now: datetime) -> str |
         task = await get_task(session, ref)
     except TaskNotFoundError:
         return "subject_gone"
-    work = await work_left(session, task)
+    work = await work_left(session, task, day)
     fresh = draft(task, work, day, row.not_before, row.expires_at, row.created_at, tz)
     row.title, row.body, row.firm_body = fresh.title, fresh.body, fresh.firm_body
     row.facts = fact_rows(fresh.facts)
