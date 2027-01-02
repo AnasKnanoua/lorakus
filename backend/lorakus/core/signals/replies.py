@@ -176,7 +176,7 @@ async def answer(
         context.task is None or context.task.status != "open"
     ):
         raise ReminderNotFoundError
-    estimate = context.task.estimate_minutes if context.task is not None else None
+    estimate = context.task.minutes_left if context.task is not None else None
     later = None
     if intent in ("postpone", "cannot") and not says_when(intent, requested, now):
         later = await propose(session, row, context, now)

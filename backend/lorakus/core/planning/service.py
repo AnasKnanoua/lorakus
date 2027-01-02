@@ -16,6 +16,7 @@ Aucun LLM, aucun appel reseau : des regles et PostgreSQL.
 import re
 import unicodedata
 import uuid
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -40,6 +41,7 @@ EstimateSource = Literal["user", "assistant"]
 MAX_TITLE_CHARS: Final = 200
 MAX_NOTES_CHARS: Final = 2000
 MAX_OPEN_TASKS: Final = 500
+ASSUMED_MINUTES: Final = 60  # tache sans duree : la meme pour le plan et les rappels
 MAX_SUBTASKS: Final = 20
 MAX_ESTIMATE_MINUTES: Final = 7 * 24 * 60
 MAX_LIST: Final = 200
@@ -165,14 +167,24 @@ class TaskView:
     # placee elle-meme, meme quand ses etapes sont faites.
     subtasks: int = 0
     step_number: int | None = None  # rang parmi les etapes de sa tache
+    spread_from: date | None = None  # ses etapes se repartissent des ce jour (spread.py)
+    open_minutes: int = 0  # ses etapes ouvertes ; sans duree, 1 h chacune
+
+    @property
+    def minutes_left(self) -> int | None:
+        """Ce qui reste a faire avant l'echeance, pour juger l'urgence : d'une tache repartie,
+        les seances qui restent, pas sa duree entiere (D-AQ)."""
+        if self.spread_from is None or self.subtasks == 0:
+            return self.estimate_minutes
+        return self.open_minutes
 
     def overdue(self, today: date) -> bool:
         """En retard : ouverte, et son jour d'echeance est passe (pas « aujourd'hui »)."""
         return self.status == "open" and self.due_on is not None and self.due_on < today
 
 
-def _view(task: Task, counts: tuple[int, int] = (0, 0)) -> TaskView:
-    open_subtasks, subtasks = counts
+def _view(task: Task, counts: tuple[int, int, int] = (0, 0, 0)) -> TaskView:
+    open_subtasks, subtasks, open_minutes = counts
     return TaskView(
         id=task.id,
         title=task.title,
@@ -192,13 +204,15 @@ def _view(task: Task, counts: tuple[int, int] = (0, 0)) -> TaskView:
         actual_minutes=task.actual_minutes,
         subtasks=subtasks,
         step_number=task.step_number,
+        spread_from=task.spread_from,
+        open_minutes=open_minutes,
     )
 
 
 async def _subtasks(
     session: AsyncSession, ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, tuple[int, int]]:
-    """Par tache : (sous-taches ouvertes, toutes ses sous-taches)."""
+) -> dict[uuid.UUID, tuple[int, int, int]]:
+    """Par tache : sous-taches ouvertes, toutes ses sous-taches, minutes des ouvertes."""
     if not ids:
         return {}
     rows = await session.execute(
@@ -206,14 +220,20 @@ async def _subtasks(
             Task.parent_id,
             func.count().filter(Task.status == "open"),
             func.count(),
+            func.coalesce(
+                func.sum(func.coalesce(Task.estimate_minutes, ASSUMED_MINUTES)).filter(
+                    Task.status == "open"
+                ),
+                0,
+            ),
         )
         .where(Task.parent_id.in_(ids))
         .group_by(Task.parent_id)
     )
-    counts: dict[uuid.UUID, tuple[int, int]] = {}
-    for parent, opened, total in rows:
+    counts: dict[uuid.UUID, tuple[int, int, int]] = {}
+    for parent, opened, total, minutes in rows:
         if parent is not None:
-            counts[parent] = (opened, total)
+            counts[parent] = (opened, total, int(minutes))
     return counts
 
 
@@ -228,11 +248,18 @@ async def list_tasks(
     """Taches de l'utilisateur : echeance la plus proche d'abord (sans echeance a la fin),
     puis priorite, puis anciennete ; les terminees, les plus recentes d'abord. `undated_of` : les
     taches sans echeance de ce module sont lues meme au-dela de la limite, qui les couperait en
-    premier."""
+    premier. Les etapes ouvertes des taches lues le sont toutes aussi : il en manquerait sinon
+    dans le plan, sans que rien ne le dise."""
     query = select(Task).where(Task.status == status)
     if status == "open":
         query = query.order_by(
-            Task.due_on.asc().nulls_last(), Task.priority, Task.created_at, Task.id
+            # Les etapes sans date apres les taches sans date : la limite les coupe d'abord, et
+            # elles sont relues plus bas.
+            Task.due_on.asc().nulls_last(),
+            Task.parent_id.is_not(None),
+            Task.priority,
+            Task.created_at,
+            Task.id,
         )
     else:
         query = query.order_by(Task.completed_at.desc(), Task.id)
@@ -244,7 +271,15 @@ async def list_tasks(
         )
         tasks += await session.scalars(cut)
     counts = await _subtasks(session, [t.id for t in tasks])
-    return [_view(t, counts.get(t.id, (0, 0))) for t in tasks]
+    if status == "open":
+        seen = [task.id for task in tasks]
+        here = Counter(task.parent_id for task in tasks)
+        missing = [ident for ident, (opened, *_) in counts.items() if opened > here[ident]]
+        if missing:
+            tasks += await session.scalars(
+                query.where(Task.parent_id.in_(missing), Task.id.not_in(seen))
+            )
+    return [_view(t, counts.get(t.id, (0, 0, 0))) for t in tasks]
 
 
 async def get_task(session: AsyncSession, task_id: uuid.UUID) -> TaskView:
@@ -252,7 +287,7 @@ async def get_task(session: AsyncSession, task_id: uuid.UUID) -> TaskView:
     if task is None:
         raise TaskNotFoundError(task_id)
     counts = await _subtasks(session, [task.id])
-    return _view(task, counts.get(task.id, (0, 0)))
+    return _view(task, counts.get(task.id, (0, 0, 0)))
 
 
 async def find_open_duplicate(
@@ -727,6 +762,81 @@ class ModuleTasks:
         await session.flush()
         await session.refresh(task)
         return _view(task)
+
+    async def steps(self, session: AsyncSession, ref: str, *, hold: bool = False) -> list[TaskView]:
+        """Les etapes de la tache de `ref`, terminees comprises, dans l'ordre de travail. `hold` :
+        la tache puis ses etapes restent verrouillees jusqu'a la fin de la transaction."""
+        if hold:
+            await session.execute(select(Task.id).where(*self._mine(ref)).with_for_update())
+        whole = select(Task.id).where(*self._mine(ref)).scalar_subquery()
+        query = (
+            select(Task)
+            .where(Task.parent_id == whole)
+            .order_by(Task.step_number.asc().nulls_last(), Task.created_at, Task.id)
+        )
+        rows = await session.scalars(
+            query.with_for_update().execution_options(populate_existing=True) if hold else query
+        )
+        return [_view(step) for step in rows]
+
+    async def set_steps(
+        self,
+        session: AsyncSession,
+        user_id: uuid.UUID,
+        ref: str,
+        steps: Sequence[tuple[str, int]],
+    ) -> None:
+        """Les etapes de la tache de `ref`, dans l'ordre : titre et minutes, estimes par Lorakus.
+        Rejouable sans doublon. Une etape terminee n'est jamais retiree, ni une duree donnee par
+        l'utilisateur changee ; les ouvertes en trop partent, les manquantes sont creees. Une tache
+        deja terminee garde les siennes."""
+        if len(steps) > MAX_SUBTASKS:
+            raise TaskLimitError(f"{MAX_SUBTASKS} sous-taches au plus")
+        task = await session.scalar(select(Task).where(*self._mine(ref)).with_for_update())
+        if task is None:
+            raise TaskNotFoundError(ref)
+        if task.status != "open":
+            return
+        rows = list(
+            await session.scalars(
+                select(Task)
+                .where(Task.parent_id == task.id)
+                .order_by(Task.step_number.asc().nulls_last(), Task.created_at, Task.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        ordered = sorted(rows, key=lambda row: row.status == "open")  # les terminees d'abord
+        kept = max(len(steps), sum(row.status != "open" for row in rows))
+        for row in ordered[kept:]:
+            await session.delete(row)
+        for number, (title, minutes) in enumerate(steps, start=1):
+            clean = clean_line(title, MAX_TITLE_CHARS)
+            _check_numbers(2, minutes)
+            if number > len(ordered):
+                await _check_room(session, task.id)
+                row = Task(
+                    id=uuid.uuid4(),
+                    user_id=user_id,
+                    parent_id=task.id,
+                    source_kind="module",
+                    source_ref=self.module_id,
+                )
+                session.add(row)
+            else:
+                row = ordered[number - 1]
+            if row.status != "done" and row.estimate_source != "user":
+                row.estimate_minutes, row.estimate_source = minutes, "assistant"
+            row.title, row.step_number = clean, number
+            row.updated_at = datetime.now(UTC)
+            await session.flush()
+
+    async def spread(self, session: AsyncSession, ref: str, first: date | None) -> None:
+        """Repartit les etapes de la tache de `ref` de `first` a la veille de son echeance ;
+        None : elle ne se repartit plus."""
+        await session.execute(
+            update(Task).where(*self._mine(ref)).values(spread_from=first, updated_at=func.now())
+        )
 
     async def complete(
         self,

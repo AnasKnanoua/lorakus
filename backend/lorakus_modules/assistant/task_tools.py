@@ -10,6 +10,7 @@ confirmer. Une date deja passee est refusee des la proposition.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Any, Final, Literal
 
@@ -45,10 +46,11 @@ from lorakus.core.planning.service import (
     open_steps,
     reopen_task,
 )
+from lorakus.core.planning.spread import steps_for
 from lorakus.core.signals.deadline import shown_task_reminders
 from lorakus.core.signals.postpone import standing
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec, fit
-from lorakus_modules.assistant.day_tools import STUDIES
+from lorakus_modules.assistant.day_tools import EXAM_SESSIONS, STUDIES, may_be_an_exam
 from lorakus_modules.assistant.prompts import inert
 
 # Une echeance plus lointaine est presque toujours une erreur de date du modele.
@@ -158,17 +160,35 @@ def _line(task: TaskView, today: date) -> dict[str, Any]:
         line["priorite"] = PRIORITY_LABEL[task.priority]
     if task.parent_id is not None:
         line["sous_tache_de"] = str(task.parent_id)
-    if task.open_subtasks:
+    if task.spread_from is not None and task.subtasks:
+        done = task.subtasks - task.open_subtasks
+        line["seances_de_revision"] = f"{done} faites sur {task.subtasks}"
+    elif task.open_subtasks:
         line["sous_taches_ouvertes"] = task.open_subtasks
     if task.owner_module is not None:
         line["module"] = task.owner_module
     return line
 
 
+def _next_steps(tasks: Sequence[TaskView]) -> list[TaskView]:
+    """Huit seances de revision par examen cacheraient le reste : seulement la prochaine."""
+    steps: dict[uuid.UUID, list[TaskView]] = {}
+    for task in tasks:
+        if task.parent_id is not None:
+            steps.setdefault(task.parent_id, []).append(task)
+    later: set[uuid.UUID] = set()
+    for task in tasks:
+        mine = steps.get(task.id, [])
+        later |= {step.id for step in mine} - {step.id for step in steps_for(task, mine, None)}
+    return [task for task in tasks if task.id not in later]
+
+
 async def _list(call: ToolCall, args: ListIn) -> dict[str, Any]:
     status = "open" if args.which == "ouvertes" else "done"
     today = await _today(call)
     tasks = await list_tasks(call.session, status, limit=MAX_LIST, undated_of=STUDIES)
+    if status == "open":
+        tasks = _next_steps(tasks)
     lines = [_line(t, today) for t in tasks]
     if status == "open":
         # De vieux retards ne cachent ni ce qui est a rendre aujourd'hui, ni un devoir sans date.
@@ -313,6 +333,10 @@ async def _move_summary(call: ToolCall, args: MoveIn) -> str:
     if reminder is not None:
         lines.append(reminder)
     lines += await _steps_lines(call, task, args.due_on)
+    if args.due_on > today and task.spread_from is not None:
+        lines.append("Révisions : réparties de nouveau, jusqu'à la veille")
+    elif args.due_on > today and may_be_an_exam(task):
+        lines.append(EXAM_SESSIONS)
     return "\n".join(lines)
 
 

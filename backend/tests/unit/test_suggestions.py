@@ -220,3 +220,19 @@ def test_the_hour_says_the_day_and_what_comes_before() -> None:
     assert followed([work], (work, 44 * 60)) == [
         ("TP", "Prévu le mercredi 25 novembre 2026 à 10 h.")
     ]
+
+
+def test_an_exam_of_the_day_counts_what_is_left_after_homework() -> None:
+    """Une heure reste sur huit : pas critique. Et meme critique, le devoir du jour passe devant :
+    il se rend, l'examen se passe (D-AQ)."""
+    exam = {"spread_from": TODAY, "subtasks": 8}
+    [alone] = ranked(task("Partiel", 0, 480, **exam, open_subtasks=1, open_minutes=60))
+    assert (alone.urgency.level, alone.urgency.minutes) == ("high", 60)
+    heavy = task(
+        "Partiel", 0, 480, spread_from=TODAY, subtasks=8, open_subtasks=8, open_minutes=480
+    )
+    found = ranked(heavy, task("DM", 0, 30))
+    assert [(s.task.title, s.urgency.level) for s in found] == [
+        ("DM", "high"),
+        ("Partiel", "critical"),
+    ]

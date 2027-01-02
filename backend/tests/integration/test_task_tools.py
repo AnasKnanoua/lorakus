@@ -49,12 +49,15 @@ def set_timezone(client: TestClient, name: str) -> None:
     assert client.put("/api/v1/account/timezone", json={"timezone": name}).status_code == 200
 
 
-def tasks(client: TestClient, status: str = "open") -> list[dict[str, Any]]:
+def tasks(client: TestClient, status: str = "open", *, whole: bool = False) -> list[dict[str, Any]]:
+    """Les taches et leurs etapes ; `whole` : sans les etapes."""
+
     async def _read() -> list[dict[str, Any]]:
         rows = await migrator_sql(
             "SELECT title, due_on, estimate_minutes, priority, source_kind, source_ref, status "
-            "FROM lorakus.core_tasks WHERE status = :status ORDER BY created_at",
-            {"status": status},
+            "FROM lorakus.core_tasks WHERE status = :status "
+            "AND (parent_id IS NULL OR NOT :whole) ORDER BY created_at",
+            {"status": status, "whole": whole},
         )
         keys = ("title", "due_on", "estimate", "priority", "source_kind", "source_ref", "status")
         return [dict(zip(keys, row, strict=True)) for row in rows]

@@ -89,7 +89,7 @@ async def task_urgency(session: AsyncSession, row: SignalRow, now: datetime) -> 
         return TaskUrgency(NORMAL, task, None, agenda, tz, today)
     due_end = day_bounds(task.due_on, tz)[1]
     return TaskUrgency(
-        assess(now, due_end, task.estimate_minutes, agenda), task, due_end, agenda, tz, today
+        assess(now, due_end, task.minutes_left, agenda), task, due_end, agenda, tz, today
     )
 
 
@@ -194,7 +194,7 @@ async def _promise(
             row.name not in NO_CARD_DELAY
             and task is not None
             and context.due_end is not None
-            and assess(moment, context.due_end, task.estimate_minutes, context.agenda).level
+            and assess(moment, context.due_end, task.minutes_left, context.agenda).level
             == "critical"
         )
         # Le plafond compte tout ; le budget, seulement ce qui y entre.
@@ -250,7 +250,7 @@ async def propose(
         now,
         row.expires_at,
         context.due_end,
-        context.task.estimate_minutes if context.task is not None else None,
+        context.task.minutes_left if context.task is not None else None,
         agenda,
         await get_frame(session, await current_day(session, now, tz)),
         [

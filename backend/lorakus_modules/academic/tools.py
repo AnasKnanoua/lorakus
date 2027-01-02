@@ -31,6 +31,7 @@ from lorakus.core.account.clock import local_today
 from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.service import MAX_ESTIMATE_MINUTES
+from lorakus.core.planning.spread import first_day, slots
 from lorakus.core.tools.inert import inert
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
 from lorakus_modules.academic.models import Course
@@ -54,11 +55,14 @@ from lorakus_modules.academic.service import (
     find_course,
     find_open_duplicate,
     give_date,
+    is_cut,
+    known_minutes,
     numbered_titles,
     same_name,
     task_title,
     undated,
 )
+from lorakus_modules.academic.sessions import minutes_of
 
 KindFr = Literal["devoir", "examen"]
 KIND: Final[dict[str, Literal["assignment", "exam"]]] = {"devoir": "assignment", "examen": "exam"}
@@ -100,7 +104,7 @@ class AddAssessmentIn(BaseModel):
         default=None,
         min_length=1,
         max_length=MAX_TITLE_CHARS,
-        description="Intitulé court, sans le nom du cours (ex. « TP 2 », « Partiel ») ; "
+        description="Intitulé court, sans le nom du cours (ex. « TP 2 », « Quiz », « Partiel ») ; "
         "absent si l'utilisateur n'en donne pas. S'il en a déjà un du même nom et que c'en est un "
         "autre : ce qui les distingue.",
     )
@@ -125,6 +129,7 @@ class AddAssessmentIn(BaseModel):
     # Poses par _freeze, jamais montres au modele : ce que la carte montre est ce qui sera fait.
     titles: SkipJsonSchema[list[str]] = []
     waiting: SkipJsonSchema[list[uuid.UUID]] = []  # notes sans date : ils la recoivent
+    sessions: SkipJsonSchema[list[int]] = []  # seances de revision posees pour chacun
 
 
 def _weight(value: float | None) -> Decimal | None:
@@ -165,8 +170,21 @@ async def _course(call: ToolCall, args: AddAssessmentIn) -> tuple[str | None, Co
 
 
 async def _freeze(call: ToolCall, args: AddAssessmentIn) -> AddAssessmentIn:
-    """Avant la carte : les titres a noter, ou les devoirs sans date qui recoivent la leur. Ce que
-    le modele aurait mis dans `titles` et `waiting` est remplace."""
+    """Avant la carte : ce qu'elle montre est ce qui sera fait. Ce que le modele aurait mis dans
+    `titles`, `waiting` et `sessions` est remplace."""
+    frozen = await _freeze_titles(call, args)
+    today = local_today(call.ports.clock(), await user_timezone(call.session))
+    try:
+        _, course = await _course(call, frozen)
+        receiving = await _receiving(call, frozen, course)
+    except AcademicError as error:
+        raise ToolError(str(error)) from None
+    sessions = await _sessions_of(call, frozen, receiving, today)
+    return frozen.model_copy(update={"sessions": sessions})
+
+
+async def _freeze_titles(call: ToolCall, args: AddAssessmentIn) -> AddAssessmentIn:
+    """Les titres a noter, ou les devoirs sans date qui recoivent la leur."""
     try:
         base = clean_title(args.title or DEFAULT_TITLE[args.kind])
         name, course = await _course(call, args)
@@ -211,6 +229,46 @@ async def _receiving(
     if any(wanted not in found or found[wanted].title != shown[wanted] for wanted in shown):
         raise AcademicError("Ce devoir a changé entre-temps : redemande-le.")
     return [found[wanted] for wanted in sorted(shown)]
+
+
+async def _sessions_of(
+    call: ToolCall, args: AddAssessmentIn, receiving: Sequence[AssessmentView], today: date
+) -> list[int]:
+    """Combien de seances le clic pose, pour chaque examen de la carte (D-AQ) ; 0 : celui-la n'en
+    recoit pas, sa tache est deja decoupee."""
+    if args.kind != "examen" or args.due_on is None or args.due_on <= today:
+        return []
+    known = {view.title: view for view in receiving}
+    counts: list[int] = []
+    for title in args.titles:
+        view = known.get(title)
+        if view is not None and await is_cut(call.session, view):
+            counts.append(0)
+            continue
+        minutes = args.estimate_minutes
+        if minutes is None and view is not None:
+            minutes = await known_minutes(call.session, view)
+        counts.append(len(minutes_of(title, minutes)))
+    return counts
+
+
+def _sessions_line(args: AddAssessmentIn, today: date) -> list[str]:
+    """Ce que le clic ajoute au plan : combien de seances, et des quand."""
+    counts = [count for count in args.sessions if count]
+    if args.due_on is None or not counts:
+        return []
+    due_on = args.due_on
+    first = min(slots(first_day(due_on, n, 0, today), due_on, n)[0] for n in counts)
+    near = {0: "d'aujourd'hui", 1: "de demain"}.get((first - today).days)
+    when = near or f"du {french_date(first).rsplit(' ', 1)[0]}"
+    size = "séance" if max(counts) == 1 else "séances"
+    many = str(min(counts)) if len(set(counts)) == 1 else f"{min(counts)} à {max(counts)}"
+    whose = ""
+    if len(counts) < len(args.titles):  # les autres sont deja decoupes
+        chosen = [t for t, n in zip(args.titles, args.sessions, strict=True) if n]
+        whose = f" pour {_named(chosen)}"
+    each = " chacun" if len(counts) > 1 else ""
+    return [f"Révisions{whose} : {many} {size}{each}, à partir {when}"]
 
 
 async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
@@ -278,6 +336,8 @@ async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
         by = " (estimation de Lorakus)" if args.estimate_by == "lorakus" else ""
         each = " chacun" if many else ""
         lines.append(f"Durée estimée : {duration(args.estimate_minutes)}{each}{by}")
+    if exam and args.due_on is not None:
+        lines += _sessions_line(args, today)
     if weight is not None:
         lines.append(f"Coefficient : {format_weight(weight)}")
     if others:
@@ -293,8 +353,11 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
     try:
         if not args.titles:  # une carte d'avant cette version
             raise AcademicError("Cette carte n'est plus valable : redemande-la.")
+        today = local_today(call.ports.clock(), await user_timezone(call.session))
         name, course = await _course(call, args)
         receiving = await _receiving(call, args, course)
+        if args.sessions != await _sessions_of(call, args, receiving, today):
+            raise AcademicError("Les révisions de cet examen ont changé : redemande-le.")
         if receiving and args.due_on is not None:
             for view in receiving:
                 await give_date(
@@ -305,6 +368,7 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
                     weight=_weight(args.weight),
                     estimate_minutes=args.estimate_minutes,
                     estimate_source=source,
+                    today=today,
                 )
             return {"message": "Date enregistrée.", "id": str(receiving[0].id)}
         if name is not None and course is None:
@@ -317,6 +381,7 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
                 _new(args, title),
                 source_ref=call.origin,
                 estimate_source=source,
+                today=today,
             )
             for title in args.titles
         ]

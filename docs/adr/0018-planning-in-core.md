@@ -177,3 +177,31 @@ Le jour est celui du **plan**, pas celui de la lecture : dans le plan de demain,
 **Écarté** : mettre aussi devant ce qui est à rendre demain (les retards n'avanceraient plus jamais, alors que la règle 2 protège déjà cette échéance quand la place manque).
 
 **Limite** : si Anas laisse un retard traîner et a chaque jour quelque chose à rendre, ce retard passe toujours en second. Il reste compté et nommé.
+
+## Amendement du 2027-01-02 (D-AQ) : les révisions d'un examen se répartissent jusqu'à la veille
+
+**Défaut** : un examen comptait pour une seule tâche d'1 h, rappelée trois jours avant. Anas veut réviser plusieurs jours ou semaines à l'avance, sans qu'on lui demande quand.
+
+**Les séances sont des étapes de la tâche de l'examen**, sans date propre. Le Core garde un seul fait de plus, `core_tasks.spread_from` : le premier jour de la répartition. `core/planning/spread.py`, des fonctions pures, calcule le reste à chaque lecture.
+
+- **Jours visés** : une séance tous les deux jours, **la dernière toujours la veille**. 2 séances : 3 jours avant et la veille ; 4 : 7, 5, 3 et 1 ; 8 : 15, 13, 11, 9, 7, 5, 3 et 1. Moins de temps : plus serré, puis plusieurs le même jour.
+- **Part du jour** : les séances visées jusqu'à ce jour, moins celles déjà faites. Au plus le reste divisé par les jours qui restent : une semaine sans rien se rattrape à deux par jour, pas en une journée.
+- **Manquée** : elle reste à faire le lendemain, **jamais « en retard »**. **Faite en avance** : la suivante saute son jour, jamais la dernière.
+- **Le jour même** : une au plus, pour relire. Après l'examen : plus rien.
+- **Nouvelle date ou nouvelle durée** : le premier jour est recalculé, ce qui est fait le reste.
+- **Les heures** restent celles du planificateur, dans le temps libre. Ce qui est à rendre ce jour-là passe devant ; de vieux retards ne prennent pas la place des séances du jour.
+- L'urgence compte les séances qui restent, pas la durée entière de l'examen. Le jour de l'examen, ce qui est à rendre ce jour-là passe avant une séance qui reste.
+- La limite de 200 tâches lues ne coupe jamais les étapes d'une tâche lue : il en manquerait dans le plan sans que rien ne le dise.
+- « C'est l'heure » et « Quoi faire ? » ne parlent que des séances du jour ; le soir, du plan de demain. Le rappel des trois jours reste tant qu'il en manque une.
+
+**Combien** (`academic/sessions.py`) : la durée qu'Anas donne, en séances d'1 h ; sinon, d'après le titre, 2 pour un quiz ou une interro, 8 pour un partiel ou un final, 4 pour le reste. **C'est un choix, pas une mesure** : aucune donnée ne le justifie encore, et donner une durée à l'examen le corrige. Le coefficient ne sert pas : son échelle change d'un cours à l'autre.
+
+**Approches comparées** : des règles suffisent et se vérifient jour par jour ; un modèle appris n'a aucune donnée ; un modèle de langage n'a pas à décider d'un calendrier (D-M).
+
+**Écarté** :
+
+- une date par séance : chaque séance manquée deviendrait un retard, et tout changement les réécrirait ;
+- « reste divisé par les jours qui restent, arrondi au-dessus » seul : une séance chaque jour dès le début, tout fini trop tôt, et rien les derniers jours ;
+- des séances pour un devoir : il a déjà ses étapes, s'il les demande.
+
+Les étapes qu'Anas a déjà faites lui-même ne sont pas remplacées, seulement réparties.

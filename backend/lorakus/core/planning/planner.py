@@ -17,7 +17,8 @@ Regles, dans l'ordre ou elles s'appliquent :
 3. **Quelles taches** : les taches ouvertes qui n'ont pas ete decoupees (on travaille sur
    les etapes, pas sur leur titre ; une tache dont toutes les etapes sont faites n'est pas
    reproposee, il reste a la marquer terminee). Une sous-tache sans echeance prend celle de
-   sa tache.
+   sa tache. Une tache dont les etapes se repartissent (les seances de revision d'un examen,
+   spread.py) ne propose que celles de ce jour-la.
 4. **Duree** : la duree estimee, sinon 1 h supposee, comme pour les rappels. Les taches dont
    la duree est supposee sont aussi rendues a part, pour que Lorakus le dise.
 5. **Ordre** : ce qui est a rendre ce jour-la d'abord, meme avant les retards : il est encore
@@ -42,15 +43,14 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Final
 
 from lorakus.core.planning.days import DayFrame
-from lorakus.core.planning.service import AgendaView, TaskView
+from lorakus.core.planning.service import ASSUMED_MINUTES, AgendaView, TaskView
+from lorakus.core.planning.spread import share_of, steps_for
 
 GRID_MINUTES: Final = 15
 MIN_SLOT_MINUTES: Final = 15
 MIN_BLOCK_MINUTES: Final = 30
 MAX_BLOCK_MINUTES: Final = 60
 BREAK_MINUTES: Final = 15
-# Duree supposee d'une tache sans estimation : la meme pour le plan et pour les rappels.
-ASSUMED_MINUTES: Final = 60
 
 
 @dataclass(frozen=True)
@@ -73,6 +73,7 @@ class Candidate:
     due_on: date | None  # la sienne, sinon celle de sa tache parente
     minutes: int
     assumed: bool = False  # aucune duree estimee : ASSUMED_MINUTES comptees
+    today: bool = False  # la part de ce jour d'une tache repartie : elle compte en entier
 
 
 @dataclass(frozen=True)
@@ -174,23 +175,35 @@ def candidates(tasks: Sequence[TaskView], day: date | None = None) -> list[Candi
     """Taches a placer, dans l'ordre de placement (regles 3 a 5). `day` : le jour du plan, dont
     les echeances passent devant ; None : aucun jour, les echeances dans l'ordre des dates."""
     by_id = {task.id: task for task in tasks}
+    steps: dict[uuid.UUID, list[TaskView]] = {}
+    for task in tasks:
+        if task.parent_id is not None and task.status == "open":
+            steps.setdefault(task.parent_id, []).append(task)
+    later = {step.id for mine in steps.values() for step in mine}  # les etapes d'un autre jour
+    for whole, mine in steps.items():
+        kept = steps_for(by_id[whole], mine, day) if whole in by_id else mine
+        later -= {step.id for step in kept}
     chosen: list[Candidate] = []
     for task in tasks:
-        if task.status != "open" or task.subtasks > 0:
+        if task.status != "open" or task.subtasks > 0 or task.id in later:
             continue
         parent = by_id.get(task.parent_id) if task.parent_id is not None else None
         due_on = task.due_on if task.due_on is not None else (parent.due_on if parent else None)
         minutes = task.estimate_minutes
-        chosen.append(Candidate(task, due_on, minutes or ASSUMED_MINUTES, assumed=not minutes))
+        spread = parent is not None and share_of(parent, day) is not None
+        chosen.append(
+            Candidate(task, due_on, minutes or ASSUMED_MINUTES, assumed=not minutes, today=spread)
+        )
 
-    def key(c: Candidate) -> tuple[bool, date, int, int, datetime, str, int, datetime, str]:
+    def key(c: Candidate) -> tuple[bool, bool, date, int, int, datetime, str, int, datetime, str]:
         # Les etapes d'une meme tache restent ensemble et dans leur ordre (decoupage, PR 50) :
         # entre elles, ni la plus courte ni la plus ancienne d'abord, mais leur rang.
         parent = by_id.get(c.task.parent_id) if c.task.parent_id is not None else None
         group = parent if parent is not None else c.task
-        size = (parent.estimate_minutes or 0) if parent is not None else c.minutes
+        size = (parent.minutes_left or 0) if parent is not None else c.minutes
         return (
             day is None or c.due_on != day,  # a rendre ce jour-la : devant les retards
+            c.today and c.due_on == day,  # un examen se passe, un devoir se rend : lui d'abord
             c.due_on or date.max,  # sans echeance : a la fin
             group.priority,  # une etape a la priorite de sa tache
             size,
@@ -242,9 +255,10 @@ def pressing(candidate: Candidate, day: date) -> bool:
 
 def owed(ordered: Sequence[Candidate], day: date) -> int:
     """Minutes a faire ce jour-la pour que les echeances a venir restent tenables : ce qui
-    presse en entier et, pour chaque echeance, le travail a rendre d'ici la divise par les
-    jours qui restent (au quart d'heure superieur). Les retards n'en font pas partie."""
-    wanted = sum(c.minutes for c in ordered if pressing(c, day))
+    presse et les seances de ce jour-la en entier et, pour chaque echeance, le travail a rendre
+    d'ici la divise par les jours qui restent (au quart d'heure superieur). Les retards n'en font
+    pas partie."""
+    wanted = sum(c.minutes for c in ordered if pressing(c, day) or c.today)
     ahead = [(c.due_on, c.minutes) for c in ordered if c.due_on is not None and c.due_on >= day]
     total = 0
     for due, minutes in sorted(ahead):

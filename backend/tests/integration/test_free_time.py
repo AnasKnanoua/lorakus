@@ -46,6 +46,7 @@ from test_task_tools import confirm, owner_id, seed, set_timezone
 
 from lorakus.api.routes import planning as planning_route
 from lorakus.core.planning.days import day_off, set_frame
+from lorakus.core.planning.models import Task
 from lorakus.core.planning.service import (
     NewTask,
     add_task,
@@ -54,6 +55,7 @@ from lorakus.core.planning.service import (
     hold_due_dates,
     reopen_task,
 )
+from lorakus.core.planning.spread import first_day
 from lorakus.core.signals.dispatch import TelegramChannel, dispatch_due
 from lorakus.core.signals.free_time import choose, invite, invite_due
 from lorakus.core.signals.models import SignalRow
@@ -350,6 +352,22 @@ def test_the_only_task_is_proposed_once_a_day() -> None:
     send(at(10))
     assert verdicts(at(14), at(20, 30)) == ["nothing"] * 2
     assert verdicts(at(10, 0, TUESDAY)) == ["Lecture"]
+
+
+def test_a_revision_session_is_not_proposed_before_its_day() -> None:
+    """Rien a faire lundi, une seance mardi : lundi reste silencieux (D-AQ)."""
+    exam = task("Partiel", FRIDAY)
+
+    async def cut(session: Any, user: uuid.UUID) -> None:
+        for n in (1, 2):
+            step = NewTask(f"Séance {n}", None, 60, parent_id=exam, step_number=n)
+            await add_task(session, user, step)
+        row = await session.get(Task, exam)
+        row.spread_from = first_day(FRIDAY, 2, 0, MONDAY)
+
+    seed(cut)
+    assert verdicts(at(10), at(16)) == ["nothing"] * 2
+    assert verdicts(at(10, 0, TUESDAY)) == ["Partiel"]
 
 
 def test_a_step_names_the_whole_and_where_to_begin(owner: TestClient) -> None:

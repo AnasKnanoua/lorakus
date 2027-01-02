@@ -76,7 +76,39 @@ def test_an_estimate_by_lorakus_is_shown_as_estimated() -> None:
     assert personal.facts[0].source == "Tâches"
 
 
+def test_an_exam_says_how_many_sessions_are_left() -> None:
+    """Jamais « pas commencé » quand une seance est faite (D-AQ)."""
+    spread = {"title": "Maths : Contrôle", "spread_from": TODAY, "subtasks": 4, "open_minutes": 60}
+    for left, said, done in (
+        (4, "4 séances", "0 séance faite"),
+        (3, "3 séances", "1 séance faite"),
+        (1, "1 séance", "3 séances faites"),
+    ):
+        exam = task(**spread, open_subtasks=left)
+        assert not started(exam)
+        signal = draft(exam, date(2026, 11, 26), TODAY, NOW, END)
+        rest = f"Il reste {said} de révision sur 4."
+        assert signal.title == "Examen dans 3 jours"
+        assert signal.body == f"Maths : Contrôle · jeudi 26 novembre 2026. {rest}"
+        assert signal.firm_body == (
+            f"« Maths : Contrôle » : dans 3 jours (jeudi 26 novembre 2026). {rest}"
+        )
+        assert signal.facts[2].value == f"{done} sur 4"
+        assert (signal.facts[3].label, signal.facts[3].value) == ("Travail restant", "1 h")
+    assert started(task(**spread, open_subtasks=0))
+
+
 def test_a_task_is_started_once_a_step_is_done() -> None:
     assert not started(task())
     assert not started(task(subtasks=3, open_subtasks=3))
     assert started(task(subtasks=3, open_subtasks=2))
+
+
+def test_an_exam_whose_sessions_are_all_gone_keeps_its_duration() -> None:
+    """Seances toutes supprimees dans le chat : jamais « environ 0 min »."""
+    bare = task(spread_from=TODAY, estimate_minutes=240)
+    signal = draft(bare, date(2026, 11, 26), TODAY, NOW, END)
+    assert bare.minutes_left == 240
+    assert signal.title == "À rendre dans 3 jours"
+    assert (signal.firm_body or "").endswith("Il te faut environ 4 h.")
+    assert (signal.facts[-1].label, signal.facts[-1].value) == ("Durée estimée", "4 h")

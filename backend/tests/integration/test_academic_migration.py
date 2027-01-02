@@ -128,7 +128,9 @@ def test_twin_courses_are_joined_and_no_homework_is_lost() -> None:
     guards = _guards()
     _alembic("downgrade", BEFORE)
     try:
-        assert _guards() == guards
+        # Seule la regle de la colonne ajoutee ensuite (academic_0004) part avec elle.
+        later = "acad_assessments.ck_acad_assessments_sessions"
+        assert _guards() == [guard for guard in guards if guard[0] != later]
         anas, other = _user("a@example.com"), _user("b@example.com")
         dashed = _course(anas, "CSEC-504", 3)
         kept = _course(anas, "CSEC 504", 1)

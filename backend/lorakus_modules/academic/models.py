@@ -75,6 +75,8 @@ class Assessment(Base):
     due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     weight: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     estimate_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Ses seances de revision (D-AQ) : « auto » ou « own » ; nul pour un devoir.
+    sessions: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(Text, server_default="open")
     # Provenance (ADR 0015) : saisie dans la page, ou carte confirmee d'une conversation.
     source_kind: Mapped[str] = mapped_column(Text)

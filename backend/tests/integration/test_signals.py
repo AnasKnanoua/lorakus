@@ -11,6 +11,7 @@ import asyncio
 import os
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, cast
 from zoneinfo import ZoneInfo
@@ -30,12 +31,13 @@ from test_task_tools import seed, set_timezone
 from lorakus.api.routes import notifications as notifications_route
 from lorakus.core.identity.passwords import HASHER
 from lorakus.core.planning.days import build_frame, set_frame
+from lorakus.core.planning.models import Task
 from lorakus.core.planning.service import NewTask, add_task, complete_task
 from lorakus.core.signals import dispatch as dispatch_module
 from lorakus.core.signals.dispatch import dispatch_due
 from lorakus.core.signals.models import PushSubscriptionRow
 from lorakus.core.signals.policy import DAILY_PUSH_BUDGET
-from lorakus.core.signals.service import SignalDraft, emit
+from lorakus.core.signals.service import SignalDraft, emit, reword, withdraw
 from lorakus.core.signals.webpush import VapidKeys, b64url
 from lorakus.db.database import Database
 from lorakus.settings import get_settings
@@ -726,3 +728,116 @@ def test_a_crashing_signal_is_counted_and_does_not_block_the_others(
         assert (
             REGISTRY.get_sample_value("lorakus_push_sent_total", {"outcome": outcome}) is not None
         )
+
+
+def test_an_exam_reminder_counts_the_sessions_left(owner: TestClient, vapid: VapidKeys) -> None:
+    """Le texte suit chaque seance faite ; toujours une seule notification (D-AQ)."""
+    whole = task("Maths : Contrôle", THURSDAY, 180)
+
+    async def cut(session: Any, user: uuid.UUID) -> list[uuid.UUID]:
+        row = await session.get(Task, whole)
+        row.spread_from = MONDAY
+        return [
+            (
+                await add_task(
+                    session, user, NewTask(f"Séance {n}", None, 60, parent_id=whole, step_number=n)
+                )
+            ).id
+            for n in (1, 2, 3)
+        ]
+
+    first, second, third = seed(cut)
+
+    def finish(step: uuid.UUID, moment: datetime) -> None:
+        async def done(session: Any, user: uuid.UUID) -> None:
+            await complete_task(session, user, step, moment)
+
+        seed(done)
+
+    pusher = FakePusher()
+    add_device(owner)
+    assert watch(at(8))["emitted"] == 1
+    dispatch(at(8, 11), pusher)
+    [card] = cards(owner, at(8, 15))
+    assert card["title"] == "Examen dans 3 jours"
+    assert card["body"].endswith("Il reste 3 séances de révision sur 3.")
+    finish(first, at(18))
+    assert watch(at(18, 10)) == {"users": 1, "emitted": 0, "withdrawn": 0, "crashed": 0}
+    [same] = cards(owner, at(18, 15))
+    assert same["id"] == card["id"]
+    assert same["body"].endswith("Il reste 2 séances de révision sur 3.")
+    # Le lendemain, la notification dit le jour et le compte de ce moment-la.
+    watch(at(9, 0, TUESDAY))
+    dispatch(at(9, 1, TUESDAY), pusher)
+    [(_, payload, _)] = pusher.sent
+    assert payload["title"] == "Examen dans 2 jours"
+    assert payload["body"] == (
+        "« Maths : Contrôle » : dans 2 jours (jeudi 26 novembre 2026). "
+        "Il reste 2 séances de révision sur 3."
+    )
+    finish(second, at(10, 0, TUESDAY))
+    watch(at(10, 10, TUESDAY))
+    dispatch(at(10, 11, TUESDAY), pusher)
+    assert len(pusher.sent) == 1
+    finish(third, at(11, 0, TUESDAY))
+    assert watch(at(11, 10, TUESDAY))["withdrawn"] == 1
+    assert cards(owner, at(11, 15, TUESDAY)) == []
+
+
+def test_an_exam_corrected_to_homework_changes_its_reminder(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Plus de seances : le rappel deja la ne parle plus de revisions."""
+    whole = task("Maths : Contrôle", THURSDAY, 180)
+
+    async def cut(session: Any, user: uuid.UUID) -> uuid.UUID:
+        row = await session.get(Task, whole)
+        row.spread_from = MONDAY
+        new = NewTask("Séance 1", None, 60, parent_id=whole, step_number=1)
+        return (await add_task(session, user, new)).id
+
+    step = seed(cut)
+    add_device(owner)
+    assert watch(at(8))["emitted"] == 1
+    dispatch(at(8, 11), FakePusher())
+    assert cards(owner, at(8, 15))[0]["title"] == "Examen dans 3 jours"
+
+    async def homework(session: Any, user: uuid.UUID) -> None:
+        await session.delete(await session.get(Task, step))
+        (await session.get(Task, whole)).spread_from = None
+
+    seed(homework)
+    assert watch(at(9))["emitted"] == 0
+    [card] = cards(owner, at(9, 15))
+    assert card["title"] == "À rendre dans 3 jours"
+    assert card["body"].endswith("Pas encore commencé.")
+    # Un rappel ordinaire garde son texte d'un jour a l'autre, comme avant.
+    watch(at(9, 0, TUESDAY))
+    assert cards(owner, at(9, 15, TUESDAY))[0]["title"] == "À rendre dans 3 jours"
+
+
+def test_the_text_of_a_withdrawn_reminder_never_changes(owner: TestClient) -> None:
+    """Ce qui a ete dit reste ce qui a ete dit."""
+    first = SignalDraft(
+        name="focus.deadline_soon",
+        kind="scheduled",
+        strength=0.5,
+        data_class="personal",
+        dedup_key="focus.deadline_soon:essai",
+        title="Examen dans 3 jours",
+        body="Il reste 3 séances.",
+        rule="Essai.",
+        url="/today",
+        not_before=at(8),
+        expires_at=at(20),
+    )
+    second = replace(first, body="Il reste 2 séances.")
+
+    async def write(session: Any, user: uuid.UUID) -> list[bool]:
+        await emit(session, user, "focus", first)
+        same = await reword(session, "focus", first)
+        changed = await reword(session, "focus", second)
+        await withdraw(session, "focus", first.dedup_key, "no_longer_due")
+        return [same, changed, await reword(session, "focus", first)]
+
+    assert seed(write) == [False, True, False]
