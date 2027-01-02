@@ -7,7 +7,7 @@
   meme si plusieurs examens commencent. Un examen note ce jour-la n'en donne pas : sa carte vient
   de le dire. A trois jours ou moins non plus : le rappel d'echeance le dit deja. Retiree si les
   seances partent, si la date change ou si une seance est faite. Une journee acceptee qui les
-  place deja : la carte seulement, « C'est l'heure » previent (`starts.all_planned`).
+  place deja : la carte seulement, « C'est l'heure » previent (`starts.planned_until`).
 """
 
 import uuid

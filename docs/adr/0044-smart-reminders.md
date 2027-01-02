@@ -450,7 +450,7 @@ Essayé avec le code de `7a0fd39` sur le schéma 0023, une proposition en attent
 - **Jamais sur Telegram** (`WEB_PUSH_ONLY`) : demande d'Anas, rien de nouveau là-bas.
 - **Retirée** si les séances partent, si la date change, si l'examen est supprimé ou dès qu'une séance est faite. Après 20 h, elle ne part plus.
 - **Aucune** pour un examen noté le jour même : sa carte vient de le dire.
-- **Aucune** si la journée acceptée annonce déjà, ce jour-là, tous les examens qui commencent : « C'est l'heure » part à l'heure de la séance, et la carte reste. Le signal nomme ses tâches (`tasks_ref`), la politique répond `planned_today`. Si la journée est acceptée après 9 h, ou ne place qu'un examen sur deux, les deux notifications partent.
+- **Aucune** si la journée acceptée annonce déjà, ce jour-là, tous les examens qui commencent : « C'est l'heure » part à l'heure de la séance, et la carte reste. Le signal nomme ses tâches (`tasks_ref`), la politique répond `planned_today`. **Tant qu'une annonce est à venir, rien n'est définitif** : le signal est revu au plus une heure après, et dix minutes après l'heure de chaque séance. Si une annonce tombe (agenda pris, journée effacée, worker arrêté), la notification du premier jour part alors, même le soir : mieux vaut tard que jamais. Journée acceptée après 9 h, un examen sur deux placé, ou plus de cinq examens le même jour (le sujet d'un signal tient en 200 caractères) : les deux notifications partent.
 - **Aucune** à trois jours ou moins de l'examen : le rappel d'échéance part ces jours-là et dit combien de séances il reste. Deux notifications pour le même examen n'apprendraient rien.
 
 9 h et 20 h sont des choix, pas des mesures. Aucun modèle de langage dans cette décision (D-M).

@@ -58,7 +58,7 @@ from lorakus.core.signals.policy import (
 )
 from lorakus.core.signals.postpone import lock_budget, promised, pushes_between, task_urgency
 from lorakus.core.signals.service import open_tasks_among, task_ref
-from lorakus.core.signals.starts import all_planned, refresh, told_at
+from lorakus.core.signals.starts import planned_until, refresh, told_at
 from lorakus.core.signals.webpush import VapidKeys, check_endpoint, encrypt
 from lorakus.core.telegram.service import notify_chat
 from lorakus.db.database import Database
@@ -244,7 +244,7 @@ async def _surroundings(
         start_told_at=None
         if row.name in STARTERS
         else await told_at(session, row, now - SAME_MOMENT, starts=True),
-        start_planned=await all_planned(session, row, now),
+        planned_until=await planned_until(session, row, now),
     )
 
 

@@ -30,7 +30,7 @@ from test_exam_sessions import (
 )
 from test_homework_without_date import Chat
 from test_planned_starts import STARTS, accept
-from test_signals import FakePusher, add_device, cards, dispatch, run
+from test_signals import FakePusher, add_device, cards, dispatch, lesson, run
 from test_task_tools import confirm, seed
 from test_telegram import CHAT, FakeBot, PollState, channel, link
 from test_today import DAY, at
@@ -39,6 +39,7 @@ from lorakus.core.planning import service as planning
 from lorakus.core.planning.models import Task
 from lorakus.core.planning.service import NewTask, add_task
 from lorakus.core.signals.dispatch import dispatch_due
+from lorakus.core.signals.models import PLANNED_START, SignalRow
 from lorakus_modules.academic.models import Assessment
 from lorakus_modules.academic.service import TASKS, list_assessments, plan_sessions, revisions
 from lorakus_modules.academic.watch import announce_all, equip_all
@@ -495,6 +496,78 @@ def test_an_accepted_day_that_places_them_speaks_alone(
             assert "2 examens à réviser dès aujourd'hui" in [c["title"] for c in cards(owner, now)]
     sent = [payload["title"] for _, payload, _ in pusher.sent]
     assert sorted(sent) == sorted(told)
+
+
+@pytest.mark.parametrize(
+    ("how", "told"),
+    [
+        ("agenda", ["15:40 2 examens à réviser dès aujourd'hui"]),
+        ("effacée", ["10:00 2 examens à réviser dès aujourd'hui"]),
+        # Une seule est tombee : l'autre garde son heure.
+        (
+            "panne",
+            [
+                "16:00 2 examens à réviser dès aujourd'hui",
+                "16:45 C'est l'heure : Chimie : Contrôle",
+            ],
+        ),
+        ("coupées", ["09:00 2 examens à réviser dès aujourd'hui"]),
+        ("commencés", []),
+    ],
+)
+def test_an_hour_that_falls_gives_the_first_day_back(
+    owner: TestClient, chat: Chat, vapid: Any, how: str, told: list[str]
+) -> None:
+    """Deux seances prevues a 15 h 30 et 16 h 45. Si leurs annonces tombent apres 9 h, la
+    notification du premier jour part : jamais aucune des deux."""
+    add_device(owner)
+    pusher = FakePusher()
+    for name in ("Maths", "Chimie"):
+        chat.note(course=name, kind="examen", title="Contrôle", due_on=on(9))
+    noted_before()
+    accept(owner, at(8, 30, FIRST), "15:30", "18:30")
+
+    async def started(session: Any, _: uuid.UUID) -> None:
+        await session.execute(
+            update(SignalRow)
+            .where(SignalRow.name == PLANNED_START)
+            .values(status="withdrawn", outcome="started", next_check_at=None)
+        )
+
+    if how == "commencés":
+        seed(started)
+    if how == "coupées":
+        assert owner.put(STARTS, json={"enabled": False}).status_code == 200
+    sent: list[str] = []
+    for minute in range(0, 600, 5):
+        now = at(9, 0, FIRST) + timedelta(minutes=minute)
+        if how == "panne" and at(14, 55, FIRST) <= now < at(16, 0, FIRST):
+            continue  # worker arrete
+        before = len(pusher.sent)
+        announce(now)
+        dispatch(now, pusher)
+        hour = now - at(0, 0, FIRST)
+        sent += [f"{hour!s:0>8}"[:5] + f" {p['title']}" for _, p, _ in pusher.sent[before:]]
+        if minute == 0 and how == "agenda":
+            lesson(at(14, 30, FIRST), at(18, 30, FIRST))
+        if minute == 0 and how == "effacée":
+            assert owner.delete(f"/api/v1/planning/days/{FIRST}").status_code == 204
+    assert sent == told
+
+
+def test_six_exams_the_same_day_are_still_announced(
+    owner: TestClient, chat: Chat, vapid: Any
+) -> None:
+    """Six identifiants ne tiennent pas dans le sujet d'un signal : il s'en passe."""
+    add_device(owner)
+    pusher = FakePusher()
+    for name in ("Maths", "Chimie", "Anglais", "Droit", "Physique", "Histoire"):
+        chat.note(course=name, kind="examen", title="Contrôle", due_on=on(9))
+    noted_before()
+    assert announce(at(9, 0, FIRST))["crashed"] == 0
+    dispatch(at(9, 1, FIRST), pusher)
+    [(_, payload, _)] = pusher.sent
+    assert payload["title"] == "6 examens à réviser dès aujourd'hui"
 
 
 def test_two_exams_the_same_day_one_notification(owner: TestClient, chat: Chat, vapid: Any) -> None:

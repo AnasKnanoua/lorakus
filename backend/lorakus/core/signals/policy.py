@@ -122,8 +122,9 @@ class Surroundings:
     # Pour un autre rappel : quand l'annonce de la meme tache est partie, il y a moins de
     # SAME_MOMENT.
     start_told_at: datetime | None = None
-    # Pour le premier jour des revisions : la journee acceptee annonce deja ces examens.
-    start_planned: bool = False
+    # Pour le premier jour des revisions : la journee acceptee annonce ces examens ; quand
+    # regarder de nouveau, ou maintenant si tout est annonce (starts.planned_until).
+    planned_until: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -210,8 +211,12 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     if around.start_told_at is not None and not postponed:
         return _wait("same_task", around.start_told_at + SAME_MOMENT, signal)
     #    La journee acceptee annonce deja ces seances, a leur heure : la carte suffit.
-    if around.start_planned and not postponed:
-        return Decision("done", "planned_today")
+    #    Tant qu'une annonce est a venir, elle peut tomber : regarder de nouveau.
+    if around.planned_until is not None and not postponed:
+        if around.planned_until <= now:
+            return Decision("done", "planned_today")
+        again = min(around.planned_until, now + PENDING_RECHECK)
+        return _wait("planned_today", again, signal)
     critical = level == "critical" and not chosen_time
     # 9. Plafond de surete, puis budget du jour (une urgence critique ou ON_TIME le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:

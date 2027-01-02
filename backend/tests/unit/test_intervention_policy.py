@@ -24,6 +24,7 @@ from lorakus.core.signals.policy import (
     NO_CARD_DELAY,
     ON_TIME,
     PENDING_RECHECK,
+    REVISION_START,
     SAME_MOMENT,
     START_LATE,
     TEST_SIGNAL,
@@ -411,7 +412,7 @@ def test_the_policy_is_told_nothing_about_sleep_activity_or_classes() -> None:
         "told",
         "start_told_at",
         # Premier jour des revisions (D-AQ) : la journee acceptee les annonce deja.
-        "start_planned",
+        "planned_until",
     }
 
 
@@ -505,3 +506,16 @@ def test_simulated_weeks_never_break_a_rule(seed: int) -> None:
                 done[i] = True
         now += timedelta(minutes=5)
     assert len(sent) == len(set(sent))
+
+
+def test_the_first_day_waits_while_the_plan_still_has_to_speak() -> None:
+    card = replace(CARD, name=REVISION_START)
+    soon, far = LATER + timedelta(minutes=20), LATER + timedelta(hours=5)
+    assert decide(card, around(), LATER).action == "push"
+    for until, again in ((soon, soon), (far, LATER + PENDING_RECHECK)):
+        planned = replace(around(), planned_until=until)
+        assert decide(card, planned, LATER) == Decision("wait", "planned_today", again)
+    told = replace(around(), planned_until=LATER)
+    assert decide(card, told, LATER) == Decision("done", "planned_today")
+    later = replace(card, snoozed_until=at(12))  # « Plus tard » : une heure promise
+    assert decide(later, told, LATER) == Decision("push", "postponed_due")
