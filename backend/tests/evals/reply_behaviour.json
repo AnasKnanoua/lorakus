@@ -1509,7 +1509,9 @@
         {
           "id": "11111111-1111-4111-8111-000000000300",
           "texte": "Boire de l'eau",
-          "quand": "aujourd'hui, mercredi 18 novembre 2026, à 16:05"
+          "quand": "aujourd'hui, mercredi 18 novembre 2026, à 16:05",
+          "repoussé": true,
+          "prévu d'abord": "aujourd'hui, mercredi 18 novembre 2026, à 10:15"
         }
       ],
       "message": "Je viens de repousser mes rappels, ils reviennent quand ?",

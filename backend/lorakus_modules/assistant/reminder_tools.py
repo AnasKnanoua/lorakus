@@ -149,8 +149,9 @@ def _fitting(found: dict[str, Any], key: str, lines: list[dict[str, Any]]) -> li
 
 async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
     """Les rappels ouverts, puis ceux demandes encore a venir, le plus proche d'abord. Un rappel
-    demande puis repousse n'est montre que dans les seconds, a sa nouvelle heure. Les reguliers
-    (la révision) n'ont pas d'identifiant : le chat ne les change pas."""
+    demande puis repousse n'est montre que dans les seconds, a sa nouvelle heure, avec celle qui
+    etait demandee. Les reguliers (la révision) n'ont pas d'identifiant : le chat ne les
+    change pas."""
     now = call.ports.clock()
     pending = await upcoming(call.session, now)
     views = await answerable(call.session, now, {r.id for r in pending})
@@ -185,6 +186,16 @@ async def _list(call: ToolCall, _: NoArgs) -> dict[str, Any]:
                 "id": str(r.id),
                 "texte": inert(r.text),
                 "quand": spoken(r.at, now, tz),
+                **(
+                    {"repoussé": True, "prévu d'abord": spoken(r.postponed_from, now, tz)}
+                    if r.postponed_from
+                    else {}
+                ),
+                **(
+                    {"revient dans Ma journée": spoken(r.card_at, now, tz)}
+                    if r.card_at and r.card_at > now
+                    else {}
+                ),
                 **({"notification": f"aucune : {r.silent}"} if r.silent else {}),
             }
             for r in pending[:MAX_UPCOMING]
