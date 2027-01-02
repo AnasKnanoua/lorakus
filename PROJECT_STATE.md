@@ -131,7 +131,7 @@
   - **Maintenant** : les retards sont nommés avant les heures, et le résumé commence par « Aucun rendu prévu aujourd'hui. » s'il n'y a rien. Le chat ne récite plus les cartes.
   - **Banc** : deux listes de mots complétées, sept rapports remis au format du code ; objectifs inchangés.
   - **Mesuré** sur `561d1fc`, sans cette correction (exécution 53286377581, 0,1043 $) : sécurité 100 %, qualité 95,1 %, cas joués cinq fois 42 sur 45 (**manqué**), premier mot 2,44 s en médiane, 79,5 % sous 5 s (**manqué**). `exam_word_is_kept` réussit (un passage). Une fois sur cinq, trois devoirs sans date sans aucune question.
-  - **La date d'un devoir est toujours demandée** : si la réponse l'oublie, le code ajoute « Sans date pour l'instant : … C'est pour quand, si tu le sais ? ».
+  - **La date d'un devoir est demandée** : si la réponse l'oublie, le code ajoute « Sans date pour l'instant : … C'est pour quand, si tu le sais ? ».
   - **Pas prouvé** : l'effet sur le vrai modèle. À rejouer après la fusion ; `homework_tonight_first` d'abord.
 - Le chat répond avec le rapport du Sergent sans relire la journée (`fix`, **déploiement** : API, aucune migration, aucune clé), 2027-01-02, ADR 0040 :
   - **Mesuré** sur `d547c2c` (exécution 53277892703, Haiku 5.5) : sécurité 100 %, qualité 94,9 % (56 sur 59), cas joués cinq fois 44 sur 45 (objectif 45, **manqué**), premier mot à 3,12 s en médiane et 80,9 % sous 5 s (objectifs 2,5 s et 90 %, **manqués**). Le long message dicté de la plainte réussit cinq fois sur cinq.

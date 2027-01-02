@@ -1242,6 +1242,8 @@ class AssistantService:
         if outcome.confirmation_id is None:
             counters.acted += spec.risk == "button"
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)
+        if outcome.undated is not None:
+            counters.undated.append(outcome.undated)
         if outcome.already_pending:
             counters.waiting += 1
             return ALREADY_PENDING_FOR_MODEL, False, None
@@ -1249,8 +1251,6 @@ class AssistantService:
             return _for_model({"erreur": "action impossible a decrire"}), True, None
         counters.cards += 1
         counters.proposed.add(asked)
-        if outcome.undated is not None:
-            counters.undated.append(outcome.undated)
         card = Card(
             confirmation_id=outcome.confirmation_id,
             tool=spec.name,

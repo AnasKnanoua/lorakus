@@ -213,6 +213,7 @@ class ToolRuntime:
                 validated = await tool.freeze(context, validated)
             arguments = validated.model_dump(mode="json")
             summary = _clean_summary(await tool.summary(context, validated))
+            undated = tool.undated(validated) if tool.undated is not None else None
             waiting = (
                 await session.execute(
                     select(ToolConfirmation.id, ToolConfirmation.expires_at)
@@ -236,6 +237,7 @@ class ToolRuntime:
                     summary=summary,
                     expires_at=waiting.expires_at,
                     already_pending=True,
+                    undated=undated,
                 )
             await session.execute(
                 insert(ToolConfirmation).values(
@@ -254,7 +256,7 @@ class ToolRuntime:
             risk=tool.risk,
             summary=summary,
             expires_at=expires_at,
-            undated=tool.undated(validated) if tool.undated is not None else None,
+            undated=undated,
         )
 
     async def needs_identity_proof(self, user_id: uuid.UUID, confirmation_id: uuid.UUID) -> bool:

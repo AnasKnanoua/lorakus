@@ -165,7 +165,9 @@ def undated_label(args: AddAssessmentIn) -> str | None:
     """Ce que la carte note « à préciser » : « maths : 2 devoirs », « TP 2 » ; None : datee."""
     if args.due_on is not None:
         return None
-    what = f"{args.count} {args.kind}s" if args.count > 1 else args.title or args.kind
+    what = args.title or args.kind
+    if args.count > 1:
+        what = f"{args.count} « {args.title} »" if args.title else f"{args.count} {args.kind}s"
     return inert(what if args.course is None else f"{args.course} : {what}")
 
 

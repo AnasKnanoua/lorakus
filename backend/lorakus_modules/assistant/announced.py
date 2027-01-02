@@ -90,9 +90,20 @@ _NOT_YET: Final = re.compile(r"\b(ne|pas|attends?|avant|sauf)\b|\bn'|\?")
 _AGREED: Final = re.compile(r"\bca te (va|convient) ?\?")
 
 # La date d'un devoir, demandee par le modele (`asks_when`).
-_WHEN: Final = re.compile(r"\b(quand|quels? jours?|dates?|echeances?)\b")
-_TELL: Final = re.compile(r"\b(dis|donne|precise|indique)(-(moi|les|la))+\b")
+_WHEN: Final = re.compile(
+    r"\b(quand(?! tu (veux|voudras|peux|pourras|es|seras)\b)|quel(le)?s? (jour|semaine|mois)s?|"
+    r"dates?|echeances?|deadlines?|when|due)\b"
+)
+_TELL: Final = re.compile(
+    r"(^|[,;:] |\b(et|puis|ou) )(dis|donne|precise|indique)(-(moi|les|la))*\b|"
+    r"\bil (me )?(faut|faudrait|manque)\b"
+)
+_LIST_OF: Final = re.compile(r"\b(quand|quel\w*)\b.*:$")  # « C'est pour quand : », puis une liste
+# « Je les note sans date, ça te va ? » n'en demande aucune.
+_NO_DATE: Final = re.compile(r"\b(sans|aucune|pas de) (date|echeance)s?\b")
+_FINE: Final = re.compile(r"\b(ca te (va|convient)|d'accord|ok|c'est (bon|ca)) ?\?")
 UNDATED_NAMED: Final = 4  # au-dela, « et 2 autres » : les cartes les montrent tous
+UNDATED_CHARS: Final = 60  # par nom
 
 # Ce que l'utilisateur ecrit : une question ne demande rien, meme avec « organiser » dedans.
 _QUESTION: Final = re.compile(
@@ -227,13 +238,21 @@ def plan_of_reports(message: str, consultations: Sequence[Consultation]) -> dict
 
 def asks_when(text: str) -> bool:
     """Le texte demande deja une date : « C'est pour quand ? », « Dis-moi les dates »."""
-    return any(_WHEN.search(s) and ("?" in s or _TELL.search(s)) for s in _sentences(text))
+    found = [_FINE.sub("", _NO_DATE.sub("", s)) for s in _sentences(text)]
+    lists = any("?" in s for s in found)
+    return any(
+        _WHEN.search(s) and ("?" in s or _TELL.search(s) or (lists and _LIST_OF.search(s)))
+        for s in found
+    )
 
 
 def date_question(reply: str, undated: Sequence[str]) -> str | None:
     """La question que le modele a oubliee : des cartes partent sans date (`ToolSpec.undated`) et
     la reponse ne la demande pas. Jamais deux fois, et sans supposer qu'il la connait."""
-    names = list(dict.fromkeys(undated))
+    names = [
+        name if len(name) <= UNDATED_CHARS else f"{name[: UNDATED_CHARS - 1].rstrip()}…"
+        for name in dict.fromkeys(undated)
+    ]
     if not names or asks_when(reply):
         return None
     shown, more = ", ".join(names[:UNDATED_NAMED]), len(names) - UNDATED_NAMED

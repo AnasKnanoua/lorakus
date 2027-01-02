@@ -7,6 +7,7 @@ la date dite plus tard, et ce que Lorakus lit quand on lui demande quoi faire.
 Repere : mercredi 18 novembre 2026 a Ankara. Le modele est un faux scripte.
 """
 
+import asyncio
 import json
 import uuid
 from datetime import date, timedelta
@@ -14,6 +15,7 @@ from typing import Any, cast
 
 import pytest
 import test_chat_tools
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_academic_api import BASE, LIST_TASKS, assessment, course, done, opened
 from test_chat_tools import of, requests, send, use_model
@@ -24,6 +26,8 @@ from test_today import DAY, at
 
 from lorakus.ai.testing import FakeReply
 from lorakus.core.planning import service as planning
+from lorakus_modules.assistant.config import AssistantConfig
+from lorakus_modules.assistant.service import AssistantService, Card
 
 pytestmark = pytest.mark.integration
 
@@ -131,6 +135,36 @@ def test_the_date_the_model_forgets_is_asked_by_the_code(
     asked = "C'est pour quel jour ?"
     assert said(owner, conversation, asked, {"course": "histoire"}) == asked
     assert said(owner, conversation, done, {**dated, "title": "TP 9"}) == done
+    # Redemandee pendant que sa carte attend : aucune nouvelle carte, la date manque toujours.
+    again = said(owner, conversation, done, {"course": "histoire"})
+    assert again.startswith(f"{done}\n\nSans date pour l'instant : histoire : devoir. ")
+    twice = said(owner, conversation, done, {"title": "DM", "course": "latin", "count": 2})
+    assert "latin : 2 « DM ». " in twice
+
+
+def test_leaving_before_the_end_keeps_the_question(owner: TestClient, conversation: str) -> None:
+    """Telephone verrouille des que la carte est la : la reponse relue plus tard la demande."""
+    state = cast(FastAPI, owner.app).state
+    user = uuid.UUID(owner.get("/api/v1/auth/me").json()["id"])
+    use_model(owner, FakeReply("", tool_calls=((ADD, {"course": "maths"}),)), "Jamais lu.")
+
+    async def leave() -> None:
+        service = AssistantService(state.database, state.ai, tools=state.tools)
+        turn = await service.start_turn(
+            user, uuid.UUID(conversation), "J'ai un devoir de maths", AssistantConfig()
+        )
+        events = service.play(turn)
+        async for event in events:
+            if isinstance(event, Card):
+                break
+        await events.aclose()
+
+    asyncio.run(leave())
+    saved = owner.get(f"/api/v1/assistant/conversations/{conversation}").json()["messages"][-1]
+    assert saved["status"] == "interrupted" and len(saved["actions"]) == 1
+    assert saved["content"] == (
+        "Sans date pour l'instant : maths : devoir. C'est pour quand, si tu le sais ?"
+    )
 
 
 def test_several_cards_in_one_message_each_noted(owner: TestClient, chat: Chat) -> None:
