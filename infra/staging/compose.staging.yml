@@ -8,3 +8,12 @@ services:
       RCLONE_CONFIG_B2_TYPE: local
     volumes:
       - ${STAGING_FAKE_B2_DIR:?STAGING_FAKE_B2_DIR manquant}:/fake-b2
+
+# Ports de Caddy sur 127.0.0.1 seulement. Certaines machines de GitHub ont un mandataire a elles
+# (outbound-proxy) qui ecoute sur 127.0.0.2:443 : publier sur 0.0.0.0:443 y echoue (« address already
+# in use », actions/runner-images#15496). C'est le reseau qui change l'adresse, pas une seconde
+# liste de ports : ceux de compose.prod.yml restent verifies, et le test passe toujours par Caddy en TLS.
+networks:
+  edge:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: 127.0.0.1

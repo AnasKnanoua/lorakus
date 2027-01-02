@@ -252,8 +252,20 @@ marker() {
     -c "select note from lorakus.staging_marker order by id" </dev/null
 }
 
+# Qui tient les ports du staging, conteneurs ou programmes de la machine : un port deja pris fait
+# echouer le tout premier deploiement, avant qu'une version soit en service.
+show_ports() {
+  echo "---- conteneurs et ports publies"
+  docker ps --all --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' || true
+  echo "---- programmes a l'ecoute sur les ports 80, 443 et 8001"
+  sudo -n ss -ltnp '( sport = :80 or sport = :443 or sport = :8001 )' || true
+}
+
 on_exit() {
   local status=$?
+  if [ "$status" -ne 0 ]; then
+    show_ports
+  fi
   if [ "$status" -ne 0 ] && [ -f "$LORAKUS_ROOT/release.env" ]; then
     echo "---- etat des services"
     dc ps -a || true
