@@ -28,6 +28,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Final, Literal
 
+import structlog
 from sqlalchemy import Text, cast, delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +51,7 @@ from lorakus_modules.academic.sessions import minutes_of, titles_of
 
 MODULE_ID: Final = "academic"
 TASKS: Final = ModuleTasks(MODULE_ID)
+log = structlog.get_logger("lorakus.academic")
 
 Kind = Literal["assignment", "exam"]
 Status = Literal["open", "done"]
@@ -419,59 +421,89 @@ async def _sync_task(
     course_name: str | None,
     today: date | None = None,
     estimate_source: EstimateSource = "user",
-    *,
-    moved: bool = False,
 ) -> None:
     """La tache de l'evaluation dit la meme chose qu'elle, seances de revision comprises. `today` :
-    le jour local ; absent, celui de l'horloge. `moved` : sa tache a deja change de date."""
-    if today is None:
-        today = local_today(datetime.now(UTC), await user_timezone(session))
+    le jour local ; absent, celui de l'horloge."""
     ref = str(row.id)
+    steps = await TASKS.steps(session, ref, hold=True)
     before = await TASKS.get(session, ref)
-    steps = await TASKS.steps(session, ref)
-    was = row.sessions
-    row.sessions = _sessions(row, bool(steps), today)
-    planned = minutes_of(row.title, row.estimate_minutes) if row.sessions == "auto" else []
-    title = task_title(course_name, row.title)
-    minutes, source = row.estimate_minutes, estimate_source
-    if minutes is None and planned:
-        minutes, source = sum(planned), "assistant"
+    if row.kind != "exam" and row.sessions == "auto" and any(s.status == "done" for s in steps):
+        # Ses seances partiraient avec ce qu'il a deja fait, pour un choix touche par erreur.
+        raise AcademicError(
+            "Tu as déjà révisé cet examen : il ne peut plus devenir un devoir. Si c'en est un, "
+            "supprime-le et note-le de nouveau."
+        )
     try:
         await TASKS.upsert(
             session,
             row.user_id,
             ref,
-            title,
+            task_title(course_name, row.title),
             due_on=row.due_on,
-            estimate_minutes=minutes,
-            estimate_source=source,
+            estimate_minutes=row.estimate_minutes,
+            estimate_source=estimate_source,
         )
-        if planned or was == "auto":
-            names = titles_of(title, len(planned))
-            await TASKS.set_steps(session, row.user_id, ref, list(zip(names, planned, strict=True)))
     except TaskLimitError:
-        raise AcademicError(
-            "Tu as trop de tâches ouvertes : termines-en avant d'ajouter une évaluation."
-        ) from None
-    if row.sessions not in ("auto", "own"):
+        raise _too_many() from None
+    same_day = before is not None and before.due_on == row.due_on
+    await _sync_sessions(session, row, course_name, today, same_day=same_day)
+
+
+def _too_many() -> AcademicError:
+    return AcademicError(
+        "Tu as trop de tâches ouvertes : termines-en avant d'ajouter une évaluation."
+    )
+
+
+async def _sync_sessions(
+    session: AsyncSession,
+    row: Assessment,
+    course_name: str | None,
+    today: date | None,
+    *,
+    same_day: bool,
+) -> None:
+    """Les seances de revision de l'examen, sans toucher a la date ni a la duree de sa tache :
+    l'utilisateur vient peut-etre de les changer ailleurs. `same_day` : la date n'a pas change."""
+    if today is None:
+        today = local_today(datetime.now(UTC), await user_timezone(session))
+    ref = str(row.id)
+    steps = await TASKS.steps(session, ref, hold=True)
+    was = row.sessions
+    row.sessions = _sessions(row, bool(steps), today)
+    planned = minutes_of(row.title, row.estimate_minutes) if row.sessions == "auto" else []
+    if planned or was == "auto":
+        names = titles_of(task_title(course_name, row.title), len(planned))
+        try:
+            await TASKS.set_steps(session, row.user_id, ref, list(zip(names, planned, strict=True)))
+        except TaskLimitError:
+            raise _too_many() from None
+    if row.sessions is None:
         if was is not None:
             await TASKS.spread(session, ref, None)
         return
     now = await TASKS.steps(session, ref)
-    settled = (
-        not moved
-        and before is not None
-        and before.spread_from is not None
-        and before.due_on == row.due_on
-        and len(now) == len(steps)
-    )
-    if row.due_on is not None and not settled:
+    task = await TASKS.get(session, ref)
+    settled = same_day and task is not None and task.spread_from is not None
+    if row.due_on is not None and not (settled and len(now) == len(steps)):
         done = sum(step.status == "done" for step in now)
         await TASKS.spread(session, ref, first_day(row.due_on, len(now), done, today))
 
 
+async def _follow_sessions(session: AsyncSession, row: Assessment, *, same_day: bool) -> None:
+    """Apres un changement fait sur la tache. Sans place pour de nouvelles seances, le changement
+    reste et les seances attendent : il compte plus qu'elles."""
+    ident = str(row.id)  # illisible apres un retour en arriere
+    name = await _course_name(session, row)
+    try:
+        async with session.begin_nested():
+            await _sync_sessions(session, row, name, None, same_day=same_day)
+    except AcademicError:
+        log.warning("revision_sessions_skipped", assessment=ident)
+
+
 async def is_cut(session: AsyncSession, view: AssessmentView) -> bool:
-    """Lorakus n'y posera pas de seances : l'utilisateur a decoupe sa tache, ou les a retirees."""
+    """Lorakus n'y posera pas de seances : l'utilisateur a deja decoupe sa tache."""
     if view.sessions is not None:
         return view.sessions != "auto"
     return bool(await TASKS.steps(session, str(view.id)))
@@ -792,7 +824,7 @@ async def on_task_moved(session: AsyncSession, owner_ref: str) -> bool:
     row.due_on = task.due_on
     row.updated_at = datetime.now(UTC)
     await session.flush()
-    await _sync_task(session, row, await _course_name(session, row), moved=True)
+    await _follow_sessions(session, row, same_day=False)
     return True
 
 
@@ -813,5 +845,5 @@ async def on_task_estimated(session: AsyncSession, owner_ref: str) -> bool:
     row.estimate_minutes = task.estimate_minutes
     row.updated_at = datetime.now(UTC)
     await session.flush()
-    await _sync_task(session, row, await _course_name(session, row))
+    await _follow_sessions(session, row, same_day=True)
     return True

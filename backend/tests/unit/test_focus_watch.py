@@ -78,8 +78,12 @@ def test_an_estimate_by_lorakus_is_shown_as_estimated() -> None:
 
 def test_an_exam_says_how_many_sessions_are_left() -> None:
     """Jamais « pas commencé » quand une seance est faite (D-AQ)."""
-    spread = {"title": "Maths : Contrôle", "spread_from": TODAY, "subtasks": 4}
-    for left, said, done in ((4, "4 séances", 0), (2, "2 séances", 2), (1, "1 séance", 3)):
+    spread = {"title": "Maths : Contrôle", "spread_from": TODAY, "subtasks": 4, "open_minutes": 60}
+    for left, said, done in (
+        (4, "4 séances", "0 séance faite"),
+        (3, "3 séances", "1 séance faite"),
+        (1, "1 séance", "3 séances faites"),
+    ):
         exam = task(**spread, open_subtasks=left)
         assert not started(exam)
         signal = draft(exam, date(2026, 11, 26), TODAY, NOW, END)
@@ -89,7 +93,8 @@ def test_an_exam_says_how_many_sessions_are_left() -> None:
         assert signal.firm_body == (
             f"« Maths : Contrôle » : dans 3 jours (jeudi 26 novembre 2026). {rest}"
         )
-        assert signal.facts[2].value == f"{done} séances faites sur 4"
+        assert signal.facts[2].value == f"{done} sur 4"
+        assert (signal.facts[3].label, signal.facts[3].value) == ("Travail restant", "1 h")
     assert started(task(**spread, open_subtasks=0))
 
 

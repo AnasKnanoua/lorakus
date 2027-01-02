@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Final
 
-from lorakus.core.planning.service import TaskView
+from lorakus.core.planning.service import MAX_SUBTASKS, TaskView
 
 DAYS_PER_STEP: Final = 2
 
@@ -70,7 +70,8 @@ def steps_for(task: TaskView, steps: Sequence[TaskView], day: date | None) -> li
     part = share_of(task, day)
     if part is None:
         return list(steps)
-    ordered = sorted(steps, key=lambda s: (s.step_number or 0, s.created_at, str(s.id)))
+    last = MAX_SUBTASKS + 1  # une etape sans rang : a la fin
+    ordered = sorted(steps, key=lambda s: (s.step_number or last, s.created_at, str(s.id)))
     return [s for s in ordered if s.due_on is not None] + [s for s in ordered if s.due_on is None][
         :part
     ]

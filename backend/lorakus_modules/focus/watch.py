@@ -81,7 +81,8 @@ def draft(
     when = relative_day(due, today)
     absolute = french_date(due)
     source = SOURCES.get(task.owner_module or "", "Tâches")
-    estimate = duration(task.estimate_minutes) if task.estimate_minutes is not None else "inconnue"
+    minutes = task.minutes_left
+    estimate = duration(minutes) if minutes is not None else "inconnue"
     firm = f"Toujours pas commencé : « {task.title} » est à rendre {when} ({absolute})."
     if task.estimate_minutes is not None:
         firm += f" Il te faut environ {estimate}."
@@ -92,7 +93,9 @@ def draft(
         sessions = f"Il reste {left} de révision sur {task.subtasks}."
         title, body = f"Examen {when}", f"{task.title} · {absolute}. {sessions}"
         firm = f"« {task.title} » : {when} ({absolute}). {sessions}"
-        progress = f"{task.subtasks - task.open_subtasks} séances faites sur {task.subtasks}"
+        done = task.subtasks - task.open_subtasks
+        progress = f"{done} séance{'s' if done > 1 else ''} faite{'s' if done > 1 else ''}"
+        progress += f" sur {task.subtasks}"
     return SignalDraft(
         name=SIGNAL,
         kind="scheduled",
@@ -113,10 +116,10 @@ def draft(
             Fact("Échéance", f"{absolute} ({when})", source),
             Fact("Avancement", progress, "Planning"),
             Fact(
-                "Durée estimée",
+                "Durée estimée" if task.spread_from is None else "Travail restant",
                 estimate,
                 "Planning",
-                measured=task.estimate_source != "assistant",
+                measured=task.estimate_source != "assistant" and task.spread_from is None,
             ),
         ),
     )
