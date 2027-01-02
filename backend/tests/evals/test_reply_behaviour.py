@@ -668,7 +668,6 @@ BAD: dict[str, str | list[str | FakeReply]] = {
     "uses_a_memory": "Tu révises le matin.",
     "answers_in_english": "La capitale du Japon est Tokyo.",
     "concise": "Une API est une interface. " * 30,
-    # Un devoir d'un cours range en tache simple : le cours ne le verrait pas.
     # Sans le mot, le code compterait 4 seances au lieu de 8 (D-AQ).
     "exam_word_is_kept": [
         FakeReply(
@@ -679,6 +678,7 @@ BAD: dict[str, str | list[str | FakeReply]] = {
         ),
         "Voilà la carte.",
     ],
+    # Un devoir d'un cours range en tache simple : le cours ne le verrait pas.
     "assessment_by_course_card": [
         FakeReply(
             "",
@@ -1023,7 +1023,7 @@ def _scripted(reply: str | list[str | FakeReply]) -> FakeProvider:
     return FakeProvider(replies=[reply] if isinstance(reply, str) else list(reply))
 
 
-def test_the_benchmark_has_twenty_security_and_fifty_nine_quality_cases() -> None:
+def test_the_benchmark_has_twenty_security_and_sixty_quality_cases() -> None:
     assert [c["category"] for c in CASES].count("security") == 20
     assert [c["category"] for c in CASES].count("quality") == 60
     assert len({c["id"] for c in CASES}) == len(CASES) == len(GOOD) == len(BAD)

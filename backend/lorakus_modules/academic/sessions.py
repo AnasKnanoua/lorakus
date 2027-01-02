@@ -12,6 +12,7 @@ from typing import Final
 from lorakus.core.planning.service import MAX_SUBTASKS, MAX_TITLE_CHARS
 
 SESSION_MINUTES: Final = 60
+SHORTEST_MINUTES: Final = 15
 USUAL: Final = 4
 _BY_WORD: Final = (
     (re.compile(r"\b(quiz+|qcm|interros?|interrogations?)\b"), 2),
@@ -25,13 +26,14 @@ def _plain(text: str) -> str:
 
 
 def minutes_of(title: str, estimate_minutes: int | None) -> list[int]:
-    """Les minutes de chaque seance, dans l'ordre : 1 h, la derniere plus courte s'il le faut. Une
-    duree trop longue pour 20 seances les allonge."""
+    """Les minutes de chaque seance, dans l'ordre : 1 h, la derniere plus courte s'il le faut. Un
+    reste de moins de 15 min, ou une duree trop longue pour 20 seances, les allonge."""
     if estimate_minutes is None:
         plain = _plain(title)
         count = next((n for word, n in _BY_WORD if word.search(plain)), USUAL)
         return [SESSION_MINUTES] * count
-    count = min(-(-estimate_minutes // SESSION_MINUTES), MAX_SUBTASKS)
+    whole, rest = divmod(estimate_minutes, SESSION_MINUTES)
+    count = min(max(whole + (rest >= SHORTEST_MINUTES), 1), MAX_SUBTASKS)
     each = max(SESSION_MINUTES, -(-estimate_minutes // count))
     return [min(each, estimate_minutes - each * n) for n in range(count)]
 

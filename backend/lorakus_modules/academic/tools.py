@@ -56,6 +56,7 @@ from lorakus_modules.academic.service import (
     find_open_duplicate,
     give_date,
     is_cut,
+    known_minutes,
     numbered_titles,
     same_name,
     task_title,
@@ -244,7 +245,9 @@ async def _sessions_of(
         if view is not None and await is_cut(call.session, view):
             counts.append(0)
             continue
-        minutes = args.estimate_minutes or (view.estimate_minutes if view is not None else None)
+        minutes = args.estimate_minutes
+        if minutes is None and view is not None:
+            minutes = await known_minutes(call.session, view)
         counts.append(len(minutes_of(title, minutes)))
     return counts
 
