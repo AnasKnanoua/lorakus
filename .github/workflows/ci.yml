@@ -16,10 +16,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
-    name: checks
+  # `checks` (obligatoire pour fusionner) attend ces deux-la : la meme verification qu'un seul
+  # `make check`, en parallele. D'une traite, elle touchait la limite de 20 minutes.
+  tests:
+    name: tests (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # tous les echecs d'un coup, pas seulement les premiers
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
     steps:
       - name: Recuperer le code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,8 +48,43 @@ jobs:
             sed -i "s/^${var}=.*/${var}=$(openssl rand -hex 24)/" .env
           done
 
-      - name: Lint, types, tests avec PostgreSQL, roles
-        run: make check
+      - name: Tests avec PostgreSQL, une part sur trois
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: make test-all SHARD="$SHARD"
+
+      - name: Arreter PostgreSQL
+        if: always()
+        run: make db-down
+
+  static:
+    name: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Installer les dependances (versions exactes du lockfile)
+        run: uv --directory backend sync --locked
+
+      - name: Creer un .env jetable (mots de passe aleatoires, jamais reutilises)
+        run: |
+          cp .env.example .env
+          for var in POSTGRES_PASSWORD LORAKUS_MIGRATOR_DB_PASSWORD LORAKUS_APP_DB_PASSWORD; do
+            sed -i "s/^${var}=.*/${var}=$(openssl rand -hex 24)/" .env
+          done
+
+      - name: Lint, types, roles PostgreSQL, observabilite, sondes
+        run: make check-rest
 
       - name: Migrations rejouables (montee, descente, montee)
         run: make migrate-check
@@ -99,6 +140,21 @@ jobs:
       - name: Arreter PostgreSQL
         if: always()
         run: make db-down
+
+  checks:
+    name: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [tests, static]
+    if: always() # saute, un controle obligatoire compterait comme reussi
+    steps:
+      - name: Tout doit avoir reussi
+        env:
+          TESTS: ${{ needs.tests.result }}
+          STATIC: ${{ needs.static.result }}
+        run: |
+          echo "tests : $TESTS ; static : $STATIC"
+          [ "$TESTS" = success ] && [ "$STATIC" = success ]
 
   frontend:
     name: frontend

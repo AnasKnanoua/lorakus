@@ -1,7 +1,7 @@
 # Raccourcis de developpement. Tapez "make" pour voir la liste.
 .RECIPEPREFIX = >
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap dev test test-all lint format typecheck check \
+.PHONY: help bootstrap dev test test-all lint format typecheck check check-rest \
         db-up db-down db-reset db-shell db-check migrate migration migrate-check \
         image up down logs obs-up obs-check alert-test probe-check zap-check claude-check \
         backup-image backup restore-test \
@@ -32,8 +32,9 @@ new-module: ## Cree un module : make new-module ID=academic PREFIX=acad NAME="Ac
 > @test -n "$(ID)" -a -n "$(PREFIX)" -a -n "$(NAME)" || { echo 'Usage : make new-module ID=academic PREFIX=acad NAME="Academic Manager"'; exit 2; }
 > $(UV) run python scripts/new_module.py "$(ID)" "$(PREFIX)" "$(NAME)" && $(UV) sync
 
-test-all: db-up migrate ## Tous les tests, y compris avec PostgreSQL
-> $(UV) run pytest
+SHARD ?= 1/1
+test-all: db-up migrate ## Tous les tests, y compris avec PostgreSQL (SHARD=2/3 : une part, comme en CI)
+> $(UV) run pytest --shard $(SHARD)
 
 lint: ## Verifie le style, les erreurs courantes et les frontieres d'architecture
 > $(UV) run ruff check .
@@ -48,6 +49,9 @@ typecheck: ## Verifie les types (pyright strict)
 > $(UV) run pyright
 
 check: lint typecheck test-all db-check obs-check probe-check zap-check ## Tout verifier avant d'ouvrir une PR
+
+# La CI lance `make check` en deux morceaux, en meme temps : ceci, et test-all reparti (ci.yml).
+check-rest: lint typecheck db-up migrate db-check obs-check probe-check zap-check ## Tout `check`, sauf les tests
 
 # Sonde externe : Python du runner GitHub (3.12), bibliotheque standard seulement.
 PROBE := uv --directory infra/probe run --project ../../backend --locked
