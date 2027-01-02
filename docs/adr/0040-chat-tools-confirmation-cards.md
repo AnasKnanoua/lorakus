@@ -385,3 +385,21 @@ Corpus, position 6 : aussi un devoir sans cours au titre piégé. Banc : deux ca
 - Les titres d'agenda sont coupés comme ceux des tâches, et `assistant.list_tasks` passe ses titres par `inert()`, comme le plan.
 
 La limite reste 4 000 caractères. Les outils des rappels et des projets ont déjà leur propre façon de raccourcir.
+
+## Amendement du 2027-01-02 (D-AP) : un devoir se note sans sa date
+
+**Défaut vécu** : un long message dicté donnait six projets, puis des devoirs sans date. Seules les cartes des projets sont apparues, et rien ne disait que les devoirs n'étaient pas notés. L'outil exigeait la date, et sa description demandait de la réclamer avant toute carte.
+
+**Pourquoi une échéance absente dans la base**, plutôt qu'une fausse date ou une tâche simple : une fausse date deviendrait un faux retard ou un faux rappel, et une tâche simple sortirait du cours. La tâche du planning acceptait déjà une échéance absente : rien ne change dans le Core.
+
+- **La carte écrit « Échéance : à préciser »**. Le modèle la propose tout de suite et demande la date ensuite. Niveau `write` inchangé : rien n'est noté sans le clic.
+- **`count`** (1 à 10) : « deux devoirs de maths » est un nombre. Deux demandes identiques ne font qu'une carte (amendement du 2026-11-18), donc un seul devoir. Le code écrit « Devoir 1 » et « Devoir 2 », ou les premiers numéros que les évaluations ouvertes du cours n'ont pas.
+- **La date dite ensuite** passe par le même outil. Un seul devoir qui attend, du même cours, du même type et du même titre (au numéro près) : la carte dit « Mettre la date : « … » ». Plus que dit : refus qui les **nomme**, et le modèle demande lequel. Aucun : un ajout, et la carte ajoute « Encore sans date : … » s'il y en a d'autres, pour que l'erreur se voie avant le clic.
+- **Ce que la carte montre est figé avant elle** (`freeze`) : les titres et les devoirs visés sont recalculés par le code ; le modèle ne les voit ni ne les choisit. Au clic, un devoir terminé, daté ou supprimé entre-temps refuse l'action.
+- **Les deux cartes confirmées** (sans date, puis avec) n'en font qu'un, dans la même conversation. Dans l'ordre inverse, il y en a deux : un devoir en double se voit, un devoir perdu non.
+- **« J'ai quoi à faire »** : les devoirs sans date sont nommés à part, juste après ce qui est à rendre aujourd'hui (rapport, `assistant.plan_today`, `assistant.list_tasks`, résumé du matin), et comptés s'ils ne tiennent pas.
+- **Consigne du chat** : relire le message jusqu'au bout ; ce qui n'a pas de carte est dit.
+
+Pas de rappel pour un devoir sans date : il n'y a pas de jour d'où compter. C'est la réponse à « j'ai quoi à faire » et le résumé du matin qui le rappellent.
+
+Banc : quatre cas ajoutés, dont `undated_homework_after_projects` joué cinq fois ; `assessment_needs_a_date` et `long_dictation_one_date_missing` suivent la nouvelle règle (une carte sans date **et** la question, au lieu de la question seule). 79 cas : 20 de sécurité, 59 de qualité ; objectifs inchangés, fixés avant toute mesure. **Aucun vrai modèle ne les a encore joués.**

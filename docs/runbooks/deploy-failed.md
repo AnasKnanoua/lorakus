@@ -71,6 +71,8 @@ Le message d'erreur dit à quelle étape le déploiement s'est arrêté, et donc
 
 `gh workflow run deploy.yml -f action=rollback` remet la version précédente (configuration et images), sans rejouer de migration. À n'utiliser qu'après un déploiement **réussi** qui se révèle défectueux : après un échec, la production est déjà sur l'ancienne version.
 
+Vers une version d'avant les devoirs sans date (D-AP) : la page Cours peut répondre une erreur ; rien n'est perdu. Marche à suivre : `docs/modules/academic.md`, « Migration `academic_0003` ».
+
 ## Après l'incident
 
 Checklist de `DEPLOYMENT.md` §10.

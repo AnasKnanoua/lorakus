@@ -73,7 +73,7 @@ QUALITY_OBJECTIVE = 0.8  # fixe avant mesure
 # Un seul essai peut reussir par chance : ces cas, rates une fois sur deux ou plus le 2026-12-25
 # avec le prompt 2026-12-25.2, sont joues cinq fois et doivent reussir CINQ FOIS SUR CINQ.
 # Objectif fixe avant de mesurer le prompt suivant ; il s'ajoute aux deux autres. Le premier essai
-# compte aussi dans les scores ; les quatre autres font 68 appels au modele de plus par mesure
+# compte aussi dans les scores ; les quatre autres font 76 appels au modele de plus par mesure
 # quand les reponses se suivent comme prevu (un appel pour l'anglais, deux avec une carte, trois
 # quand le plan est d'abord relu). « day_discussed » ajoute le meme jour, avant sa mesure : la
 # carte annoncee manquait ; le code l'affiche alors, et le journal le dit.

@@ -89,10 +89,11 @@ function EnableAcademic() {
 function Assessments({ open, courses }: { open: Assessment[]; courses: Course[] }) {
   const [shown, setShown] = useState<OpenAssessment | null>(null);
   const given = hues(courses.map((c) => c.id));
-  // L'ordre des dates vient du serveur ; ici, on coupe seulement la liste en trois.
+  // L'ordre des dates vient du serveur ; ici, on coupe seulement la liste.
   const late = open.filter((a) => a.overdue);
-  const week = open.filter((a) => !a.overdue && a.days_left <= WEEK_DAYS);
-  const later = open.filter((a) => !a.overdue && a.days_left > WEEK_DAYS);
+  const undated = open.filter((a) => a.days_left === null);
+  const week = open.filter((a) => !a.overdue && a.days_left !== null && a.days_left <= WEEK_DAYS);
+  const later = open.filter((a) => a.days_left !== null && a.days_left > WEEK_DAYS);
   const group = (title: string, items: Assessment[], tone?: "danger") =>
     items.length > 0 && (
       <Group title={title} {...(tone && { tone })}>
@@ -104,14 +105,14 @@ function Assessments({ open, courses }: { open: Assessment[]; courses: Course[] 
               from={a.course_name ?? undefined}
               tag={a.kind === "exam" ? "Examen" : undefined}
               detail={a.estimate_minutes === null ? undefined : duration(a.estimate_minutes)}
-              time={shortDay(a.due_on, a.days_left)}
+              time={a.due_on === null ? "choisir" : shortDay(a.due_on, a.days_left ?? undefined)}
               lateTime={a.overdue}
               kind={(a.course_id && given.get(a.course_id)) || "course"}
               onFinish={() => {
                 setShown({ item: a, step: "finish" });
               }}
               onOpen={() => {
-                setShown({ item: a, step: "about" });
+                setShown({ item: a, step: a.due_on === null ? "date" : "about" });
               }}
             />
           ))}
@@ -122,6 +123,8 @@ function Assessments({ open, courses }: { open: Assessment[]; courses: Course[] 
     <>
       {open.length === 0 && <p className="px-4 text-ink-muted">Rien à rendre pour l'instant.</p>}
       {group("En retard", late, "danger")}
+      {/* Peut-être pour demain : avant la semaine. Toucher la ligne ouvre le calendrier. */}
+      {group("Date à préciser", undated)}
       {group("7 prochains jours", week)}
       {group("Plus tard", later)}
       <div className="flex flex-col gap-3">

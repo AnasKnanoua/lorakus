@@ -120,7 +120,7 @@ describe("noter une idée", () => {
 });
 
 const COURSE = { id: "c1", name: "Statistiques" };
-const pick = (name: string) => screen.getByRole("button", { name });
+const pick = (name: string | RegExp) => screen.getByRole("button", { name });
 
 const posted = (api: ReturnType<typeof installFakeApi>) =>
   api.requests.find((r) => r.method === "POST" && r.path.endsWith("/assessments"))?.body;
@@ -206,6 +206,22 @@ describe("noter un devoir", () => {
     await user.click(pick("Noter"));
     expect(await screen.findByText("Devoir noté")).toBeVisible();
     expect(posted(api)).toMatchObject({ title: "Exercices 4 à 9", due_on: "2026-12-04", course_id: null });
+  });
+
+  it("« Je ne sais pas encore » : noté sans date ; un jour écrit ensuite le remplace", async () => {
+    const { api, user, field } = await homework();
+    await user.type(field, "Exposé");
+    await user.click(pick("Noter"));
+    await user.click(await screen.findByRole("button", { name: "Je ne sais pas encore" }));
+    expect(await screen.findByRole("button", { name: "Pour à préciser" })).toBeVisible();
+
+    await user.type(field, " vendredi");
+    expect(await screen.findByRole("button", { name: /^Pour vendredi 20 novembre/ })).toBeVisible();
+    await user.click(pick(/^Pour vendredi/));
+    await user.click(await screen.findByRole("button", { name: "Je ne sais pas encore" }));
+    await user.click(await screen.findByRole("button", { name: "Noter" }));
+    expect(await screen.findByText("Devoir noté")).toBeVisible();
+    expect(posted(api)).toMatchObject({ due_on: null, course_id: null });
   });
 
   it("« Sans cours » l'emporte sur le cours que dit la phrase, jusqu'à ce qu'elle en dise un autre", async () => {

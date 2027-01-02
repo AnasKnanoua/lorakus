@@ -15,7 +15,8 @@ export interface AssessmentDraft {
   course_id: string | null;
   kind: AssessmentKind;
   title: string;
-  due_on: string;
+  /** AAAA-MM-JJ ; `null` : date à préciser. */
+  due_on: string | null;
   weight: number | null;
   estimate_minutes: number | null;
 }

@@ -196,7 +196,7 @@ export interface FakeAssessment {
   course_id: string | null;
   kind: "assignment" | "exam";
   title: string;
-  due_on: string;
+  due_on: string | null;
   weight: number | null;
   estimate_minutes: number | null;
   status: "open" | "done";
@@ -949,15 +949,17 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
 
   // Module academic : memes regles que le serveur pour ce que la page affiche (retard et jours
   // restants calcules ici, doublons refuses, cours emportant ses evaluations).
-  const daysLeft = (due: string) =>
-    Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${state.academicToday}T00:00:00Z`)) / 86_400_000);
+  const daysLeft = (due: string | null) =>
+    due === null
+      ? null
+      : Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${state.academicToday}T00:00:00Z`)) / 86_400_000);
   const assessmentOut = (a: FakeAssessment) => ({
     ...a,
     course_name: state.courses.find((c) => c.id === a.course_id)?.name ?? null,
-    overdue: a.status === "open" && daysLeft(a.due_on) < 0,
+    overdue: a.status === "open" && (daysLeft(a.due_on) ?? 0) < 0,
     days_left: daysLeft(a.due_on),
   });
-  const duplicate = (courseId: string | null, title: string, due: string, except?: string) =>
+  const duplicate = (courseId: string | null, title: string, due: string | null, except?: string) =>
     state.assessments.some(
       (a) =>
         a.id !== except &&
@@ -1004,7 +1006,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       const rows = state.assessments.filter((a) => a.status === wanted);
       rows.sort((a, b) =>
         wanted === "open"
-          ? a.due_on.localeCompare(b.due_on)
+          ? (a.due_on ?? "9999").localeCompare(b.due_on ?? "9999")
           : (b.completed_at ?? "").localeCompare(a.completed_at ?? ""),
       );
       return json(200, rows.map(assessmentOut));

@@ -26,7 +26,7 @@ type Asked = "due" | "course";
 export interface Draft {
   kind: Kind;
   text: string;
-  /** Choisi au calendrier (AAAA-MM-JJ) : passe avant ce que dit la phrase. Vide : la phrase décide. */
+  /** Choisi au calendrier (AAAA-MM-JJ, ou `NO_DATE`) : passe avant ce que dit la phrase. Vide : la phrase décide. */
   due: string;
   /** Choisi dans la liste, de même ; `NO_COURSE` : sans cours, même si la phrase en nomme un. */
   course: string | null;
@@ -35,6 +35,8 @@ export interface Draft {
 }
 
 const NO_COURSE = "";
+/** « Je ne sais pas encore » : noté quand même, date à préciser (D-AP). */
+const NO_DATE = "unknown";
 
 export const EMPTY: Draft = { kind: "idea", text: "", due: "", course: null, about: "" };
 
@@ -83,7 +85,7 @@ function refusal(error: unknown): string | null {
 
 /**
  * Une phrase, puis « Noter ». D'un devoir ou d'un examen, la phrase dit aussi le jour et le cours
- * (phrase.ts) ; le jour, s'il manque, se demande au moment de noter. Sans cours, c'est noté sans
+ * (phrase.ts) ; le jour, s'il manque, se demande au moment de noter, et « Je ne sais pas encore » suffit. Sans cours, c'est noté sans
  * cours (D-AI). La durée se dit plus tard, le serveur en suppose une. `kinds` : ce que la page permet de noter.
  */
 export function CaptureForm({
@@ -147,7 +149,7 @@ export function CaptureForm({
       else {
         // Liste des cours pas encore lue : la lire d'abord, sinon le cours écrit serait perdu sans le dire.
         const said = reading(text, await queryClient.query({ ...coursesQuery, staleTime: "static" }));
-        const homework = { title: said.title, due_on: due, weight: null, estimate_minutes: null };
+        const homework = { title: said.title, due_on: due === NO_DATE ? null : due, weight: null, estimate_minutes: null };
         await addAssessment({ course_id: (draft.course ?? said.course) || null, kind: kind === "exam" ? "exam" : "assignment", ...homework });
       }
       onDone(done);
@@ -270,7 +272,7 @@ function Understood({
       <Choices>
         <Choice
           label="Pour"
-          value={due === "" ? null : longDate(due)}
+          value={due === "" ? null : due === NO_DATE ? "à préciser" : longDate(due)}
           onPress={() => {
             onOpen("due");
           }}
@@ -285,10 +287,14 @@ function Understood({
       </Choices>
       <DateSheet
         open={opened === "due"}
-        value={due === "" ? null : due}
+        value={due === "" || due === NO_DATE ? null : due}
         onOpenChange={toggle("due")}
         onPick={(iso) => {
           onPick({ due: iso });
+        }}
+        clearLabel="Je ne sais pas encore"
+        onClear={() => {
+          onPick({ due: NO_DATE });
         }}
       />
       <CourseSheet
