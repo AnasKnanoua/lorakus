@@ -672,8 +672,7 @@ def test_an_estimate_given_in_the_chat_reaches_the_assessment_page(
     use_model(owner, FakeReply("", tool_calls=(("assistant__set_estimate", arguments),)), "Ok.")
     [card] = of(send(owner, conversation, "Le TP 2 me prendra 3 h"), "card")
     assert card["summary"] == (
-        "Durée de « Machine Learning : TP 2 » : 3 h\nActuellement : aucune\n"
-        "Si c'est un examen : des séances de révision, jusqu'à la veille"  # le chat l'ignore
+        "Durée de « Machine Learning : TP 2 » : 3 h\nActuellement : aucune"  # un devoir : rien
     )
     assert confirm(owner, card) == 200
     assert deliver_events() == (1, 0)

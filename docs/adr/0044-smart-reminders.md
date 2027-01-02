@@ -440,3 +440,17 @@ Essayé avec le code de `7a0fd39` sur le schéma 0023, une proposition en attent
 ## Amendement du 2027-01-02 (D-AO) : « Quoi faire ? » commence par ce qui est à rendre aujourd'hui
 
 « Quoi faire ? » et la proposition du temps libre suivent la nouvelle règle du plan (ADR 0018) : ce qui est à rendre aujourd'hui passe avant les retards, y compris pour une tâche sans place dans le plan. L'urgence affichée et les règles de notification ne changent pas.
+
+## Amendement du 2027-01-02 (D-AQ) : une notification le premier jour des révisions
+
+« Réviser Maths : Contrôle », « 4 séances, dès aujourd'hui. », à partir de 9 h, le jour de la première séance d'un examen. Une seule par jour, même si plusieurs examens commencent  (« 2 examens à réviser dès aujourd'hui », puis leurs noms).
+
+- **Sans attendre 24 h** : `NO_CARD_DELAY` gagne `academic.revision_start`. Le premier jour n'est vrai que ce jour-là ; avec le délai ordinaire, la notification partirait le lendemain. Carte déjà vue : aucune notification.
+- **Dans le budget de 3 par jour**, jamais critique.
+- **Jamais sur Telegram** (`WEB_PUSH_ONLY`) : demande d'Anas, rien de nouveau là-bas.
+- **Retirée** si les séances partent, si la date change, si l'examen est supprimé ou dès qu'une séance est faite. Après 20 h, elle ne part plus.
+- **Aucune** pour un examen noté le jour même : sa carte vient de le dire.
+- **Aucune** si la journée acceptée annonce déjà, ce jour-là, tous les examens qui commencent : « C'est l'heure » part à l'heure de la séance, et la carte reste. Le signal nomme ses tâches (`tasks_ref`), la politique répond `planned_today`. Si la journée est acceptée après 9 h, ou ne place qu'un examen sur deux, les deux notifications partent.
+- **Aucune** à trois jours ou moins de l'examen : le rappel d'échéance part ces jours-là et dit combien de séances il reste. Deux notifications pour le même examen n'apprendraient rien.
+
+9 h et 20 h sont des choix, pas des mesures. Aucun modèle de langage dans cette décision (D-M).

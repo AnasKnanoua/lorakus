@@ -28,7 +28,7 @@ export function TaskSheet({ open, onClose }: { open: OpenTask | null; onClose: (
 
 function TaskContent({ task, finishing, onClose }: OpenTask & { onClose: () => void }) {
   const [asked, setAsked] = useState(finishing);
-  const { title, from } = names(task);
+  const { title, from, rank } = names(task);
   const page = NAV_ITEMS.find((item) => item.id === task.module);
 
   if (asked) {
@@ -47,6 +47,7 @@ function TaskContent({ task, finishing, onClose }: OpenTask & { onClose: () => v
     <Sheet title={title}>
       <p className="mt-1.5 text-ink-muted">
         {from && `${from}. `}
+        {rank && `Séance ${rank}. `}
         {task.estimate_minutes === null
           ? "Durée inconnue : Lorakus compte 1 h. Dis-lui si c'est plus long ou plus court."
           : `Environ ${duration(task.estimate_minutes)}.`}

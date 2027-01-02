@@ -46,8 +46,23 @@ export function elapsed({ start, end }: Moment, now: string): number {
 }
 
 /** Le serveur nomme une tâche « Cours : titre » ou « Projet : titre » : ce nom se lit à part, sous le titre. */
-export function names({ title, group }: PlannedTask): { title: string; from?: string } {
-  if (group === null) return { title };
-  const start = `${group.name} : `; // une étape n'a que son titre
-  return { title: title.startsWith(start) ? title.slice(start.length) : title, from: group.name };
+export function names({ title, group }: Pick<PlannedTask, "title" | "group">): Names {
+  const session = SESSION.exec(title);
+  const start = group === null ? "" : `${group.name} : `; // une étape n'a que son titre
+  const bare = (text: string) => (start !== "" && text.startsWith(start) ? text.slice(start.length) : text);
+  return {
+    title: session?.[1] && session[2] ? `Réviser ${bare(session[1])}` : bare(title),
+    from: group?.name,
+    rank: session?.[2],
+  };
 }
+
+export interface Names {
+  title: string;
+  from: string | undefined;
+  /** « 2 sur 4 » : le rang d'une séance de révision. */
+  rank: string | undefined;
+}
+
+/** Le titre que le serveur donne à une séance de révision (academic/sessions.py). */
+const SESSION = /^Réviser (.+) \((\d+ sur \d+)\)$/;

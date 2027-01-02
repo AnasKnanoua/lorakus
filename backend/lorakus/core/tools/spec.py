@@ -21,13 +21,14 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Final, Literal
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.core.memory.service import MemoryService
+from lorakus.core.planning.effects import TaskChange
 from lorakus.core.planning.groups import TaskGroup
 from lorakus.core.planning.service import TaskView
 from lorakus.core.reminders.recurring import ReadRecurring, RecurringReminder
@@ -89,6 +90,13 @@ async def _no_groups(_: AsyncSession, __: Mapping[str, TaskView]) -> dict[uuid.U
     return {}
 
 
+ReadEffects = Callable[[AsyncSession, TaskView, date, TaskChange], Awaitable[list[str]]]
+
+
+async def _no_effects(_: AsyncSession, __: TaskView, ___: date, ____: TaskChange) -> list[str]:
+    return []
+
+
 async def _no_recurring(_: AsyncSession, __: datetime) -> list[RecurringReminder]:
     return []
 
@@ -100,12 +108,14 @@ class ToolPorts:
     clock : l'instant present (UTC), remplace dans les tests pour fixer « aujourd'hui ».
     recurring : les rappels reguliers des modules actifs, donnes par ToolRuntime.
     groups : le cours ou le projet de chaque tache (modules actifs), donnes par ToolRuntime.
+    effects : ce qu'un changement de date ou de duree entraine dans le module de la tache.
     """
 
     memory: MemoryService | None = None
     clock: Callable[[], datetime] = _utc_now
     recurring: ReadRecurring = _no_recurring
     groups: ReadGroups = _no_groups
+    effects: ReadEffects = _no_effects
 
 
 @dataclass(frozen=True)

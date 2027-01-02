@@ -62,6 +62,7 @@ from lorakus.core.signals.models import (
 )
 from lorakus.core.signals.policy import SAME_MOMENT
 from lorakus.core.signals.service import (
+    SEVERAL,
     Fact,
     SignalDraft,
     emit,
@@ -323,6 +324,24 @@ async def refresh(session: AsyncSession, row: SignalRow, now: datetime) -> str |
     row.title, row.body, row.firm_body = fresh.title, fresh.body, fresh.firm_body
     row.facts = fact_rows(fresh.facts)
     return None
+
+
+async def all_planned(session: AsyncSession, row: SignalRow, now: datetime) -> bool:
+    """La journee acceptee annonce deja, aujourd'hui, chaque tache de ce signal (`tasks_ref`) :
+    « C'est l'heure » suffit."""
+    wanted = (row.subject_ref or "").removeprefix(SEVERAL)
+    if wanted == (row.subject_ref or "") or not await planned_starts(session):
+        return False
+    today = local_today(now, await user_timezone(session))
+    refs = {f"task:{ident}" for ident in wanted.split(",")}
+    found = await session.scalars(
+        select(SignalRow.subject_ref).where(
+            *_of_day(today),
+            SignalRow.status.in_(("active", "done")),
+            SignalRow.subject_ref.in_(refs),
+        )
+    )
+    return set(found) == refs
 
 
 async def told_at(

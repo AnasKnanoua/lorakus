@@ -16,4 +16,6 @@ def test_every_periodic_job_is_registered() -> None:
         "focus.deadline_watch",
         "focus.briefing",
         "revision.remind",
+        "academic.equip_exams",
+        "academic.revision_start",
     } <= names

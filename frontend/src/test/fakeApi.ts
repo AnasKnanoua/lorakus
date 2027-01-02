@@ -203,6 +203,8 @@ export interface FakeAssessment {
   completed_at: string | null;
   /** Temps passe envoye a la fin (PR 49) ; absent tant que l'evaluation est ouverte. */
   actual_minutes?: number | null;
+  /** Seances de revision d'un examen (D-AQ) ; absent : aucune. */
+  sessions?: Schemas["SessionsOut"] | null;
 }
 
 export interface FakeSubscription {
@@ -881,6 +883,15 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       state.finished.set(finished[1] ?? "", () => {
         Object.assign(state, { next, today, reminderDetails: details });
       });
+      const exam = state.assessments.find((a) => a.sessions?.next_id === finished[1]);
+      if (exam?.sessions) {
+        const before = exam.sessions;
+        exam.sessions = { ...before, done: before.done + 1, next_id: `${String(finished[1])}+` };
+        state.finished.set(finished[1] ?? "", () => {
+          exam.sessions = before;
+        });
+        return new Response(null, { status: 204 });
+      }
       if (state.next?.some((t) => t.id === finished[1])) {
         state.next = state.next.filter((t) => t.id !== finished[1]);
         return new Response(null, { status: 204 });
@@ -1018,6 +1029,17 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       const created: FakeAssessment = { ...b, id: nextId(), status: "open", completed_at: null };
       state.assessments.push(created);
       return json(201, assessmentOut(created));
+    }
+    const revised = /^\/api\/v1\/academic\/assessments\/([^/]+)\/sessions$/.exec(path);
+    if (revised && method === "PUT") {
+      const exam = state.assessments.find((a) => a.id === revised[1]);
+      if (!exam) return json(404, { detail: "Évaluation introuvable." });
+      const { planned } = body as { planned: boolean };
+      const done = exam.sessions?.done ?? 0;
+      exam.sessions = planned
+        ? { total: 4, done, next_id: "s1", next_on: state.academicToday, removable: true, can_plan: false, follows: true }
+        : { total: done, done, next_id: null, next_on: null, removable: false, can_plan: true, follows: false };
+      return json(200, assessmentOut(exam));
     }
     const one = /^\/api\/v1\/academic\/assessments\/([^/]+)(\/complete|\/reopen)?$/.exec(path);
     const found = one ? state.assessments.find((a) => a.id === one[1]) : undefined;

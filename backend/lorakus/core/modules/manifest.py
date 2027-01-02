@@ -110,6 +110,9 @@ class ModuleManifest(BaseModel):
     # Cours ou projet de ses taches du planning : async (session, owner_refs) -> dict, voir
     # lorakus.core.planning.groups.
     task_groups: Any | None = None
+    # Ce qu'une nouvelle date ou duree de sa tache change aussi, en lignes pour la carte :
+    # async (session, owner_ref, today, TaskChange) -> list, voir lorakus.core.planning.effects.
+    task_effects: Any | None = None
     # Ses rappels reguliers, en lecture : async (session, now) -> list, voir
     # lorakus.core.reminders.recurring.
     recurring_reminders: Any | None = None

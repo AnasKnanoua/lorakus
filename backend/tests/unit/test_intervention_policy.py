@@ -119,7 +119,13 @@ def test_the_list_of_signals_without_card_delay_is_frozen() -> None:
     Aucun niveau d'urgence n'est assoupli pour elle."""
     assert (
         frozenset(
-            {"revision.daily_session", "core.reminder", "core.planned_start", "core.free_time"}
+            {
+                "revision.daily_session",
+                "core.reminder",
+                "core.planned_start",
+                "core.free_time",
+                "academic.revision_start",
+            }
         )
         == NO_CARD_DELAY
     )
@@ -148,8 +154,9 @@ def test_the_list_of_signals_outside_the_budget_is_frozen() -> None:
 
 
 def test_the_list_of_signals_never_sent_to_telegram_is_frozen() -> None:
-    """Troisieme choix (D-AJ, D-AK) : seulement en Web Push, pour ces deux noms."""
-    assert frozenset({"core.planned_start", "core.free_time"}) == WEB_PUSH_ONLY
+    """Troisieme choix (D-AJ, D-AK, D-AQ) : seulement en Web Push, pour ces trois noms."""
+    names = {"core.planned_start", "core.free_time", "academic.revision_start"}
+    assert frozenset(names) == WEB_PUSH_ONLY
 
 
 def test_an_asked_reminder_comes_on_time_beyond_the_budget() -> None:
@@ -403,6 +410,8 @@ def test_the_policy_is_told_nothing_about_sleep_activity_or_classes() -> None:
         "invites_today",
         "told",
         "start_told_at",
+        # Premier jour des revisions (D-AQ) : la journee acceptee les annonce deja.
+        "start_planned",
     }
 
 

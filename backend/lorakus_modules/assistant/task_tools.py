@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from lorakus.core.account.clock import local_today
 from lorakus.core.account.dates import day_and_time, duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
+from lorakus.core.planning.effects import TaskChange
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
     MAX_LIST,
@@ -50,7 +51,7 @@ from lorakus.core.planning.spread import steps_for
 from lorakus.core.signals.deadline import shown_task_reminders
 from lorakus.core.signals.postpone import standing
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec, fit
-from lorakus_modules.assistant.day_tools import EXAM_SESSIONS, STUDIES, may_be_an_exam
+from lorakus_modules.assistant.day_tools import STUDIES
 from lorakus_modules.assistant.prompts import inert
 
 # Une echeance plus lointaine est presque toujours une erreur de date du modele.
@@ -284,12 +285,15 @@ async def _reminder_line(call: ToolCall, task: TaskView, today: date) -> str | N
     return "Son rappel dans Ma journée : retiré (ancienne échéance)"
 
 
-async def _steps_lines(call: ToolCall, task: TaskView, due_on: date) -> list[str]:
-    """Ses etapes ouvertes : celles qui suivent, et celles qui resteraient datees apres."""
+async def _steps_lines(
+    call: ToolCall, task: TaskView, due_on: date, *, told: bool = False
+) -> list[str]:
+    """Ses etapes ouvertes : celles qui suivent, sauf si son module l'a deja dit (`told`), et celles
+    qui resteraient datees apres."""
     steps = await open_steps(call.session, task.id)
     lines: list[str] = []
     following = sum(step.due_on is None for step in steps)
-    if following:
+    if following and not told:
         lines.append(
             "Son étape sans date suit la nouvelle échéance"
             if following == 1
@@ -332,12 +336,9 @@ async def _move_summary(call: ToolCall, args: MoveIn) -> str:
     reminder = await _reminder_line(call, task, today)
     if reminder is not None:
         lines.append(reminder)
-    lines += await _steps_lines(call, task, args.due_on)
-    if args.due_on > today and task.spread_from is not None:
-        lines.append("Révisions : réparties de nouveau, jusqu'à la veille")
-    elif args.due_on > today and may_be_an_exam(task):
-        lines.append(EXAM_SESSIONS)
-    return "\n".join(lines)
+    effects = await call.ports.effects(call.session, task, today, TaskChange(due_on=args.due_on))
+    lines += await _steps_lines(call, task, args.due_on, told=bool(effects))
+    return "\n".join([*lines, *effects])
 
 
 async def _move(call: ToolCall, args: MoveIn) -> dict[str, Any]:

@@ -233,7 +233,8 @@ def test_a_date_moved_from_the_chat_moves_the_sessions(owner: TestClient, chat: 
     card = card_of(
         owner, chat.conversation, "assistant__move_task", task_id=whole_id(), due_on="2031-10-30"
     )
-    assert "Révisions : réparties de nouveau, jusqu'à la veille" in card["summary"]
+    assert card["summary"].split("\n")[-1] == "Révisions : 4 séances, à partir du jeudi 23 octobre"
+    assert "sans date suivent" not in card["summary"]  # dit une fois
     assert confirm(owner, card) == 200
     assert first_day_of_the_task()[0] == date(2031, 10, 12)
     assert deliver_events() == (1, 0)
@@ -257,6 +258,7 @@ def test_a_date_and_a_duration_said_together_are_both_kept(
     for name in (first, *(wanted.keys() - {first})):
         tool, arguments = wanted[name]
         card = card_of(owner, chat.conversation, tool, task_id=whole, **arguments)
+        assert ("évision" in card["summary"]) == (kind == "examen")
         assert confirm(owner, card) == 200
     assert deliver_events() == (2, 0)
     [mine] = opened(owner)
@@ -308,7 +310,6 @@ def test_an_exam_noted_before_this_version_says_it_gets_sessions(
         await TASKS.spread(session, str(row.id), None)
         row.sessions = None
 
-    said = "Si c'est un examen : des séances de révision, jusqu'à la veille"
     seed(as_before)
     wanted: list[tuple[str, dict[str, Any], int]] = [
         ("assistant__set_estimate", {"minutes": 360, "estimate_by": "utilisateur"}, 6),
@@ -317,7 +318,9 @@ def test_an_exam_noted_before_this_version_says_it_gets_sessions(
     for tool, arguments, count in wanted:
         seed(as_before)
         card = card_of(owner, chat.conversation, tool, task_id=whole_id(), **arguments)
-        assert card["summary"].split("\n")[-1] == said
+        assert (
+            card["summary"].split("\n")[-1].startswith(f"Révisions : {count} séances, à partir du ")
+        )
         assert steps() == []
         assert confirm(owner, card) == 200
         assert deliver_events() == (1, 0)
@@ -344,8 +347,7 @@ def test_his_own_steps_do_not_follow_a_duration(owner: TestClient, chat: Chat) -
         minutes=600,
         estimate_by="utilisateur",
     )
-    last = card["summary"].split("\n")[-1]
-    assert last == "Révisions : si Lorakus a posé les séances, leur nombre suit cette durée"
+    assert "évision" not in card["summary"]
     assert confirm(owner, card) == 200
     assert deliver_events() == (1, 0)
     assert {title for title, _ in steps()} == {"Chapitre 1", "Chapitre 2"}
@@ -379,7 +381,7 @@ def test_without_room_the_new_date_still_counts(
     card = card_of(
         owner, chat.conversation, "assistant__move_task", task_id=whole_id(), due_on="2031-10-30"
     )
-    assert "Si c'est un examen : des séances de révision, jusqu'à la veille" in card["summary"]
+    assert "Révisions : 8 séances, à partir du" in card["summary"]
     assert confirm(owner, card) == 200
     monkeypatch.setattr(planning, "MAX_OPEN_TASKS", 3)
     assert deliver_events() == (1, 0)

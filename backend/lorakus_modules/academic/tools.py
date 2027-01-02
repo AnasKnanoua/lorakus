@@ -62,7 +62,7 @@ from lorakus_modules.academic.service import (
     task_title,
     undated,
 )
-from lorakus_modules.academic.sessions import minutes_of
+from lorakus_modules.academic.sessions import minutes_of, revision_line
 
 KindFr = Literal["devoir", "examen"]
 KIND: Final[dict[str, Literal["assignment", "exam"]]] = {"devoir": "assignment", "examen": "exam"}
@@ -269,16 +269,11 @@ def _sessions_line(args: AddAssessmentIn, today: date) -> list[str]:
         return []
     due_on = args.due_on
     first = min(slots(first_day(due_on, n, 0, today), due_on, n)[0] for n in counts)
-    near = {0: "d'aujourd'hui", 1: "de demain"}.get((first - today).days)
-    when = near or f"du {french_date(first).rsplit(' ', 1)[0]}"
-    size = "séance" if max(counts) == 1 else "séances"
-    many = str(min(counts)) if len(set(counts)) == 1 else f"{min(counts)} à {max(counts)}"
     whose = ""
     if len(counts) < len(args.titles):  # les autres sont deja decoupes
         chosen = [t for t, n in zip(args.titles, args.sessions, strict=True) if n]
         whose = f" pour {_named(chosen)}"
-    each = " chacun" if len(counts) > 1 else ""
-    return [f"Révisions{whose} : {many} {size}{each}, à partir {when}"]
+    return [revision_line(counts, first, today, whose=whose)]
 
 
 async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:

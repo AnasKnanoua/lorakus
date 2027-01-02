@@ -127,6 +127,18 @@ export async function completeAssessment(id: string, actualMinutes: number | nul
   return data;
 }
 
+/** Retire les séances de révision posées par Lorakus, ou les remet (D-AQ). */
+export async function planSessions(id: string, planned: boolean): Promise<Assessment> {
+  const { data, response, error } = await api.PUT("/api/v1/academic/assessments/{assessment_id}/sessions", {
+    params: { path: { assessment_id: id } },
+    body: { planned },
+  });
+  if (data === undefined) {
+    throw refused(response.status, error);
+  }
+  return data;
+}
+
 export async function reopenAssessment(id: string): Promise<void> {
   const { response, error } = await api.POST("/api/v1/academic/assessments/{assessment_id}/reopen", {
     params: { path: { assessment_id: id } },

@@ -6,12 +6,14 @@ n'a pas a deviner quel jour il est chez l'utilisateur.
 """
 
 import uuid
+from dataclasses import asdict
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.api.auth import client_ip, current_user
 from lorakus.core.account.clock import local_today
@@ -29,6 +31,7 @@ from lorakus_modules.academic.service import (
     CourseView,
     InCourse,
     NewAssessment,
+    Revisions,
     add_assessment,
     add_course,
     check_due,
@@ -37,7 +40,9 @@ from lorakus_modules.academic.service import (
     delete_course,
     list_assessments,
     list_courses,
+    plan_sessions,
     reopen_assessment,
+    revisions,
     update_assessment,
 )
 
@@ -105,6 +110,24 @@ class CompleteIn(BaseModel):
     actual_minutes: int | None = Field(default=None, ge=1, le=MAX_ESTIMATE_MINUTES)
 
 
+class SessionsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    planned: bool  # false : retirer les seances posees par Lorakus ; true : les remettre
+
+
+class SessionsOut(BaseModel):
+    """Les seances de revision d'un examen (D-AQ)."""
+
+    total: int
+    done: int
+    next_id: uuid.UUID | None  # la tache de la prochaine seance
+    next_on: date | None
+    removable: bool
+    can_plan: bool
+    follows: bool  # leur nombre suit la duree
+
+
 class AssessmentOut(BaseModel):
     """Une evaluation, avec ce que le serveur sait du temps : retard et jours restants."""
 
@@ -120,13 +143,14 @@ class AssessmentOut(BaseModel):
     overdue: bool
     days_left: int | None
     completed_at: datetime | None
+    sessions: SessionsOut | None = None  # absent pour un devoir
 
 
 def _course(view: CourseView) -> CourseOut:
     return CourseOut(id=view.id, name=view.name, open_assessments=view.open_assessments)
 
 
-def _assessment(view: AssessmentView, today: date) -> AssessmentOut:
+def _assessment(view: AssessmentView, today: date, sessions: Revisions | None) -> AssessmentOut:
     return AssessmentOut(
         id=view.id,
         course_id=view.course_id,
@@ -140,7 +164,12 @@ def _assessment(view: AssessmentView, today: date) -> AssessmentOut:
         overdue=view.overdue(today),
         days_left=view.days_left(today),
         completed_at=view.completed_at,
+        sessions=None if sessions is None else SessionsOut(**asdict(sessions)),
     )
+
+
+async def _one(session: AsyncSession, view: AssessmentView, today: date) -> AssessmentOut:
+    return _assessment(view, today, (await revisions(session, [view], today)).get(view.id))
 
 
 # ------------------------------------------------------------------ cours
@@ -176,7 +205,9 @@ async def get_assessments(
 ) -> list[AssessmentOut]:
     async with _database(request).transaction(user.id) as session:
         today = local_today(datetime.now(UTC), await user_timezone(session))
-        return [_assessment(a, today) for a in await list_assessments(session, state)]
+        views = await list_assessments(session, state)
+        found = await revisions(session, views, today)
+        return [_assessment(view, today, found.get(view.id)) for view in views]
 
 
 @router.post("/assessments", status_code=status.HTTP_201_CREATED)
@@ -188,7 +219,7 @@ async def create_assessment(body: AssessmentIn, request: Request, user: User) ->
             view = await add_assessment(
                 session, user.id, body.course_id, body.new(), ip=client_ip(request), today=today
             )
-            return _assessment(view, today)
+            return await _one(session, view, today)
     except AcademicError as error:
         raise _refused(error) from None
     except CourseNotFoundError:
@@ -212,11 +243,29 @@ async def change_assessment(
                 course=body.course(),
                 today=today,
             )
-            return _assessment(view, today)
+            return await _one(session, view, today)
     except AcademicError as error:
         raise _refused(error) from None
     except CourseNotFoundError:
         raise COURSE_NOT_FOUND from None
+    except AssessmentNotFoundError:
+        raise ASSESSMENT_NOT_FOUND from None
+
+
+@router.put("/assessments/{assessment_id}/sessions")
+async def change_sessions(
+    assessment_id: uuid.UUID, body: SessionsIn, request: Request, user: User
+) -> AssessmentOut:
+    """Retire d'un geste les seances de revision posees par Lorakus, ou les remet."""
+    try:
+        async with _database(request).transaction(user.id) as session:
+            today = local_today(datetime.now(UTC), await user_timezone(session))
+            view = await plan_sessions(
+                session, user.id, assessment_id, body.planned, client_ip(request), today=today
+            )
+            return await _one(session, view, today)
+    except AcademicError as error:
+        raise _refused(error) from None
     except AssessmentNotFoundError:
         raise ASSESSMENT_NOT_FOUND from None
 
@@ -237,7 +286,7 @@ async def finish_assessment(
                 client_ip(request),
                 actual_minutes=None if body is None else body.actual_minutes,
             )
-            return _assessment(view, today)
+            return await _one(session, view, today)
     except AcademicError as error:
         raise _refused(error) from None
     except AssessmentNotFoundError:
@@ -252,7 +301,7 @@ async def undo_finish_assessment(
         async with _database(request).transaction(user.id) as session:
             today = local_today(datetime.now(UTC), await user_timezone(session))
             view = await reopen_assessment(session, user.id, assessment_id, client_ip(request))
-            return _assessment(view, today)
+            return await _one(session, view, today)
     except AcademicError as error:
         raise _refused(error) from None
     except AssessmentNotFoundError:

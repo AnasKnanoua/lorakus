@@ -120,6 +120,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/academic/assessments/{assessment_id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Sessions
+         * @description Retire d'un geste les seances de revision posees par Lorakus, ou les remet.
+         */
+        put: operations["change_sessions_api_v1_academic_assessments__assessment_id__sessions_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/academic/courses": {
         parameters: {
             query?: never;
@@ -1932,6 +1952,7 @@ export interface components {
             kind: "assignment" | "exam";
             /** Overdue */
             overdue: boolean;
+            sessions?: components["schemas"]["SessionsOut"] | null;
             /**
              * Status
              * @enum {string}
@@ -2854,6 +2875,31 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /** SessionsIn */
+        SessionsIn: {
+            /** Planned */
+            planned: boolean;
+        };
+        /**
+         * SessionsOut
+         * @description Les seances de revision d'un examen (D-AQ).
+         */
+        SessionsOut: {
+            /** Can Plan */
+            can_plan: boolean;
+            /** Done */
+            done: number;
+            /** Follows */
+            follows: boolean;
+            /** Next Id */
+            next_id: string | null;
+            /** Next On */
+            next_on: string | null;
+            /** Removable */
+            removable: boolean;
+            /** Total */
+            total: number;
+        };
         /** SettingsIn */
         SettingsIn: {
             /** Propose After Conversations */
@@ -3552,6 +3598,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_sessions_api_v1_academic_assessments__assessment_id__sessions_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionsIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
