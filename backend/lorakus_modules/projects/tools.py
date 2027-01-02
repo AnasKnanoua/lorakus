@@ -31,7 +31,7 @@ from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.service import MAX_ESTIMATE_MINUTES
 from lorakus.core.tools.inert import inert
-from lorakus.core.tools.spec import MAX_RESULT_CHARS, ToolCall, ToolError, ToolSpec
+from lorakus.core.tools.spec import MAX_RESULT_CHARS, Lasting, ToolCall, ToolError, ToolSpec
 from lorakus_modules.projects.service import (
     MAX_DESCRIPTION_CHARS,
     MAX_IDEA_CHARS,
@@ -51,6 +51,7 @@ from lorakus_modules.projects.service import (
     check_new_task,
     clean_description,
     clean_idea,
+    clean_name,
     clean_task_title,
     find_inbox_idea,
     find_project,
@@ -306,32 +307,46 @@ async def _idea(call: ToolCall, args: IdeaIn) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------- projet
-async def _project_summary(call: ToolCall, args: ProjectIn) -> str:
+async def _project_check(call: ToolCall, args: ProjectIn) -> None:
+    """Avant la carte et au clic : nom deja pris, trop de projets, taches en double."""
     try:
-        name = await check_new_project(call.session, args.name)
-        # « mon SaaS » dit d'un projet « SaaS vidéo » n'en commence pas un second.
-        near = await matching_projects(call.session, name)
-        if near:
-            raise ProjectsError(
-                f"Tu as déjà un projet {_named([n for n, _ in near])}. Si c'est le même, utilise "
-                "son nom exact ; sinon, demande un nom plus précis."
-            )
-        description = clean_description(args.description)
+        await check_new_project(call.session, args.name)
         titles = [clean_task_title(t) for t in args.tasks]
         if len({t.casefold() for t in titles}) != len(titles):
             raise ProjectsError("Deux tâches portent le même titre.")
     except ProjectsError as error:
         raise ToolError(str(error)) from None
-    lines = [f"Commencer le projet « {name} »"]
-    if description:
+
+
+async def _project_describe(call: ToolCall, args: ProjectIn) -> str:
+    lines = [f"Commencer le projet « {clean_name(args.name)} »"]
+    if description := clean_description(args.description):
         lines.append(f"But : {description}")
+    titles = [clean_task_title(t) for t in args.tasks]
     lines.extend(f"{n}. {title}" for n, title in enumerate(titles, start=1))
+    return "\n".join(lines)
+
+
+async def _project_summary(call: ToolCall, args: ProjectIn) -> str:
+    await _project_check(call, args)
+    try:
+        # « mon SaaS » dit d'un projet « SaaS vidéo » n'en commence pas un second. Avant la carte
+        # seulement : deux projets dictes ensemble se confirment dans n'importe quel ordre (D-AR).
+        near = await matching_projects(call.session, clean_name(args.name))
+        if near:
+            raise ProjectsError(
+                f"Tu as déjà un projet {_named([n for n, _ in near])}. Si c'est le même, utilise "
+                "son nom exact ; sinon, demande un nom plus précis."
+            )
+        text = await _project_describe(call, args)
+    except ProjectsError as error:
+        raise ToolError(str(error)) from None
     now = _now(call)
     sleeping = [p.name for p in await list_projects(call.session, "active") if p.idle_days(now)]
     if sleeping:
         # Aider a finir avant de commencer : ce qui dort se voit avant le clic.
-        lines.append(f"Projets qui dorment : {', '.join(sleeping[:3])}")
-    return "\n".join(lines)
+        text = f"{text}\nProjets qui dorment : {', '.join(sleeping[:3])}"
+    return text
 
 
 async def _project(call: ToolCall, args: ProjectIn) -> dict[str, Any]:
@@ -455,6 +470,7 @@ TOOLS: Final = [
         ProjectIn,
         _project,
         summary=_project_summary,
+        lasting=Lasting(lambda args: args.name, _project_describe, _project_check),
     ),
     ToolSpec(
         "projects.add_task",

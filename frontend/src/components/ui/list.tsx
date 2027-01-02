@@ -200,18 +200,40 @@ export function RowSwitch({
   );
 }
 
+/** Le texte d'une carte, entier : sa première ligne dit quoi, les suivantes précisent. */
+function Summary({ children }: { children: string }) {
+  const [what, ...details] = children.split("\n");
+  return (
+    <span className="block [overflow-wrap:anywhere]">
+      <span className="block font-semibold">{what}</span>
+      {details.length > 0 && (
+        <>
+          {" "}
+          <span className="mt-0.5 block text-sm whitespace-pre-line text-ink-muted">{details.join("\n")}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 /** Une ligne à garder ou à écarter avant de valider la liste. Tout son texte est affiché : on valide
  * ce qu'on a lu. `error` : pourquoi le dernier essai n'a pas marché. */
 export function RowCheck({
   checked,
   disabled = false,
   error,
+  note,
+  action,
   onChange,
   children,
 }: {
   checked: boolean;
   disabled?: boolean;
   error?: string | null | undefined;
+  /** En gris dessous. */
+  note?: string;
+  /** Un bouton rond à droite. */
+  action?: ReactNode;
   onChange: (next: boolean) => void;
   children: string;
 }) {
@@ -222,7 +244,7 @@ export function RowCheck({
         role="checkbox"
         aria-checked={checked}
         disabled={disabled}
-        className={cn("flex", PRESSED)}
+        className={cn("flex min-w-0", PRESSED)}
         onClick={() => {
           onChange(!checked);
         }}
@@ -237,10 +259,43 @@ export function RowCheck({
           {checked && <Check className="size-4" strokeWidth={3} />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block font-medium whitespace-pre-line [overflow-wrap:anywhere]">{children}</span>{" "}
+          <Summary>{children}</Summary>{" "}
+          {note && <span className="mt-0.5 block text-sm text-ink-muted">{note}</span>}{" "}
           {error && <span className="mt-0.5 block text-sm text-danger">{error}</span>}
         </span>
       </button>
+      {action && <span className="shrink-0 pr-1.5">{action}</span>}
+    </li>
+  );
+}
+
+/** La même ligne quand elle ne peut plus être gardée : pas de case, la raison, et quoi faire. */
+export function RowText({
+  text,
+  note,
+  error,
+  action,
+  children,
+}: {
+  text: string;
+  note: string;
+  error: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li className={cn(ROW, "before:left-13")}>
+      <div className="min-w-0 flex-1 py-2.5 pl-13">
+        <div className="flex items-start">
+          <div className="min-w-0 flex-1">
+            <Summary>{text}</Summary>
+            <p className="mt-0.5 text-sm text-ink-muted">{note}</p>
+            <p className="mt-0.5 mb-2.5 text-sm text-danger">{error}</p>
+          </div>
+          {action && <span className="-mt-1.5 shrink-0 pr-1.5">{action}</span>}
+        </div>
+        <div className="pr-4">{children}</div>
+      </div>
     </li>
   );
 }
@@ -289,7 +344,7 @@ export function RowResult({ icon, detail, children }: { icon: ReactNode; detail:
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-medium whitespace-pre-line [overflow-wrap:anywhere]">{children}</span>{" "}
+        <Summary>{children}</Summary>{" "}
         <span className="mt-0.5 block text-sm text-ink-muted">{detail}</span>
       </span>
     </li>

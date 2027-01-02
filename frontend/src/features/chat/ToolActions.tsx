@@ -136,34 +136,41 @@ export function ToolActions({
 /** Plus grand delai accepte par setTimeout (environ 24 jours). */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
-/** Vrai une fois l'echeance d'une carte en attente passee (minuteur, rendu pur). Une liste expire
- * avec sa premiere ligne : elles sont nees dans la meme reponse. */
-function useExpired(actions: readonly ToolAction[]): boolean {
-  const [expired, setExpired] = useState(false);
+/** Dit si l'echeance d'une carte en attente est passee (minuteur, rendu pur). Chaque ligne a la
+ * sienne : dans la meme liste, un ajout attend 7 jours et une modification 10 minutes (D-AR). */
+function useExpired(actions: readonly ToolAction[]): (action: ToolAction) => boolean {
+  const [now, setNow] = useState(0);
   const deadlines = actions.flatMap((action) =>
-    (action.status ?? "pending") === "pending" && action.expires_at ? [action.expires_at] : [],
+    (action.status ?? "pending") === "pending" && action.expires_at ? [Date.parse(action.expires_at)] : [],
   );
-  const deadline = deadlines.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  const next = Math.min(...deadlines.filter((deadline) => deadline > now));
   useEffect(() => {
-    if (!deadline) {
+    if (!Number.isFinite(next)) {
       return undefined;
     }
-    const delay = Math.min(Math.max(Date.parse(deadline) - Date.now(), 0), MAX_TIMEOUT_MS);
+    const delay = Math.min(Math.max(next - Date.now(), 0), MAX_TIMEOUT_MS);
     const timer = setTimeout(() => {
-      setExpired(true);
+      setNow(Date.now());
     }, delay);
     return () => {
       clearTimeout(timer);
     };
-  }, [deadline]);
-  return expired;
+  }, [next, now]);
+  return (action) =>
+    (action.status ?? "pending") === "pending" && action.expires_at != null && Date.parse(action.expires_at) <= now;
 }
 
 const DONE_TEXT: Record<Exclude<CardStatus, "pending">, string> = {
   confirmed: "Confirmé",
   cancelled: "Refusé",
   expired: "Expiré : redemande-le si besoin",
+  replaced: "Remplacée par une carte plus récente : voir Ma journée",
 };
+
+/** Refuser un ajout dicte ne doit laisser aucun doute : rien n'en reste (D-AR). */
+function doneText(status: Exclude<CardStatus, "pending">, label: string | null | undefined): string {
+  return status === "cancelled" && label ? `Refusé : rien n'est noté pour « ${label} »` : DONE_TEXT[status];
+}
 
 function StatusIcon({ status }: { status: Exclude<CardStatus, "pending"> }) {
   if (status === "confirmed") return <Check aria-hidden="true" className="size-4 text-accent" />;
@@ -193,6 +200,7 @@ function useRefresh(conversationId: string): () => Promise<unknown> {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["assistant", "conversation", conversationId] }),
       queryClient.invalidateQueries({ queryKey: ["memory"] }),
+      queryClient.invalidateQueries({ queryKey: ["tools"] }),
     ]);
 }
 
@@ -203,6 +211,7 @@ function summary(statuses: readonly CardStatus[]): string {
     [count("confirmed"), "confirmé", "confirmés"],
     [count("cancelled"), "refusé", "refusés"],
     [count("expired"), "expiré", "expirés"],
+    [count("replaced"), "remplacé", "remplacés"],
     [count("pending"), "échec", "échecs"],
   ];
   return parts.flatMap(([n, one, many]) => (n > 0 ? [`${String(n)} ${n > 1 ? many : one}`] : [])).join(", ");
@@ -236,8 +245,8 @@ function CardGroup({
     const result = results.get(id);
     const known = action.status ?? "pending";
     const latest = known === "pending" ? (result?.status ?? "pending") : known;
-    const status: CardStatus = latest === "pending" && expired ? "expired" : latest;
-    return { id, text: texts[index] ?? "", status, error: result?.error, ticked: !left.has(id) };
+    const status: CardStatus = latest === "pending" && expired(action) ? "expired" : latest;
+    return { id, label: action.label, text: texts[index] ?? "", status, error: result?.error, ticked: !left.has(id) };
   });
   const waiting = rows.filter((row) => row.status === "pending");
   const kept = waiting.filter((row) => row.ticked).map((row) => row.id);
@@ -288,7 +297,7 @@ function CardGroup({
               {row.text}
             </RowCheck>
           ) : (
-            <RowResult key={row.id} icon={<StatusIcon status={row.status} />} detail={DONE_TEXT[row.status]}>
+            <RowResult key={row.id} icon={<StatusIcon status={row.status} />} detail={doneText(row.status, row.label)}>
               {row.text}
             </RowResult>
           ),
@@ -337,7 +346,7 @@ function ActionCard({
   const id = useId();
   const sensitive = action.risk === "sensitive";
   const expired = useExpired([action]);
-  const status: CardStatus = local ?? (expired ? "expired" : (action.status ?? "pending"));
+  const status: CardStatus = local ?? (expired(action) ? "expired" : (action.status ?? "pending"));
   const confirmationId = action.confirmation_id ?? "";
   const locked = busy || !saved;
 
@@ -447,7 +456,7 @@ function ActionCard({
       ) : (
         <p role="status" className="mt-3 flex items-center gap-2 text-sm text-ink-muted">
           <StatusIcon status={status} />
-          {DONE_TEXT[status]}
+          {doneText(status, action.label)}
         </p>
       )}
     </section>

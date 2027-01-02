@@ -10,7 +10,7 @@ heure par defaut. La lecture des rappels a venir est dans `assistant.list_remind
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,8 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from lorakus.core.account.service import user_timezone
 from lorakus.core.reminders import service as reminders
 from lorakus.core.reminders.service import MAX_TEXT_CHARS, Reminder, ReminderError, spoken
-from lorakus.core.reminders.when import Problem, Said, WhenError, exact, resolve
-from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
+from lorakus.core.reminders.when import Problem, Said, WhenError, exact, exact_moment, resolve
+from lorakus.core.tools.spec import HourPassedError, Lasting, ToolCall, ToolError, ToolSpec
 
 # Lu par le modele, et par l'utilisateur si l'appel vient de l'API.
 PROBLEMS: Final[dict[Problem, str]] = {
@@ -101,11 +101,10 @@ async def _freeze_set(call: ToolCall, args: SetIn) -> SetIn:
 async def _set_summary(call: ToolCall, args: SetIn) -> str:
     moment = await _when(call, args.said())
     try:
-        text = await reminders.check_new(call.session, args.text, moment, call.ports.clock())
+        await reminders.check_new(call.session, args.text, moment, call.ports.clock())
     except ReminderError as error:
         raise ToolError(str(error)) from None
-    card = f"Te rappeler : « {text} »\nQuand : {await _spoken(call, moment)}"
-    return card if await reminders.can_ring(call.session) else f"{card}\n{reminders.SILENT}"
+    return await _set_describe(call, args)
 
 
 async def _set(call: ToolCall, args: SetIn) -> dict[str, Any]:
@@ -117,6 +116,36 @@ async def _set(call: ToolCall, args: SetIn) -> dict[str, Any]:
     except ReminderError as error:
         raise ToolError(str(error)) from None
     return {"message": f"Rappel créé : {await _spoken(call, made.at)}.", "id": str(made.id)}
+
+
+async def _set_describe(call: ToolCall, args: SetIn) -> str:
+    """La carte, meme quand son heure est passee : ses arguments ont une date et une heure
+    exactes (`_freeze_set`). « Deja passee » est dit par `_set_check`, une seule fois."""
+    tz = await user_timezone(call.session)
+    moment = exact_moment(args, tz)
+    if moment is None:
+        return f"Te rappeler : « {args.text} »"
+    now = call.ports.clock()
+    text = reminders.clean_text(args.text)
+    card = f"Te rappeler : « {text} »\nQuand : {spoken(moment, now, tz)}"
+    return card if await reminders.can_ring(call.session) else f"{card}\n{reminders.SILENT}"
+
+
+async def _set_check(call: ToolCall, args: SetIn) -> None:
+    """Un rappel dont l'heure est passee ne part jamais tout seul au clic (D-AR)."""
+    moment = exact_moment(args, await user_timezone(call.session))
+    if moment is None:
+        raise ToolError("Cette carte n'est plus valable : redemande-la.")
+    if moment <= call.ports.clock():
+        raise HourPassedError("Cette heure est déjà passée.")
+    try:
+        await reminders.check_new(call.session, args.text, moment, call.ports.clock())
+    except ReminderError as error:
+        raise ToolError(str(error)) from None
+
+
+def _set_again(args: SetIn, day: date, hour: str) -> SetIn:
+    return SetIn(text=args.text, hour=hour, date=f"{day:%d/%m/%Y}")
 
 
 # ----------------------------------------------------------------- deplacer
@@ -188,6 +217,7 @@ REMIND_ME_TOOLS: Final = [
         _set,
         summary=_set_summary,
         freeze=_freeze_set,
+        lasting=Lasting(lambda args: args.text, _set_describe, _set_check, retime=_set_again),
     ),
     ToolSpec(
         "assistant.move_reminder",

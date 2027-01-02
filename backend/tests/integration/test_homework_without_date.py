@@ -137,7 +137,8 @@ def test_the_date_the_model_forgets_is_asked_by_the_code(
     assert said(owner, conversation, done, {**dated, "title": "TP 9"}) == done
     # Redemandee pendant que sa carte attend : aucune nouvelle carte, la date manque toujours.
     again = said(owner, conversation, done, {"course": "histoire"})
-    assert again.startswith(f"{done}\n\nSans date pour l'instant : histoire : devoir. ")
+    assert "Déjà à confirmer : histoire : Devoir. Si c'en est un autre" in again
+    assert "\n\nSans date pour l'instant : histoire : devoir. " in again
     twice = said(owner, conversation, done, {"title": "DM", "course": "latin", "count": 2})
     assert "latin : 2 « DM ». " in twice
 
@@ -243,7 +244,7 @@ def test_neither_a_finished_one_nor_a_longer_title_takes_the_date(
 def test_which_one_is_asked_when_several_wait(owner: TestClient, chat: Chat) -> None:
     chat.note(course="Maths", count=2)
     said = chat.refusal(course="Maths", due_on=FRIDAY)
-    assert "« Devoir 1 », « Devoir 2 »" in said and "demande lequel" in said
+    assert "« Devoir 1 », « Devoir 2 »" in said and "C'est lequel" in said
     assert chat.note(course="Maths", title="Devoir 2", due_on=FRIDAY)[0].endswith(": « Devoir 2 »")
     # Il n'en reste qu'un : plus rien a demander.
     chat.note(course="Maths", due_on="2026-11-23")

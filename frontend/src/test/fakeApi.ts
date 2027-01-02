@@ -29,7 +29,7 @@ export interface FakeAction {
   /** Le changement peut etre valide avec d'autres, en une liste (PR 64c). */
   groupable?: boolean;
   expires_at?: string;
-  status?: "pending" | "confirmed" | "cancelled" | "expired";
+  status?: "pending" | "confirmed" | "cancelled" | "expired" | "replaced";
 }
 
 export interface FakeFact {
@@ -82,6 +82,9 @@ export interface FakeState {
   reauthStale: boolean;
   /** Cartes de confirmation, par identifiant (PR 38). */
   cards: Map<string, FakeAction>;
+  /** Ce qui attend encore sa confirmation (D-AR) : ce que rend GET /tools/confirmations. */
+  waiting: Schemas["WaitingOut"];
+  waitingFails: boolean;
   /** Cartes que le serveur ne peut pas executer : identifiant -> raison (PR 64c). */
   failingCards: Map<string, string>;
   /** Explications des reponses (PR 39), par identifiant de message ; absente : 404. */
@@ -303,6 +306,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     proposalsEnabled: true,
     reauthStale: false,
     cards: new Map(),
+    waiting: { lines: [], more: 0 },
+    waitingFails: false,
     failingCards: new Map(),
     traces: new Map(),
     exportBody: { format: 1, account: { email: "anas@example.com" } },
@@ -616,18 +621,38 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       state.facts = [];
       return json(200, { deleted });
     }
+    if (path === "/api/v1/tools/confirmations" && request.method === "GET") {
+      return state.waitingFails ? json(500, { detail: "Erreur interne." }) : json(200, state.waiting);
+    }
+    const retime = /^\/api\/v1\/tools\/confirmations\/([^/]+)\/retime$/.exec(path);
+    if (retime && request.method === "POST") {
+      const { day, hour } = body as Schemas["RetimeRequest"];
+      if (`${day}T${hour}` <= state.remindersNow) return json(409, { detail: "Cette heure est déjà passée." });
+      const lines = state.waiting.lines.map((line) =>
+        line.confirmation_id === retime[1]
+          ? { ...line, confirmation_id: nextId(), summary: `${line.label}, le ${day} à ${hour}`, problem: null, retimable: false }
+          : line,
+      );
+      state.waiting = { ...state.waiting, lines };
+      return json(200, {});
+    }
     if (path === "/api/v1/tools/confirmations/decide" && request.method === "POST") {
       // Comme le serveur : refus d'abord, une ligne en echec n'arrete pas les autres, l'etat reel
       // est rendu, et la raison seulement si ce n'est pas l'etat demande.
       const { confirm, refuse } = body as { confirm: string[]; refuse: string[] };
       const decide = (id: string, choice: "confirmed" | "cancelled") => {
-        const card = state.cards.get(id);
+        const waits = state.waiting.lines.find((line) => line.confirmation_id === id);
+        const card = state.cards.get(id) ?? (waits && { status: "pending", groupable: true });
         if (!card) return { confirmation_id: id, status: "expired", error: "Cette action n'est plus disponible." };
         let why = "Cette action n'est plus disponible (déjà traitée ou expirée).";
         if (card.status === "pending") {
           if (choice === "confirmed" && !card.groupable) why = "Cette action se confirme seule, sur sa propre carte.";
           else if (choice === "confirmed" && state.failingCards.has(id)) why = state.failingCards.get(id) ?? "";
-          else card.status = choice;
+          else {
+            card.status = choice;
+            const lines = state.waiting.lines.filter((line) => line !== waits);
+            state.waiting = { ...state.waiting, lines };
+          }
         }
         return { confirmation_id: id, status: card.status, error: card.status === choice ? null : why };
       };

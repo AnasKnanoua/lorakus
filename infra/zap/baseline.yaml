@@ -200,6 +200,10 @@ jobs:
         method: GET
         headers:
           - "Cookie: __Host-lorakus_session=${LORAKUS_ZAP_SESSION}"
+      - url: https://lorakus.localhost/api/v1/tools/confirmations
+        method: GET
+        headers:
+          - "Cookie: __Host-lorakus_session=${LORAKUS_ZAP_SESSION}"
 
   - type: passiveScan-wait
     parameters:

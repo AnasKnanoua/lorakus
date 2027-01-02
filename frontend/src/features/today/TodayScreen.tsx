@@ -16,11 +16,12 @@ import { useStartConversation } from "@/features/chat/startConversation";
 import { cn } from "@/lib/cn";
 import { clockTime, duration, longDate, shortDay } from "@/lib/format";
 import { hues } from "@/lib/hues";
-import { coursesQuery, projectsQuery, remindersQuery, todayQuery } from "@/lib/queries";
+import { coursesQuery, projectsQuery, remindersQuery, todayQuery, waitingQuery } from "@/lib/queries";
 
 import { blocks, elapsed, names, splitDay, type Moment } from "./moments";
 import { Reminders } from "./Reminders";
 import { TaskSheet, type OpenTask } from "./TaskSheet";
+import { ToConfirm } from "./ToConfirm";
 
 /** Premier message envoyé par « Organiser ». */
 export const ORGANISE_MESSAGE = "Organise ma journée.";
@@ -35,9 +36,13 @@ export const ORGANISE_MESSAGE = "Organise ma journée.";
 export function TodayScreen() {
   const today = useQuery(todayQuery);
   const reminders = useQuery(remindersQuery);
-  // Les rappels sont au-dessus du reste : on les attend, ou ils pousseraient la journée en arrivant.
+  // Les rappels et ce qui reste à confirmer sont au-dessus du reste : on les attend, ou ils pousseraient la journée en arrivant.
   // Une première lecture ratée ne la retient pas.
-  const waiting = today.isPending || (reminders.isPending && reminders.failureCount === 0);
+  const unconfirmed = useQuery(waitingQuery);
+  const waiting =
+    today.isPending ||
+    (reminders.isPending && reminders.failureCount === 0) ||
+    (unconfirmed.isPending && unconfirmed.failureCount === 0);
   const day = today.data && longDate(today.data.day);
   return (
     <>
@@ -69,6 +74,7 @@ function Day({ data }: { data: Today }) {
   return (
     <>
       <Reminders timeZone={data.timezone} />
+      <ToConfirm today={data.day} timeZone={data.timezone} />
       {(live !== undefined || late.length > 0 || data.warning !== null) && (
         <div className="flex flex-col gap-3">
           {live && <Live moment={live} data={data} onOpen={setOpen} />}

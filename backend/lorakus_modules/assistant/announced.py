@@ -120,6 +120,12 @@ _REQUEST: Final = re.compile(
     r"\btu (me |le |la |les |l')*(note|ajoute|retien|rappelle|enregistre|decale|deplace|change|"
     r"termine|coche|supprime|annule|oublie|mets)\w*"
 )
+# « un livre à lire », « je dois lire le chapitre 3 », « une affiche à faire » : du travail, pas une
+# lecture demandee.
+_TO_DO: Final = re.compile(
+    r"\b(?:a|dois|doit|faut|faudra|faudrait) (?:lire|expliquer|resumer)\b|"
+    r"\b(?:un|une|le|la|mon|ma|du|des|les|mes|deux) (?:resume|liste|affiche)s?\b"
+)
 _READ: Final = re.compile(
     r"\b(montre|dis|donne|lis|liste|affiche|explique|resume|tell|show)(-moi| me)?\b|"
     r"\b(me |m')?(dire|montrer|donner|lire|lister|afficher|expliquer|resumer)\b"
@@ -202,7 +208,7 @@ def asks_for_a_change(message: str) -> bool:
             continue
         if _OTHER.search(said):
             return True
-        if _READ.search(said):
+        if _READ.search(_TO_DO.sub(" ", said)):
             continue
         asks = "?" in said or _QUESTION.match(said) or _ASKS.search(said)
         if _REQUEST.search(said) or not asks:
@@ -282,13 +288,21 @@ def asks_to_confirm_plan(text: str) -> bool:
 
 
 def missing_card(
-    reply: str, asked: str, plan: dict[str, Any] | None, *, waiting: bool, failed: bool = False
+    reply: str,
+    asked: str,
+    plan: dict[str, Any] | None,
+    *,
+    waiting: bool,
+    failed: bool = False,
+    old: bool = False,
 ) -> dict[str, Any] | str | None:
     """Ce qui manque a une reponse sans carte : les arguments de la carte du plan, ou une phrase.
 
     asked : le message de l'utilisateur, seul. plan : lu pendant ce message. waiting : une carte
     d'avant attend encore. failed : une carte demandee pendant ce message n'a pas pu etre faite.
-    La meme regle sert au chat et au banc du vrai modele.
+    old : elle attend depuis plus de dix minutes (7 jours au plus, D-AR) : s'il vient de dicter
+    autre chose, il ne parle pas d'elle. La meme regle sert au chat et au banc du vrai modele (dont
+    les cartes n'ont pas d'heure : jamais `old`).
     """
     if plan is not None and not failed and asks_for_a_plan(asked) and asks_to_confirm_plan(reply):
         return plan
@@ -297,7 +311,8 @@ def missing_card(
     if not waiting:
         return NO_CARD_SHOWN
     # Il peut parler de l'ancienne carte ; pas s'il vient de calculer ou de tenter autre chose.
-    return NO_NEW_CARD if plan is not None or failed else None
+    other = plan is not None or failed or (old and asks_for_a_change(asked))
+    return NO_NEW_CARD if other else None
 
 
 def plan_card(result: str) -> dict[str, Any] | None:

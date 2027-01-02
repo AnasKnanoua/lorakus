@@ -164,6 +164,15 @@ def on_day(day: date, hour: str, now: datetime, tz: ZoneInfo) -> datetime:
     return moment
 
 
+def exact_moment(said: Said, tz: ZoneInfo) -> datetime | None:
+    """L'instant garde par une carte (`exact`), meme passe ; None s'il n'est pas exact."""
+    try:
+        day = datetime.strptime(said.date or "", "%d/%m/%Y").replace(tzinfo=tz).date()
+        return None if said.hour is None else _on(day, said.hour, tz)
+    except ValueError:
+        return None
+
+
 def exact(moment: datetime, tz: ZoneInfo) -> Said:
     """Le meme instant, dit sans mot relatif : date et heure locales. C'est ce qu'une carte
     garde, pour que « demain » confirme apres minuit reste le jour affiche."""

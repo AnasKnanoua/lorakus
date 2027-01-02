@@ -23,6 +23,7 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 from typing import Any, Final, Literal, cast
 from zoneinfo import ZoneInfo
 
@@ -31,6 +32,7 @@ import structlog
 from opentelemetry import trace as otel
 from prometheus_client import Counter
 from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lorakus.ai.port import (
     ChatMessage,
@@ -61,8 +63,16 @@ from lorakus.core.background import DebouncedTasks
 from lorakus.core.identity.service import audit
 from lorakus.core.memory.service import MemoryService, SourceMessage
 from lorakus.core.planning.days import local_clock
-from lorakus.core.tools.runtime import MAX_GROUP, ConfirmationStatus, ToolRuntime
-from lorakus.core.tools.spec import DIRECT, ToolError, ToolSpec
+from lorakus.core.tools.lasting import retire_origin
+from lorakus.core.tools.runtime import (
+    CONFIRMATION_TTL,
+    MAX_GROUP,
+    ConfirmationStatus,
+    ToolRuntime,
+    again_line,
+)
+from lorakus.core.tools.said import only_a_date
+from lorakus.core.tools.spec import DIRECT, ToldToolError, ToolError, ToolSpec
 from lorakus.db.database import Database
 from lorakus.observability.telemetry import current_trace_id
 from lorakus_modules.assistant.announced import (
@@ -78,7 +88,13 @@ from lorakus_modules.assistant.announced import (
 from lorakus_modules.assistant.config import AssistantConfig
 from lorakus_modules.assistant.models import AssistantConversation, AssistantMessage
 from lorakus_modules.assistant.only_adds import only_adds
-from lorakus_modules.assistant.prompts import PROMPT_VERSION, inert, reports_block, system_prompt
+from lorakus_modules.assistant.prompts import (
+    PROMPT_VERSION,
+    inert,
+    readable,
+    reports_block,
+    system_prompt,
+)
 
 _TRACER = otel.get_tracer("lorakus.assistant")
 log = structlog.get_logger("lorakus.assistant")
@@ -194,6 +210,7 @@ CARD_STATUS_FOR_MODEL: Final[dict[str, str]] = {
     "pending": "toujours affichée, en attente de sa confirmation",
     "confirmed": "faite, après confirmation de l'utilisateur",
     "cancelled": "refusée par l'utilisateur",
+    "replaced": "remplacée par une carte plus récente",
     "expired": "expirée sans réponse",
 }
 
@@ -325,6 +342,7 @@ class Card:
     # Peut etre une ligne d'une liste validee d'un clic (ToolSpec.groupable) : dit par le
     # serveur, jamais deduit par l'ecran.
     groupable: bool
+    label: str | None = None  # nom court d'une carte durable (D-AR)
 
 
 @dataclass(frozen=True)
@@ -368,6 +386,8 @@ class Turn:
     timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE))
     # Une carte d'avant attend encore, meme sortie de l'historique envoye au modele.
     card_waiting: bool = False
+    card_old: bool = False  # aucune de celles qui attendent ne date de moins de dix minutes
+    read: bool = False  # un rapport de specialiste est deja dans la demande
     # La carte du plan lu dans le rapport du Sergent (announced.py), s'il demande sa journee.
     plan: dict[str, Any] | None = None
     # Ce que la trace « Pourquoi ? » dira de la preparation (souvenirs, routage, specialistes).
@@ -385,6 +405,14 @@ class Refusal:
     target: str
     turn: int
     line: str
+    always: bool = False  # dit meme si le modele a repondu (ToldToolError)
+    rest: str = ""  # tout ce qui etait demande, sauf le nom (`_unnamed`)
+
+    def settled_by(self, target: str, rest: str) -> bool:
+        """Corrige par une demande sur la meme chose. Un refus toujours dit ne se retire que si
+        rien d'autre n'a change que le nom : un examen de maths n'est pas le devoir de maths
+        refuse juste avant, et le taire le perdrait (D-AR)."""
+        return rest == self.rest if self.always else target == self.target
 
 
 @dataclass
@@ -409,15 +437,24 @@ class Counters:
     proposed: set[str] = field(default_factory=set[str])
     refused: list[Refusal] = field(default_factory=list[Refusal])
     dropped: bool = False
+    read: bool = False  # un outil a rendu un texte au modele, peut-etre ecrit par un autre
     undated: list[str] = field(default_factory=list[str])
+    shown: set[uuid.UUID] = field(default_factory=set[uuid.UUID])  # cartes de cette reponse
 
-    def settle(self, target: str) -> None:
+    def settle(self, target: str, rest: str) -> None:
         """Une demande sur `target` remplace le plus ancien refus d'un tour PRECEDENT. Jamais du
         meme tour : « a 8 h et a 20 h » fait deux demandes, dont une seule est refusee."""
         for known in self.refused:
-            if known.target == target and known.turn < self.turn:
+            if known.turn < self.turn and known.settled_by(target, rest):
                 self.refused.remove(known)
                 return
+
+
+def _unnamed(tool: str, arguments: dict[str, Any]) -> str:
+    """Une demande sans le nom de la chose, pour reconnaitre celle qui lui en donne un. Une tache
+    n'est que son nom : il reste."""
+    rest = {k: v for k, v in arguments.items() if k not in _WHAT}
+    return f"{tool} {json.dumps(rest or arguments, sort_keys=True)}"
 
 
 def wire_name(tool_name: str) -> str:
@@ -471,9 +508,10 @@ def _plain(text: str) -> str:
     return _MARKDOWN.sub("", _LINK.sub("(lien)", inert(text)))
 
 
-def refusal_line(arguments: dict[str, Any], error: str) -> str:
+def refusal_line(arguments: dict[str, Any], error: str, *, whole: bool = False) -> str:
     """« - « DM 3 » (Maths). Il manque la date. » : le nom, puis la premiere phrase du refus (la
-    suite est pour le modele)."""
+    suite est pour le modele). whole : un refus ecrit pour lui, en entier (ToldToolError) ; le nom
+    seulement s'il n'y est pas deja."""
 
     def short(*keys: str) -> str:
         line = _plain(_first(arguments, *keys)).strip()
@@ -481,7 +519,9 @@ def refusal_line(arguments: dict[str, Any], error: str) -> str:
 
     what, where = short(*_WHAT), short(*_WHERE)
     name = f"« {what} » ({where})" if what and where else f"« {what or where} »"
-    reason = _plain(re.split(r"(?<=[.!?])\s", error, maxsplit=1)[0])
+    reason = _plain(error if whole else re.split(r"(?<=[.!?])\s", error, maxsplit=1)[0])
+    if whole and (what or where).casefold() in reason.casefold():
+        return f"- {reason}"
     return f"- {name}. {reason}" if what or where else f"- {reason}"
 
 
@@ -629,10 +669,9 @@ class AssistantService:
             )
             if result.first() is None:
                 raise ConversationNotFoundError
-        if self._tools is not None:
             # Les actions de la conversation ne peuvent plus etre confirmees ; leurs arguments
-            # (qui citent la conversation) sont effaces.
-            await self._tools.retire_origin(user_id, f"conversation:{conversation_id}")
+            # (qui la citent) sont effaces. Dans la meme transaction : une carte attend 7 jours.
+            await retire_origin(session, user_id, f"conversation:{conversation_id}")
 
     async def delete_all_conversations(self, user_id: uuid.UUID, ip: str | None = None) -> int:
         """Supprime toutes les conversations (messages compris) ; les souvenirs restent.
@@ -654,9 +693,8 @@ class AssistantService:
                 ip,
                 {"count": len(deleted)},
             )
-        if self._tools is not None:
-            for conversation_id in deleted:
-                await self._tools.retire_origin(user_id, f"conversation:{conversation_id}")
+            for conversation_id in sorted(deleted):
+                await retire_origin(session, user_id, f"conversation:{conversation_id}")
         return len(deleted)
 
     # ------------------------------------------------------------------- un tour
@@ -716,15 +754,32 @@ class AssistantService:
         span: otel.Span,
     ) -> Turn:
         """Souvenirs, outils, specialistes et requete au modele (trace : assistant.prepare)."""
-        history = await self._history(user_id, stored)
+        statuses = await self.card_statuses(user_id, stored)
+        history = self._history(stored, statuses)
         async with self._db.transaction(user_id) as session:
             timezone = await user_timezone(session)
         now_local = self._clock().astimezone(timezone)
+        recent = datetime.now(UTC) - CONFIRMATION_TTL
         messages = fit_history([*history, StoredMessage("user", text, "ok")], HISTORY_TOKENS)
         facts = await self._memory.prompt_facts(user_id, text) if self._memory else []
         tools = tool_definitions(await self._tools.available(user_id)) if self._tools else {}
         reply_id = uuid.uuid4()
-        routing, consultations = await self._consult(user_id, text, reply_id)
+        # « C'est pour vendredi » complete une carte : le rapport de la journee parlerait d'autre
+        # chose, et rien ne se remplace apres une lecture (D-AR).
+        completed = {spec.name for spec in tools.values() if spec.lasting and spec.lasting.revise}
+        labels = [
+            str(a.get("label"))
+            for m in stored
+            for a in m.actions
+            if a.get("kind") == "card"
+            and a.get("tool") in completed
+            and statuses.get(uuid.UUID(str(a["confirmation_id"]))) == "pending"
+        ]
+        routing, consultations = (
+            (None, [])
+            if labels and only_a_date(text, labels)
+            else await self._consult(user_id, text, reply_id)
+        )
         request = ChatRequest(
             system=system_prompt(
                 config.display_name,
@@ -764,6 +819,10 @@ class AssistantService:
             asked=text,
             timezone=timezone,
             card_waiting=card_waiting(history),
+            card_old=not card_waiting(
+                [h for m, h in zip(stored, history, strict=True) if m.created_at > recent]
+            ),
+            read=any(readable(c) for c in consultations),
             plan=plan_of_reports(text, consultations),
             tools=tools,
             ip=ip,
@@ -791,12 +850,12 @@ class AssistantService:
         )
         return routing, consultations
 
-    async def _history(
-        self, user_id: uuid.UUID, stored: Sequence[AssistantMessage]
+    @staticmethod
+    def _history(
+        stored: Sequence[AssistantMessage], statuses: dict[uuid.UUID, ConfirmationStatus]
     ) -> list[StoredMessage]:
         """Messages pour le modele ; les cartes d'une reponse y sont rappelees avec leur issue
         (texte ecrit par le code : le modele sait ce que l'utilisateur a confirme ou refuse)."""
-        statuses = await self.card_statuses(user_id, stored)
         history: list[StoredMessage] = []
         for message in stored:
             content = message.content
@@ -933,10 +992,12 @@ class AssistantService:
             return Delta(notice)
 
         def not_ready() -> Delta | None:
-            """Ce que les outils ont refuse, si le modele n'a rien ecrit depuis pour le dire."""
-            if not counters.refused or not silent or status == "fallback":
+            """Ce que les outils ont refuse, si le modele n'a rien ecrit depuis pour le dire ;
+            toujours, quand le taire perdrait ce qui a ete dicte."""
+            said = [r.line for r in counters.refused if silent or r.always]
+            if not said or status == "fallback":
                 return None
-            lines = "\n".join(dict.fromkeys(r.line for r in counters.refused))
+            lines = "\n".join(dict.fromkeys(said))
             counters.refused.clear()  # dit une seule fois, meme si le client part maintenant
             notice = f"{NOT_READY}\n\n{lines}"
             notice = f"\n\n{notice}" if "".join(parts).strip() else notice
@@ -1225,27 +1286,45 @@ class AssistantService:
         label = spec.activity or spec.description
         target = target_of(spec.name, use.input)
         if spec.risk not in DIRECT:
-            counters.settle(target)
+            counters.settle(target, _unnamed(spec.name, use.input))
         try:
             outcome = await self._tools.call(
-                turn.user_id, spec.name, use.input, turn.ip, origin=turn.origin
+                turn.user_id,
+                spec.name,
+                use.input,
+                turn.ip,
+                origin=turn.origin,
+                said=turn.asked,
+                read=turn.read or counters.read,
+                shown=counters.shown,
+                hold=partial(_hold_conversation, turn.conversation_id),
             )
         except ToolError as error:
             shown = Activity(spec.name, label, ok=False) if spec.risk in DIRECT else None
             if spec.risk not in DIRECT:
                 counters.failed += 1
-                line = refusal_line(use.input, str(error))
-                counters.refused.append(Refusal(target, counters.turn, line))
+                always = isinstance(error, ToldToolError)
+                line = refusal_line(use.input, str(error), whole=always)
+                rest = _unnamed(spec.name, use.input)
+                counters.refused.append(Refusal(target, counters.turn, line, always, rest))
             else:
                 counters.broken += 1
             return _for_model({"erreur": str(error)}), True, shown
         if outcome.confirmation_id is None:
+            counters.read = True
             counters.acted += spec.risk == "button"
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)
+        seen = outcome.confirmation_id in counters.shown
+        counters.shown.add(outcome.confirmation_id)
         if outcome.undated is not None:
             counters.undated.append(outcome.undated)
         if outcome.already_pending:
             counters.waiting += 1
+            if outcome.label is not None and not seen:
+                # Redite, ou un vrai second devoir ? Le code ne le sait pas : il le dit (D-AR).
+                line = _plain(again_line(outcome.label))
+                rest = _unnamed(spec.name, use.input)
+                counters.refused.append(Refusal(target, counters.turn, f"- {line}", True, rest))
             return ALREADY_PENDING_FOR_MODEL, False, None
         if outcome.summary is None or outcome.expires_at is None:  # garanti par ToolRuntime
             return _for_model({"erreur": "action impossible a decrire"}), True, None
@@ -1258,6 +1337,7 @@ class AssistantService:
             summary=outcome.summary,
             expires_at=outcome.expires_at,
             groupable=spec.groupable,
+            label=outcome.label,
         )
         return pending_for_model(use.name), False, card
 
@@ -1270,7 +1350,9 @@ class AssistantService:
             return None
         failed = counters.failed > 0
         waiting = turn.card_waiting
-        missing = missing_card(text, turn.asked, plan, waiting=waiting, failed=failed)
+        missing = missing_card(
+            text, turn.asked, plan, waiting=waiting, failed=failed, old=turn.card_old
+        )
         if isinstance(missing, dict):
             use = ToolUse(id="announced", name=SET_DAY_TOOL, input=missing)
             _, _, shown = await self._run_tool(turn, use, counters)
@@ -1352,6 +1434,16 @@ class AssistantService:
         return message_id
 
 
+async def _hold_conversation(conversation_id: uuid.UUID, session: AsyncSession) -> bool:
+    """Retient la conversation le temps de creer une carte : supprimee, elle n'en laisse aucune."""
+    found = await session.scalar(
+        select(AssistantConversation.id)
+        .where(AssistantConversation.id == conversation_id)
+        .with_for_update(key_share=True, read=True)
+    )
+    return found is not None
+
+
 def pending_for_model(wire_name: str) -> str:
     """Ce que le modele lit apres une carte, selon l'outil demande."""
     return DAY_PENDING_FOR_MODEL if wire_name == SET_DAY_TOOL else PENDING_FOR_MODEL
@@ -1416,4 +1508,5 @@ def _action(event: Activity | Card) -> dict[str, object]:
         "summary": event.summary,
         "expires_at": event.expires_at.isoformat(),
         "groupable": event.groupable,
+        "label": event.label,
     }

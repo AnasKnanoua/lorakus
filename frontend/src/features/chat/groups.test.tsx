@@ -66,6 +66,25 @@ const sent = (api: FakeState) => api.requests.filter((r) => r.path.startsWith("/
 const DECIDE = "/api/v1/tools/confirmations/decide";
 
 describe("plusieurs changements dans une réponse", () => {
+  it("chaque ligne expire à son heure : un ajout dicté survit à une modification (D-AR)", async () => {
+    await ask([
+      line("due", "Changer l'échéance : « Exposé »", { expires_at: "2020-01-01T00:00:00Z" }),
+      line("dm", "Ajouter un devoir : « DM 3 »", { label: "Maths : DM 3" }),
+    ]);
+    const group = await ready();
+    expect(await within(group).findByText(/^Expiré/)).toBeVisible();
+    expect(within(group).getAllByRole("checkbox")).toHaveLength(1);
+    await userEvent.setup().click(press(group, "Refuser"));
+    expect(await within(group).findByText("Refusé : rien n'est noté pour « Maths : DM 3 »")).toBeVisible();
+  });
+
+  it("une carte remplacée le dit et n'a plus de bouton", async () => {
+    await ask([line("dm", "Ajouter un devoir : « DM 3 »", { status: "replaced" })]);
+    const card = await screen.findByRole("region", { name: "Action à confirmer" });
+    expect(await within(card).findByText("Remplacée par une carte plus récente : voir Ma journée")).toBeVisible();
+    expect(within(card).queryByRole("button")).toBeNull();
+  });
+
   it("une seule liste, tout coché, et le bouton dit combien partent", async () => {
     const { api } = await ask(THREE);
     const group = await ready();
@@ -88,10 +107,10 @@ describe("plusieurs changements dans une réponse", () => {
     ]);
     const boxes = within(await ready()).getAllByRole("checkbox");
     expect(boxes.map((b) => b.textContent.trim())).toEqual([
-      `Créer un projet : « Recettes »\n${asleep}`,
+      `Créer un projet : « Recettes » ${asleep}`,
       "Créer un projet : « Échecs »",
-      "Ajouter un devoir : « Devoir »\nÉchéance : à préciser",
-      "Ajouter un devoir : « Devoir 2 »\nÉchéance : à préciser", // rien d'autre n'est retiré
+      "Ajouter un devoir : « Devoir » Échéance : à préciser",
+      "Ajouter un devoir : « Devoir 2 » Échéance : à préciser", // rien d'autre n'est retiré
     ]);
   });
 
@@ -295,7 +314,8 @@ describe("plusieurs changements dans une réponse", () => {
   });
 
   it("une liste expirée ne se valide plus", async () => {
-    await ask([THREE[0], line("old", "Ajouter : « Lait »", { expires_at: "2020-01-01T00:00:00Z" })] as FakeAction[]);
+    const old = { expires_at: "2020-01-01T00:00:00Z" };
+    await ask([line("due", "Changer l'échéance : « Exposé »", old), line("old", "Ajouter : « Lait »", old)]);
     const group = await screen.findByRole("region", { name: "Changements à confirmer" });
     await waitFor(() => {
       expect(within(group).getAllByText(/^Expiré/)).toHaveLength(2);
