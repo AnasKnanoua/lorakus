@@ -46,3 +46,10 @@ Ses deux questions (quand travailler, quelle durée) disparaissent : Lorakus pro
 ## Amendement du 2026-12-26 : première action suggérée
 
 `SpecialistReport.suggested_actions` a son premier producteur : le Sergent y met la carte du cadre qu'il propose (`assistant.set_day`), et le chat son premier usage (ADR 0040). Elle n'est toujours jamais exécutée : le chat peut seulement en afficher la carte, que l'utilisateur confirme. Le modèle ne la lit pas ; elle a donc sa propre limite (1 000 caractères), hors des 1 500 du rapport, pour ne prendre la place d'aucun fait.
+
+## Amendement du 2027-01-02 (D-AO) : 2 000 caractères, et ce qui manque est toujours compté
+
+- **Limite d'un rapport : 2 000 caractères** au lieu de 1 500. Un fait pèse environ 200 caractères une fois écrit en JSON ; au bout de six ou sept, le devoir du soir pouvait être coupé. Coût : quelques centaines de caractères de plus dans le prompt, les jours chargés seulement.
+- **Un fait peut regrouper plusieurs tâches** (« Maths : DM 3 ; Réseaux : quiz ; et 2 autres »). Sa source est alors commune (« Tes devoirs, tes examens et tes tâches »).
+- **Ce qui n'est pas nommé est compté, tâche par tâche**, dans le fait ou dans le résumé. Le résumé va en entier au modèle (400 caractères) : il était coupé à 300, donc justement sur ce compte.
+- **Pendant une nuit de travail**, la journée en cours reste celle de la veille, mais la date a changé : ce qui est à rendre à la nouvelle date est aussi dit « pour aujourd'hui », avec sa date.

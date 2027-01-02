@@ -12,8 +12,8 @@ de taches font une journee courte, beaucoup une journee longue. Les regles :
    d'une demi-heure (ou de la plus courte tache), 10 minutes apres maintenant au plus tot, et
    une demi-heure apres un creneau de l'agenda. La plage finit avec le dernier travail place.
 2. **Repas** : 12 h 30 - 13 h 30 et 19 h 30 - 20 h 30 restent libres.
-3. **Ordre** (planner.py) : ce qui risque de ne pas etre pret a temps, puis les retards, puis
-   les autres echeances, puis ce qui n'en a pas.
+3. **Ordre** (planner.py) : ce qui est a rendre ce jour-la, ce qui risque de ne pas etre pret a
+   temps, puis les retards, puis les autres echeances, puis ce qui n'en a pas.
 4. **Tard le soir, ou agenda plein** : rien ce jour-la, on commence le lendemain.
 5. **Sauf s'il le demande** (`asked`, le chat) : il est disponible. Les heures commencent
    maintenant et vont au moins 3 h plus loin, meme apres minuit ; la nuit (avant 6 h), 3 h.
@@ -347,7 +347,7 @@ def choose(
     dont il discute (`wishes`). `finished` : sa plage est finie ; seul ce qui est a rendre ce
     jour-la peut encore etre propose. `asked` : il demande lui-meme (chat), donc il est la."""
     now = now.astimezone(UTC)
-    chosen = candidates(tasks)
+    chosen = candidates(tasks, day)
     minutes = wishes.minutes
     his = None if given is None else _his_hours(day, tz, wishes, given)
     if given is not None and his is not None and chosen:

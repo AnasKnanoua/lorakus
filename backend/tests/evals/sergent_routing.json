@@ -1,5 +1,5 @@
 {
-  "description": "Routage des VRAIES phrases du Sergent (module focus, PR 50) avec son vrai profil (mots-cles puis sens). Deux parties disjointes : 'tuning' a servi a ecrire les mots-cles et les exemples du profil ; 'measure' a ete ecrite avant eux et ne sert qu'a mesurer : ne jamais regler le profil en regardant ses erreurs. Attendu : 'focus.day_plan', 'focus.deadlines' ou '_none' (aucun specialiste).",
+  "description": "Routage des VRAIES phrases du Sergent (module focus, PR 50) avec son vrai profil (mots-cles puis sens). Deux parties disjointes : 'tuning' a servi a ecrire les mots-cles et les exemples du profil ; Le 2027-01-02, 19 phrases ajoutees a 'tuning' (plainte d'Anas : apostrophe courbe, devoirs, controles, interro, quiz, DS, et des faux positifs). 'measure' a ete ecrite avant eux et ne sert qu'a mesurer : ne jamais regler le profil en regardant ses erreurs. Attendu : 'focus.day_plan', 'focus.deadlines' ou '_none' (aucun specialiste).",
   "tuning": [
     [
       "Qu'est-ce que je dois faire aujourd'hui ?",
@@ -87,6 +87,82 @@
     ],
     [
       "Qu'est-ce que tu sais de moi ?",
+      "_none"
+    ],
+    [
+      "J'ai quoi à faire ?",
+      "focus.day_plan"
+    ],
+    [
+      "j’ai quoi à faire aujourd’hui",
+      "focus.day_plan"
+    ],
+    [
+      "Il me reste quoi à faire ?",
+      "focus.day_plan"
+    ],
+    [
+      "Je sais pas quoi faire",
+      "focus.day_plan"
+    ],
+    [
+      "Qu'est-ce que j'ai à faire ?",
+      "focus.day_plan"
+    ],
+    [
+      "J'ai quoi comme devoirs ?",
+      "focus.deadlines"
+    ],
+    [
+      "C'est quoi mes devoirs ?",
+      "focus.deadlines"
+    ],
+    [
+      "j’ai des contrôles bientôt ?",
+      "focus.deadlines"
+    ],
+    [
+      "J'ai un contrôle cette semaine ?",
+      "focus.deadlines"
+    ],
+    [
+      "C'est quand la prochaine interro ?",
+      "focus.deadlines"
+    ],
+    [
+      "J'ai quoi comme quiz ?",
+      "focus.deadlines"
+    ],
+    [
+      "Il est quand mon DS de maths ?",
+      "focus.deadlines"
+    ],
+    [
+      "J'ai quoi à réviser ?",
+      "focus.deadlines"
+    ],
+    [
+      "C'est quoi le contrôle de version ?",
+      "_none"
+    ],
+    [
+      "Comment reprendre le contrôle de mon temps ?",
+      "_none"
+    ],
+    [
+      "Explique-moi le contrôle parental",
+      "_none"
+    ],
+    [
+      "Fais-moi un quiz sur les réseaux",
+      "_none"
+    ],
+    [
+      "Je vais devoir partir",
+      "_none"
+    ],
+    [
+      "Je suis ds le bus",
       "_none"
     ]
   ],

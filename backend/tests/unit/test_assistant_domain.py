@@ -196,3 +196,16 @@ def test_reports_block_keeps_data_out_of_instructions_and_drops_sensitive_values
     assert "cours : 3 (mesuré, source : agenda)" in block
     assert "1200" not in block and "Trésorier" not in block and "Trop lent" not in block
     assert reports_block([excluded, failed]) == ""
+
+
+def test_the_end_of_a_long_summary_reaches_the_model() -> None:
+    """Le resume finit par ce qui n'est pas detaille : coupe a 300, le modele ne le savait pas."""
+    from lorakus.core.agents.contract import SpecialistReport
+    from lorakus.core.agents.orchestrator import Consultation
+    from lorakus_modules.assistant.prompts import reports_block
+
+    end = " 4 autres éléments non détaillés."
+    long = SpecialistReport(status="timeout", summary="x" * (400 - len(end)) + end)
+    report = long.model_copy(update={"status": "partial"})
+    told = Consultation("focus", "Sergent", "day", report, 1, data_classes=("personal",))
+    assert end in reports_block([told])

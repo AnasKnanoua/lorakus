@@ -55,10 +55,10 @@ def test_nothing_open_gives_nothing() -> None:
 
 def test_the_order_whatever_the_input_order() -> None:
     wanted = [
+        task("Haute aujourd'hui", 0),  # comme dans le plan : devant les retards
         task("Vieux retard", -4),
         task("Retard d'hier", -1),
         task("Critique dans 2 jours", 2, 3000),  # 58 h libres < 1,5 x 50 h
-        task("Haute aujourd'hui", 0),
         task("Haute dans 3 jours", 3, 1500),  # 82 h libres < 4 x 25 h
         task("Normale demain", 1),  # 34 h : plus de 24 h
         task("Normale dans 5 jours", 5),
@@ -92,7 +92,7 @@ def test_one_suggestion_per_task_its_next_step() -> None:
         task(f"Étape {n}", None, 45, parent_id=whole.id, step_number=n, created_at=CREATED)
         for n in (3, 2)
     ]
-    found = ranked(*steps, task("Autre", 0), whole)
+    found = ranked(*steps, task("Autre", 1), whole)
     assert [s.task.title for s in found] == ["Étape 2", "Autre"]
     # L'urgence est celle de la tache entiere (50 h), pas de l'etape (45 min).
     assert (found[0].whole, found[0].urgency.level) == (whole, "critical")

@@ -6,8 +6,8 @@ recoit comme des donnees et repond en un seul appel au modele, sans relire la jo
 par un outil : c'est ce qui tient le scenario 1 sous 5 s.
 
 Routage (ADR 0025) : d'abord les mots-cles, ecrits sur la partie `tuning` de
-tests/evals/sergent_routing.json ; puis les phrases d'exemple (palier 2). La partie `measure`
-de ce jeu ne sert qu'a mesurer.
+tests/evals/sergent_routing.json (et, le 2027-01-02, sur la facon de parler d'un etudiant) ; puis
+les phrases d'exemple (palier 2). La partie `measure` de ce jeu ne sert qu'a mesurer.
 """
 
 from typing import Final
@@ -36,6 +36,14 @@ KEYWORDS: Final[dict[str, list[str]]] = {
         "je fais quoi",
         "par quoi",
         "je commence",
+        "quoi a faire",  # « j'ai quoi a faire ? », « il y a quoi a faire ? »
+        "pas quoi faire",  # « quoi faire » seul : « quoi faire a Istanbul ce week-end ? »
+        "quoi faire aujourd'hui",
+        "quoi faire ce soir",
+        "quoi faire maintenant",
+        "quoi faire demain",
+        "j'ai a faire",
+        "reste a faire",
     ],
     "deadlines": [
         "echeance",
@@ -49,6 +57,37 @@ KEYWORDS: Final[dict[str, list[str]]] = {
         "partiel",
         "partiels",
         "il me reste combien",
+        # Un mot seul ferait des erreurs : « je vais devoir partir », « controle de version »,
+        # « fais-moi un quiz », « je suis ds le bus ». Toujours avec ce qui l'annonce.
+        "devoirs",
+        "un devoir",
+        "le devoir",
+        "quel devoir",
+        "prochain devoir",
+        "des controles",
+        "mes controles",
+        "un controle",
+        "mon controle",
+        "prochain controle",
+        "prochains controles",
+        "comme controle",
+        "comme controles",
+        "interro",
+        "interros",
+        "un ds",
+        "mon ds",
+        "mes ds",
+        "des ds",
+        "prochain ds",
+        "comme ds",
+        "j'ai un quiz",
+        "j'ai des quiz",
+        "mon quiz",
+        "mes quiz",
+        "prochain quiz",
+        "comme quiz",
+        "a reviser",
+        "quoi reviser",
     ],
 }
 EXAMPLES: Final[dict[str, list[str]]] = {

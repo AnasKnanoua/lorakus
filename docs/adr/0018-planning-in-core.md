@@ -124,7 +124,7 @@ Règles du planificateur changées, pour toutes les plages :
 
 - **Blocs d'une heure** au plus (2 h avant), avec 15 minutes de pause : un bloc plus court se commence plus facilement.
 - **Durée absente : 1 h supposée**, et dite partout. C'est déjà l'hypothèse des rappels (ADR 0044) ; la constante est la même (`ASSUMED_MINUTES`).
-- **D'abord ce qui risque de ne pas être prêt à temps, puis les retards, puis le reste** : quand les retards ne laissent pas leur place aux échéances à venir, passent devant ce qui est à rendre ce jour-là ou le lendemain, en entier, et la part du jour des autres (travail à rendre d'ici là, divisé par les jours qui restent). Vingt retards ne prennent donc jamais la place d'une échéance proche. Quand tout tient, les retards restent en tête.
+- **D'abord ce qui risque de ne pas être prêt à temps, puis les retards, puis le reste** (ordre **remplacé le 2027-01-02**, dernier amendement) : quand les retards ne laissent pas leur place aux échéances à venir, passent devant ce qui est à rendre ce jour-là ou le lendemain, en entier, et la part du jour des autres (travail à rendre d'ici là, divisé par les jours qui restent). Vingt retards ne prennent donc jamais la place d'une échéance proche. Quand tout tient, les retards restent en tête.
 
 **Rien d'urgent ne disparaît en silence.** Si un travail à rendre ce jour-là ou le lendemain ne tient plus, même de 8 h à minuit, une phrase le dit avec le temps en trop et quoi faire (`warn`) : page, chat, briefing et rapport du Sergent. Une échéance s'arrête à minuit : le travail placé après, dans une nuit, est compté comme « de trop ». Un jour déclaré sans travail est son choix : aucune alerte. Le reste attend son jour ; seul le chat peut le mentionner. Quand rien n'est proposé aujourd'hui, l'API rend aussi le plan de demain (`tomorrow`), avec son cadre donné ou proposé.
 
@@ -159,3 +159,21 @@ Règles du planificateur changées, pour toutes les plages :
 - `ModuleTasks.retitle` change le titre seul, tâche terminée comprise : le nom d'un projet est dans le titre de ses tâches.
 
 **Écarté** : une colonne « terminée avec » (l'heure commune suffit) ; un délai pour annuler.
+
+## Amendement du 2027-01-02 (D-AO) : ce qui est à rendre ce jour-là passe avant les retards
+
+Retour d'usage : un devoir à rendre le soir manquait à « j'ai quoi à faire aujourd'hui ». Dans le plan, trois vieux retards passaient devant lui dès que tout semblait tenir dans la journée.
+
+**Ordre du planificateur, pour toutes les plages** (remplace « quand tout tient, les retards restent en tête ») :
+
+1. **ce qui est à rendre le jour du plan**, toujours, retards ou non ;
+2. ce qui est à rendre le lendemain, en entier, et la part du jour des autres échéances, **seulement** si les retards ne leur laissent pas leur place ;
+3. les retards, puis les autres échéances, puis ce qui n'en a pas.
+
+Raison : un devoir de ce soir peut encore être rendu à temps, et ne le pourra plus demain ; un vieux retard, lui, est déjà en retard. « Tout tient » est d'ailleurs fragile : une durée absente compte pour 1 h, et une journée prévue glisse.
+
+Le jour est celui du **plan**, pas celui de la lecture : dans le plan de demain, c'est ce qui est à rendre demain qui passe devant. « Quoi faire ? » suit la même règle, même pour ce qui n'a pas de place dans le plan (ADR 0044) : ses écrans et la proposition du temps libre ne disent donc pas autre chose.
+
+**Écarté** : mettre aussi devant ce qui est à rendre demain (les retards n'avanceraient plus jamais, alors que la règle 2 protège déjà cette échéance quand la place manque).
+
+**Limite** : si Anas laisse un retard traîner et a chaque jour quelque chose à rendre, ce retard passe toujours en second. Il reste compté et nommé.

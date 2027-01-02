@@ -67,7 +67,7 @@ def _accuracy(decided: list[dict[str, Any]]) -> float:
 
 async def test_sergent_routing() -> None:
     data = json.loads(DATASET.read_text(encoding="utf-8"))
-    assert len(data["tuning"]) == 22 and len(data["measure"]) == 22
+    assert len(data["tuning"]) == 41 and len(data["measure"]) == 22
     tuning_questions = {q for q, _ in data["tuning"]}
     assert tuning_questions.isdisjoint(q for q, _ in data["measure"])
 

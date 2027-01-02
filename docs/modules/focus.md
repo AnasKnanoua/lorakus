@@ -6,8 +6,8 @@ Il n'a aucune table : il lit le planning du Core (tâches, agenda, journée donn
 
 ## Ce que fait le module
 
-- **`day_plan`** : la journée en cours. Faits, par ordre d'importance : la journée telle que l'utilisateur l'a dite, sinon celle que Lorakus propose ; si rien n'est possible aujourd'hui, par quoi commencer demain ; le plan et les créneaux horaires de l'agenda dans l'ordre du temps (les blocs d'une même tâche séparés par la seule pause sont regroupés) ; les retards (3 au plus) ; les durées supposées (2 au plus). Le résumé dit combien de travail est proposé, ce qui est en retard, supposé ou sans place.
-- **`deadlines`** : les retards, puis les échéances des sept prochains jours, avec leur durée estimée ou « durée inconnue ».
+- **`day_plan`** : la journée en cours. Faits, par ordre d'importance : **ce qui est à rendre aujourd'hui**, devoirs et examens d'abord, nommé aussi dans la première phrase du résumé (D-AO) ; ce qui ne tient plus et quoi faire ; « Bientôt », en un seul fait (devoirs et examens à 14 jours, le reste à 7 jours) ; la journée telle que l'utilisateur l'a dite, sinon celle que Lorakus propose ; si rien n'est possible aujourd'hui, par quoi commencer demain ; le plan et les créneaux horaires de l'agenda dans l'ordre du temps (les blocs d'une même tâche séparés par la seule pause sont regroupés ; un cours déjà fini passe à la fin) ; les retards (3 au plus) ; les durées supposées (2 au plus). Le résumé dit combien de travail est proposé, ce qui est en retard, supposé ou sans place.
+- **`deadlines`** : à rendre aujourd'hui, puis tous les devoirs et examens à venir, **sans limite de date**, puis les retards, puis les autres échéances des sept prochains jours ; la durée est dite quand elle est connue.
 - **Aucune question** (D-AD, 2026-12-25) : sans horaires donnés, le rapport donne la plage choisie par les règles du Core (ADR 0018) ; une tâche sans durée compte pour 1 h, et c'est dit. Un travail urgent qui ne tient plus passe avant le plan (« Attention », « Quoi faire »). Avant, le Sergent demandait « Quand comptes-tu travailler ? » : devoir choisir empêchait le propriétaire de s'y mettre.
 - **Découper une tâche** (`focus.split_task`) : 2 à 8 étapes ordonnées, avec une durée par étape si elle est connue. Les étapes sont des sous-tâches du Core (`step_number` garde l'ordre) ; le planificateur les place à la place de la tâche, dans leur ordre, avec l'échéance et la priorité de la tâche.
 
@@ -48,17 +48,19 @@ Chaque fait porte une source lisible et dit s'il est mesuré ou estimé :
 | --- | --- | --- |
 | Ta journée | « Ta journée, telle que tu l'as dite » | oui |
 | Journée proposée | « Plan calculé par Lorakus (règles) » | non : c'est une proposition |
-| Retard, échéance, durée inconnue | « Tâche « … » », ou « Devoir ou examen « … » » pour une tâche du module `academic` | oui |
+| À rendre, retard, échéance, durée supposée | « Tâche « … » », ou « Devoir ou examen « … » » pour une tâche du module `academic` ; « Tes devoirs, tes examens et tes tâches » si le fait en regroupe plusieurs | oui |
 | Créneau de l'agenda | « Agenda (calendrier importé) » | oui |
 | Créneau proposé | « Plan calculé par Lorakus (règles) » | non : c'est une proposition |
 
-Le rapport respecte le contrat (ADR 0026) : 3 phrases au plus, 10 faits au plus, 1 500 caractères. Les faits sont ajoutés par ordre d'importance tant qu'il y a la place ; s'il en manque, le rapport est « partiel » et le résumé dit combien d'éléments ne sont pas détaillés. Un titre trop long est coupé. Heures dans le fuseau du compte, « (le lendemain) » après minuit.
+Le rapport respecte le contrat (ADR 0026) : 3 phrases au plus, 10 faits au plus, 2 000 caractères. Un fait peut regrouper plusieurs tâches ; celles qui ne sont pas nommées sont comptées. Les faits sont ajoutés par ordre d'importance tant qu'il y a la place ; s'il en manque, le rapport est « partiel » et le résumé dit combien d'éléments ne sont pas détaillés. Un titre trop long est coupé. Heures dans le fuseau du compte, « (le lendemain) » après minuit.
 
 Quand Lorakus propose la journée, le rapport porte aussi la carte à confirmer (`suggested_actions`), pour le code seulement : si le modèle l'annonce sans appeler l'outil, le chat l'affiche (ADR 0040).
 
 ## Routage
 
 Mots-clés et exemples dans `lorakus_modules/focus/specialist.py`, écrits sur la partie `tuning` de `backend/tests/evals/sergent_routing.json`. La partie `measure` a été écrite avant eux et ne sert qu'à mesurer ; on ne retouche pas le profil en regardant ses erreurs. Objectif fixé avant mesure : 90 % de bonnes décisions sur `measure`, avec le vrai modèle (job de la CI).
+
+**Façon de parler d'un étudiant (2027-01-02)** : 19 phrases ajoutées à `tuning`, dont 6 faux positifs à éviter. L'apostrophe courbe du téléphone (« aujourd’hui ») n'était pas lue : `fold` la ramène à la droite. Les mots ambigus ne comptent qu'avec ce qui les annonce : « mes contrôles », pas « contrôle de version » ; « j'ai un quiz », pas « fais-moi un quiz » ; « mon DS », pas « je suis ds le bus » ; « un devoir », pas « je vais devoir partir » ; « je sais pas quoi faire », pas « quoi faire à Istanbul ». Limites : « un contrôle technique » ou « le devoir de réserve » consultent le Sergent pour rien. Les mots viennent des demandes, pas de la partie `measure`, mais elle a été vue pendant ce travail : elle n'est plus tout à fait une mesure à l'aveugle.
 
 Première mesure (2026-11-21, sans le vrai modèle) : mots-clés seuls, 22/22 sur `tuning` et 16/22 (0,727) sur `measure`. Le sens n'est consulté que si aucun mot-clé ne correspond ; son apport se lit dans le résumé du job de la CI. Une question mal routée n'est pas une erreur grave : sans rapport, le modèle lit la journée par l'outil du plan du jour (un appel de plus), et un rapport de trop ne coûte que quelques centaines de caractères dans le prompt.
 
@@ -83,4 +85,4 @@ Page des modules : « Sergent ». Désactivé, il n'est jamais consulté et son 
 
 ## Tests
 
-`tests/unit/test_sergent_reports.py` (rapports sans base : faits, sources, plage proposée, nuit, jour sans travail, rapport partiel, fuseau), `tests/integration/test_sergent.py` (scénario 1 de bout en bout : routage, rapport dans le prompt, un seul appel au modèle, trace ; plage proposée ; échéances ; module désactivé ; isolation entre utilisateurs ; spécialiste en panne ; découpage par carte, refus, ordre des étapes dans le plan, étapes closes avec le devoir), `tests/evals/test_sergent_routing.py` (routage mesuré), corpus d'injections (position 8), banc du vrai modèle (4 cas, non encore mesurés).
+`tests/unit/test_homework_first.py` et `tests/integration/test_homework_never_lost.py` (le devoir du soir, toujours dit en premier : neuf heures de la journée, retards, cours, projets, sans cours, et le parcours dicté, confirmé, demandé deux jours après), `tests/unit/test_sergent_reports.py` (rapports sans base : faits, sources, plage proposée, nuit, jour sans travail, rapport partiel, fuseau), `tests/integration/test_sergent.py` (scénario 1 de bout en bout : routage, rapport dans le prompt, un seul appel au modèle, trace ; plage proposée ; échéances ; module désactivé ; isolation entre utilisateurs ; spécialiste en panne ; découpage par carte, refus, ordre des étapes dans le plan, étapes closes avec le devoir), `tests/evals/test_sergent_routing.py` (routage mesuré), corpus d'injections (position 8), banc du vrai modèle (dont `homework_tonight_first`, ajouté le 2027-01-02 et pas encore joué par un vrai modèle).
