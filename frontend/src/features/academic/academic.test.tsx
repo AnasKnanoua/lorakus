@@ -164,6 +164,86 @@ describe("cours", () => {
     expect(texts(screen.getByRole("list", { name: "Plus tard" }))).toEqual(["Partiel Examen · Machine Learning 26 nov."]);
   });
 
+  it("met la date d'un devoir noté sans, en deux appuis", async () => {
+    const state = installFakeApi({
+      loggedIn: true,
+      courses: [ML],
+      assessments: [
+        homework({ id: "a1", title: "Rapport", due_on: "2026-11-16" }),
+        homework({ id: "a2", title: "TP 2", due_on: "2026-11-20" }),
+        homework({ id: "a3", title: "Devoir 1", due_on: null, estimate_minutes: 90, weight: 2 }),
+      ],
+      today: emptyToday(),
+    });
+    renderApp("/academic");
+    const user = userEvent.setup();
+
+    const waiting = await screen.findByRole("list", { name: "Date à préciser" });
+    expect(texts(waiting)).toEqual(["Devoir 1 Machine Learning · 1 h 30 choisir"]);
+    expect(screen.getAllByRole("list").map((l) => l.getAttribute("aria-label")).slice(0, 3)).toEqual([
+      "En retard",
+      "Date à préciser",
+      "7 prochains jours",
+    ]);
+
+    await user.click(within(waiting).getByRole("button", { name: /^Devoir 1/ }));
+    const days = within(await screen.findByRole("dialog", { name: "Pour quand ?" }));
+    expect(days.getByText("Devoir 1 · Machine Learning")).toBeVisible();
+    await user.click(await days.findByRole("button", { name: /^lundi 23 novembre/ }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("list", { name: "Date à préciser" })).toBeNull();
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Rien d'autre ne change : ni son cours, ni sa durée, ni son coefficient.
+    expect(state.requests.filter((r) => r.method === "PUT").map((r) => r.body)).toEqual([
+      { course_id: "c1", kind: "assignment", title: "Devoir 1", due_on: "2026-11-23", weight: 2, estimate_minutes: 90 },
+    ]);
+  });
+
+  it("sans date : dit pourquoi elle est refusée, et laisse le reste à portée", async () => {
+    installFakeApi({
+      loggedIn: true,
+      courses: [ML],
+      assessments: [
+        homework({ id: "a1", title: "DM", due_on: "2026-11-19" }),
+        homework({ id: "a2", title: "DM", due_on: null }),
+      ],
+      today: emptyToday(),
+    });
+    renderApp("/academic");
+    const user = userEvent.setup();
+    const waiting = await screen.findByRole("list", { name: "Date à préciser" });
+    await user.click(within(waiting).getByRole("button", { name: /^DM/ }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Pour quand ?" }));
+    await user.click(sheet.getByRole("button", { name: "Demain" }));
+    expect(await sheet.findByRole("alert")).toHaveTextContent("existe déjà");
+
+    await user.click(sheet.getByRole("button", { name: "Autre chose" }));
+    const about = within(await screen.findByRole("dialog", { name: "DM" }));
+    expect(about.getByText("Date à préciser.")).toBeVisible();
+    expect(about.getByRole("button", { name: "Supprimer" })).toBeVisible();
+  });
+
+  it("« Modifier » enlève une date, et garde l'absence de date", async () => {
+    const state = installFakeApi({
+      loggedIn: true,
+      courses: [ML],
+      assessments: [homework({ id: "a1", title: "TP 2", due_on: "2026-11-20" })],
+      today: emptyToday(),
+    });
+    renderApp("/academic");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^TP 2/ }));
+    await user.click(await screen.findByRole("button", { name: "Modifier" }));
+    await user.click(await screen.findByRole("button", { name: /^Pour vendredi 20 novembre/ }));
+    await user.click(await screen.findByRole("button", { name: "Sans date" }));
+    expect(await screen.findByRole("button", { name: "Pour Choisir" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("list", { name: "Date à préciser" })).toBeVisible();
+    expect(state.assessments[0]?.due_on).toBeNull();
+  });
+
   it("ne termine une évaluation qu'après la question", async () => {
     const state = installFakeApi({ loggedIn: true, courses: [ML], assessments: [homework()] });
     renderApp("/academic");

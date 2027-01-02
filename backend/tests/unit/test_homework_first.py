@@ -146,3 +146,44 @@ def test_after_midnight_in_a_working_night_both_dates_are_today() -> None:
         assert sum("DM du soir (" in fact.value for fact in report.facts) == 1  # dit une fois
         before = write(view(tasks, day_frame=night, now=at(23, 0)))
         assert "Pour aujourd'hui" not in before.summary
+
+
+# ------------------------------------------------------------------ sans date (D-AP)
+EXPOSE = academic("Chimie : Exposé", None)
+
+
+@pytest.mark.parametrize("hour", HOURS)
+@pytest.mark.parametrize("others", [[], [*OLD, *STEPS]], ids=["seul", "occupé"])
+def test_homework_without_a_date_is_named_right_after_what_is_due_today(
+    hour: tuple[int, int], others: list[TaskView]
+) -> None:
+    for build in (day_report, deadlines_report):
+        report = build(view([*others, EXPOSE, TONIGHT], CLASSES, now=at(*hour)))
+        assert report.facts[0].value == "Maths : DM 3"
+        # Plus presse encore : ce qui est a rendre aujourd'hui ne tient plus, et quoi en faire.
+        too_late = ("Attention", "Quoi faire")
+        unknown = next(f for f in report.facts[1:] if f.label not in too_late)
+        assert (unknown.label, unknown.value) == ("Date à préciser", "Chimie : Exposé")
+        assert "1 devoir ou examen sans date" in report.summary
+
+
+@pytest.mark.parametrize("count", [1, 2, 9, 40])
+def test_every_homework_without_a_date_is_named_or_counted(count: int) -> None:
+    tasks = [academic(f"Chimie : Devoir {n} {'é' * 90}", None) for n in range(count)]
+    for build in (day_report, deadlines_report):
+        report = build(view(tasks))
+        [value] = [f.value for f in report.facts if f.label == "Date à préciser"]
+        named = value.count("Chimie : Devoir")
+        rest = re.search(r"et (\d+) autres?", value)
+        assert named >= 1 and named + (int(rest[1]) if rest else 0) == count
+        plural = "s" if count > 1 else ""
+        assert f"{count} devoir{plural} ou examen{plural} sans date" in report.summary
+
+
+def test_only_homework_is_asked_for_a_date() -> None:
+    """Une tache personnelle, une etape de projet ou de devoir sans date n'a rien a preciser."""
+    step = dataclasses.replace(academic("Lire l'énoncé", None), parent_id=TONIGHT.id)
+    for build in (day_report, deadlines_report):
+        report = build(view([task("Ranger", due=None), *STEPS, step, TONIGHT]))
+        assert "Date à préciser" not in [f.label for f in report.facts]
+        assert "sans date" not in report.summary

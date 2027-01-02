@@ -10,7 +10,7 @@ import {
   type Assessment,
   type AssessmentKind,
 } from "@/api/academic";
-import { DateSheet } from "@/components/DateSheet";
+import { DateSheet, DayPicker } from "@/components/DateSheet";
 import { FinishSheet } from "@/components/FinishSheet";
 import { ReopenSheet } from "@/components/ReopenSheet";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ import { CourseSheet } from "./CourseSheet";
 
 export interface OpenAssessment {
   item: Assessment;
-  step: "about" | "finish" | "edit" | "done";
+  step: "about" | "date" | "finish" | "edit" | "done";
 }
 
 /** Un devoir ou un examen touché : ce qu'on en sait, puis finir, modifier ou supprimer. Terminé, il se rouvre. */
@@ -46,6 +46,7 @@ export function AssessmentSheet({
     <SheetFor value={shown} onClose={close}>
       {({ item, step }) => {
         if (step === "about") return <About item={item} onShow={onShow} />;
+        if (step === "date") return <GiveDate item={item} onShow={onShow} />;
         if (step === "edit") return <Edit item={item} onDone={close} />;
         if (step === "done") {
           return (
@@ -70,6 +71,54 @@ export function AssessmentSheet({
   );
 }
 
+/** Noté sans date (D-AP) : un appui sur le jour l'enregistre. Le reste est derrière « Autre chose ». */
+function GiveDate({ item, onShow }: { item: Assessment; onShow: (next: OpenAssessment | null) => void }) {
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: (due_on: string) =>
+      updateAssessment(item.id, {
+        course_id: item.course_id,
+        kind: item.kind,
+        title: item.title,
+        due_on,
+        weight: item.weight,
+        estimate_minutes: item.estimate_minutes,
+      }),
+    onSuccess: async () => {
+      onShow(null);
+      await Promise.all(["academic", "planning"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
+    },
+  });
+  return (
+    <Sheet title="Pour quand ?">
+      <p className="mt-1.5 text-ink-muted [overflow-wrap:anywhere]">
+        {[item.title, item.course_name].filter(Boolean).join(" · ")}
+      </p>
+      <DayPicker
+        value={null}
+        disabled={save.isPending}
+        onPick={(iso) => {
+          save.mutate(iso);
+        }}
+      />
+      {save.isError && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {save.error instanceof AcademicRefusedError ? save.error.message : "Ça n'a pas marché. Réessaie."}
+        </p>
+      )}
+      <Button
+        variant="quiet"
+        className="mt-2 w-full"
+        onClick={() => {
+          onShow({ item, step: "about" });
+        }}
+      >
+        Autre chose
+      </Button>
+    </Sheet>
+  );
+}
+
 function About({ item, onShow }: { item: Assessment; onShow: (next: OpenAssessment | null) => void }) {
   const queryClient = useQueryClient();
   const [removing, setRemoving] = useState(false);
@@ -83,7 +132,9 @@ function About({ item, onShow }: { item: Assessment; onShow: (next: OpenAssessme
     <Sheet title={item.title}>
       {facts.length > 0 && <p className="mt-1.5 text-ink-muted [overflow-wrap:anywhere]">{facts.join(" · ")}</p>}
       <p className={cn("mt-1", item.overdue ? "text-danger" : "text-ink-muted")}>
-        {item.overdue ? "En retard : pour" : "Pour"} {longDate(item.due_on)} ({relativeDay(item.days_left)}).
+        {item.due_on === null || item.days_left === null
+          ? "Date à préciser."
+          : `${item.overdue ? "En retard : pour" : "Pour"} ${longDate(item.due_on)} (${relativeDay(item.days_left)}).`}
       </p>
       <Button
         className="mt-5 w-full"
@@ -193,7 +244,7 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
         <Choices>
           <Choice
             label="Pour"
-            value={longDate(dueOn)}
+            value={dueOn === null ? null : longDate(dueOn)}
             onPress={() => {
               setDating(true);
             }}
@@ -213,6 +264,10 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
           onOpenChange={setDating}
           onPick={(iso) => {
             setDueOn(iso);
+            setDating(false);
+          }}
+          onClear={() => {
+            setDueOn(null);
             setDating(false);
           }}
         />

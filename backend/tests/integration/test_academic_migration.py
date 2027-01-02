@@ -248,3 +248,41 @@ def test_my_data_keeps_a_homework_without_a_course() -> None:
     exported = asyncio.run(_export())
     assert exported["courses"] == []
     assert [(a["title"], a["course_id"]) for a in exported["assessments"]] == [("DM", None)]
+
+
+def test_a_homework_without_a_date_survives_going_back_and_coming_again() -> None:
+    """academic_0003 : la descente lui donne la date du jour, a sa tache aussi ; rien d'autre ne
+    bouge, et aucun devoir n'est supprime."""
+    asyncio.run(wipe_identity())
+    anas = _user("a@example.com")
+    dated = _homework(anas, None, "DM 1", "DM 1")
+    undated = _homework(anas, None, "DM 2", "DM 2")
+    finished = _homework(anas, None, "DM 3", "DM 3", done=True)
+    for ident in (undated, finished):
+        _sql("UPDATE lorakus.acad_assessments SET due_on = NULL WHERE id = :id", id=ident)
+        _sql("UPDATE lorakus.core_tasks SET due_on = NULL WHERE owner_ref = :id", id=str(ident))
+    _sql(
+        "INSERT INTO lorakus.core_tasks (id, user_id, title, status, source_kind) "
+        "VALUES (gen_random_uuid(), :user, 'Une tache sans date', 'open', 'user')",
+        user=anas,
+    )
+
+    def dates() -> dict[Any, Any]:
+        rows = _sql(
+            "SELECT t.title, a.due_on, t.due_on FROM lorakus.core_tasks t "
+            "LEFT JOIN lorakus.acad_assessments a ON a.id::text = t.owner_ref"
+        )
+        return {title: (due, task) for title, due, task in rows}
+
+    before = dates()
+    assert before["DM 2"] == (None, None)
+    [(day,)] = _sql("SELECT CURRENT_DATE")
+    try:
+        _alembic("downgrade", "academic@academic_0002")
+        with pytest.raises(IntegrityError, match="due_on"):
+            _sql("UPDATE lorakus.acad_assessments SET due_on = NULL")
+        after = dates()
+        assert after == {**before, "DM 2": (day, day), "DM 3": (day, day)}
+    finally:
+        _alembic("upgrade", "heads")
+    assert dates() == after and set(_homeworks(anas)) == {dated, undated, finished}

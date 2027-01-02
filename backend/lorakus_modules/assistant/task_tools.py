@@ -48,6 +48,7 @@ from lorakus.core.planning.service import (
 from lorakus.core.signals.deadline import shown_task_reminders
 from lorakus.core.signals.postpone import standing
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec, fit
+from lorakus_modules.assistant.day_tools import STUDIES
 from lorakus_modules.assistant.prompts import inert
 
 # Une echeance plus lointaine est presque toujours une erreur de date du modele.
@@ -145,6 +146,8 @@ def _line(task: TaskView, today: date) -> dict[str, Any]:
         line["jour"] = f"{french_date(task.due_on)} ({relative_day(task.due_on, today)})"
         if task.overdue(today):
             line["en_retard"] = True
+    elif task.owner_module == STUDIES and task.parent_id is None and task.status == "open":
+        line["date_a_preciser"] = True  # devoir ou examen note sans date (D-AP)
     if task.estimate_minutes is not None:
         line["duree_estimee"] = duration(task.estimate_minutes)
         if task.estimate_source == "assistant":
@@ -165,10 +168,14 @@ def _line(task: TaskView, today: date) -> dict[str, Any]:
 async def _list(call: ToolCall, args: ListIn) -> dict[str, Any]:
     status = "open" if args.which == "ouvertes" else "done"
     today = await _today(call)
-    tasks = await list_tasks(call.session, status, limit=MAX_LIST)
-    if status == "open":  # de vieux retards ne cachent jamais ce qui est a rendre aujourd'hui
-        tasks.sort(key=lambda task: task.due_on != today)
+    tasks = await list_tasks(call.session, status, limit=MAX_LIST, undated_of=STUDIES)
     lines = [_line(t, today) for t in tasks]
+    if status == "open":
+        # De vieux retards ne cachent ni ce qui est a rendre aujourd'hui, ni un devoir sans date.
+        due_today = today.isoformat()
+        lines.sort(
+            key=lambda line: (line.get("echeance") != due_today, "date_a_preciser" not in line)
+        )
     return fit({"aujourd_hui": today.isoformat()}, [("taches", lines)])
 
 

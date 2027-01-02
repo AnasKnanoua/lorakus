@@ -8,6 +8,7 @@ import asyncio
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import cast
 
 import pytest
 from conftest import migrator_sql
@@ -33,6 +34,8 @@ from lorakus.core.planning.service import (
     move_task,
     set_estimate,
 )
+from lorakus.core.tools.runtime import ToolCall
+from lorakus.core.tools.spec import ToolError
 from lorakus.db.database import Database
 from lorakus_modules.academic import service as academic
 from lorakus_modules.academic.service import (
@@ -51,12 +54,13 @@ from lorakus_modules.academic.service import (
     delete_assessment,
     delete_course,
     find_course,
+    give_date,
     list_assessments,
     list_courses,
     reopen_assessment,
     update_assessment,
 )
-from lorakus_modules.academic.tools import format_weight
+from lorakus_modules.academic.tools import AddAssessmentIn, _add, format_weight
 from lorakus_modules.focus.watch import reconcile
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
@@ -93,6 +97,22 @@ async def _second() -> uuid.UUID:
 
 def _homework(title: str = "TP 2", due_on: date = FRIDAY, **more: object) -> NewAssessment:
     return NewAssessment("assignment", title, due_on, **more)  # type: ignore[arg-type]
+
+
+async def test_a_card_from_before_this_version_is_refused() -> None:
+    """Une carte affichee pendant le deploiement n'a ni titres ni devoirs figes (D-AP)."""
+    with pytest.raises(ToolError, match="redemande-la"):
+        await _add(cast(ToolCall, None), AddAssessmentIn(course="Maths", due_on=FRIDAY))
+
+
+async def test_a_date_is_never_replaced_by_a_late_click(
+    database: Database, identity: IdentityService
+) -> None:
+    user = await _owner(identity)
+    async with database.transaction(user) as session:
+        dated = await add_assessment(session, user, None, _homework())
+        with pytest.raises(AcademicError, match="déjà une date"):
+            await give_date(session, user, dated.id, TODAY)
 
 
 async def _events() -> list[tuple[object, ...]]:
@@ -761,7 +781,7 @@ async def test_a_moved_deadline_reaches_the_assessment(
         created = await add_assessment(session, user, course.id, _homework())
         task = await TASKS.get(session, str(created.id))
         assert task is not None and task.due_on == created.due_on
-        moved = created.due_on + timedelta(days=3)
+        moved = FRIDAY + timedelta(days=3)
         await move_task(session, user, task.id, moved)
     payload = {"task_id": str(task.id), "owner_module": "academic", "owner_ref": str(created.id)}
     assert await _events() == [(TASK_MOVED, payload, False)]
@@ -776,7 +796,7 @@ async def test_a_moved_deadline_reaches_the_assessment(
         assert await academic.on_task_moved(session, str(uuid.uuid4())) is False
         # Corriger autre chose dans la page garde la nouvelle date.
         await update_assessment(
-            session, user, created.id, _homework(due_on=updated.due_on, estimate_minutes=30)
+            session, user, created.id, _homework(due_on=moved, estimate_minutes=30)
         )
         again = await get_task(session, task.id)
         assert (again.due_on, again.estimate_minutes) == (moved, 30)

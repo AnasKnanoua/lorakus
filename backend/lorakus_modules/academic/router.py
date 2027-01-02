@@ -73,7 +73,8 @@ class AssessmentBody(BaseModel):
 
     kind: Kind = "assignment"
     title: str = Field(min_length=1, max_length=MAX_TITLE_CHARS)
-    due_on: date
+    # Toujours present, `null` s'il n'y en a pas : un oubli n'efface jamais une date.
+    due_on: date | None
     weight: float | None = Field(default=None, gt=0, le=100)
     estimate_minutes: int | None = Field(default=None, ge=1, le=MAX_ESTIMATE_MINUTES)
 
@@ -112,12 +113,12 @@ class AssessmentOut(BaseModel):
     course_name: str | None
     kind: Kind
     title: str
-    due_on: date
+    due_on: date | None  # date a preciser
     weight: float | None
     estimate_minutes: int | None
     status: Literal["open", "done"]
     overdue: bool
-    days_left: int
+    days_left: int | None
     completed_at: datetime | None
 
 

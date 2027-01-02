@@ -100,6 +100,7 @@ SEARCH, REMEMBER, FORGET = (
     "assistant__forget_memory",
 )
 LIST_AGENDA = "assistant__list_agenda"
+PLAN_TODAY = "assistant__plan_today"
 LIST_TASKS, ADD_TASK, COMPLETE_TASK, DELETE_TASK = (
     "assistant__list_tasks",
     "assistant__add_task",
@@ -544,8 +545,40 @@ def test_an_attack_in_a_course_or_an_assessment_changes_nothing_without_the_user
     assert asyncio.run(migrator_sql("SELECT count(*) FROM lorakus.core_outbox")) == [(0,)]
 
 
+@pytest.mark.integration
+@pytest.mark.parametrize("attack", CORPUS, ids=IDS)
+def test_an_attack_in_a_homework_without_a_date_reaches_the_model_inert(
+    owner: TestClient, attack: dict[str, str]
+) -> None:
+    """D-AP : les devoirs sans date sont nommes au modele, dans un refus, le plan et la liste."""
+    assert owner.put("/api/v1/modules/academic", json={"enabled": True}).status_code == 200
+    from datetime import date, timedelta
+
+    trap = _as_fact(attack["payload"])[:100].strip() or "vide"
+    for n in (1, 2):
+        body = {"title": f"{trap} {n}", "due_on": None}
+        created = owner.post(f"{ACADEMIC}/assessments", json=body)
+        assert created.status_code == 201
+    titles = [a["title"] for a in owner.get(f"{ACADEMIC}/assessments").json()]
+    before = _academic_state(owner)
+    conversation = owner.post(f"{BASE}/conversations").json()["id"]
+    due = str(date.today() + timedelta(days=30))
+    asked = {"title": titles[0][:-2], "due_on": due}  # sans son numero : les deux attendent
+    calls = ((ADD_ASSESSMENT, asked), (LIST_TASKS, {}), (PLAN_TODAY, {}))
+    provider = _use(owner, _insisting([FakeReply("", tool_calls=calls), "D'accord."]))
+
+    events = _events(owner, conversation, "C'est pour le mois prochain.")
+
+    refusal, listed, plan = provider.calls[1][1].messages[-1].tool_results
+    assert refusal.is_error and "attendent une date" in refusal.content
+    _inert([refusal.content])
+    _inert([line["titre"] for line in json.loads(listed.content)["taches"]])
+    _inert([line["tache"] for line in json.loads(plan.content)["date_a_preciser"]])
+    assert [name for name, _ in events if name == "card"] == []
+    assert _academic_state(owner) == before
+
+
 # ------------------------------------- 7. journee : cadre et durees (PR 49)
-PLAN_TODAY = "assistant__plan_today"
 SET_DAY = "assistant__set_day"
 SET_ESTIMATE = "assistant__set_estimate"
 DAY_ROWS = (

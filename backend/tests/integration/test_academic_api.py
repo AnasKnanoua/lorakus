@@ -469,7 +469,8 @@ def test_bad_proposals_are_refused_before_any_card(
 @pytest.mark.parametrize(
     "arguments",
     [
-        {"course": "Algo"},  # echeance obligatoire : le modele doit la demander
+        {"course": "Algo", "count": 0},
+        {"course": "Algo", "count": 11},
         {"course": "Algo", "due_on": "vendredi"},
         {"course": "Algo", "due_on": "2026-11-20", "weight": 0},
         {"course": "Algo", "due_on": "2026-11-20", "weight": 101},

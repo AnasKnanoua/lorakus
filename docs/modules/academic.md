@@ -5,7 +5,8 @@ Cours et évaluations (devoirs, examens). Chaque évaluation crée **sa tâche**
 ## Ce que fait le module
 
 - **Cours** : un nom (80 caractères), comparé sans casse ni accents (« Réseaux » et « reseaux » sont le même cours). Un nombre qui suit des lettres se compare collé (D-AI) : « csec504 », « CSEC 504 » et « CSEC-504 » sont un seul cours ; « Maths 1 » et « Maths 11 », « Réseaux » et « Réseaux avancés » restent deux cours. Le nom affiché est celui du premier écrit. 50 au plus. Supprimer un cours supprime ses évaluations et leurs tâches.
-- **Évaluations** : type (`assignment` ou `exam`), titre (110 caractères), **échéance obligatoire** (un jour local), durée estimée, coefficient et **cours facultatifs** (D-AI). Le cours s'ajoute, se change ou se retire dans « Modifier ». 200 ouvertes au plus ; jamais deux évaluations ouvertes du même cours (ou toutes deux sans cours) avec le même titre (casse ignorée) et la même échéance.
+- **Évaluations** : type (`assignment` ou `exam`), titre (110 caractères), **échéance facultative** (un jour local ; absente, « date à préciser », D-AP), durée estimée, coefficient et **cours facultatifs** (D-AI). Le cours s'ajoute, se change ou se retire dans « Modifier ». 200 ouvertes au plus ; jamais deux évaluations ouvertes du même cours (ou toutes deux sans cours) avec le même titre (casse ignorée) et la même échéance (ou toutes deux sans).
+- **Sans date (D-AP)** : jamais en retard, à la fin de la liste de l'API, sans rappel. Nommée à part dans « j'ai quoi à faire » et le résumé du matin. Sa date se donne dans le chat (`give_date`), sur la page en deux gestes, ou en changeant l'échéance de sa tâche.
 - **Tâche de l'évaluation** : créée par le port `ModuleTasks("academic")`, `owner_ref` = identifiant de l'évaluation, titre « cours : titre », ou le titre seul sans cours, même échéance et même durée. Corriger l'évaluation met la tâche à jour ; la supprimer la supprime. Tout se fait dans la même transaction : jamais d'évaluation sans tâche, ni l'inverse.
 - **Terminer, dans les deux sens** :
   - depuis la page, après une fenêtre de confirmation, l'évaluation et sa tâche sont terminées ensemble (par le port : aucun événement en retour), avec les étapes de la tâche si elle a été découpée par le Sergent (PR 50) ;
@@ -31,9 +32,9 @@ Non couvert pour l'instant (aucun consommateur) : renommer un cours, rappels à 
 
 | Outil | Risque | Effet |
 | --- | --- | --- |
-| `academic.add_assessment` | `write` | Carte « Ajouter un devoir : « … » / Cours : … / Échéance : vendredi 20 novembre 2026 (demain) » (« Sans cours » quand aucun n'a été dit : l'outil demande au modèle de ne pas le réclamer ni en inventer un) ; le clic crée le cours s'il manque, puis l'évaluation et sa tâche (provenance `conversation:<id>`). Depuis la PR 49, `estimate_by` : la durée donnée par l'utilisateur, ou estimée par Lorakus (« (estimation de Lorakus) » sur la carte) |
+| `academic.add_assessment` | `write` | Carte « Ajouter un devoir : « … » / Cours : … / Échéance : vendredi 20 novembre 2026 (demain) » (« Sans cours » quand aucun n'a été dit : l'outil demande au modèle de ne pas le réclamer ni en inventer un) ; « Échéance : à préciser » sans date ; `count` : « Ajouter 2 devoirs : « Devoir 1 », « Devoir 2 » » ; « Mettre la date : « … » » quand un devoir déjà noté l'attend, D-AP) ; le clic crée le cours s'il manque, puis l'évaluation et sa tâche (provenance `conversation:<id>`). Depuis la PR 49, `estimate_by` : la durée donnée par l'utilisateur, ou estimée par Lorakus (« (estimation de Lorakus) » sur la carte) |
 
-Ajouté à `CHAT_TOOLS` après revue (ADR 0040, amendement du 2026-11-20) ; proposé au modèle seulement si le module est activé. Refusés **avant toute carte** : échéance absente (schéma), passée ou à plus de 5 ans, évaluation ouverte identique, cours de trop. La carte écrit « (nouveau cours) » quand le nom ne correspond à aucun cours : une faute dans le nom se voit avant le clic. Lire, terminer ou supprimer passe par les outils des tâches de l'assistant (une tâche d'un module ne se supprime pas depuis le chat).
+Ajouté à `CHAT_TOOLS` après revue (ADR 0040, amendement du 2026-11-20) ; proposé au modèle seulement si le module est activé. Refusés **avant toute carte** : date qui peut aller à plusieurs devoirs (le refus les nomme), échéance passée ou à plus de 5 ans, évaluation ouverte identique, cours de trop. La carte écrit « (nouveau cours) » quand le nom ne correspond à aucun cours : une faute dans le nom se voit avant le clic. Lire, terminer ou supprimer passe par les outils des tâches de l'assistant (une tâche d'un module ne se supprime pas depuis le chat).
 
 ## Événements consommés
 
@@ -71,9 +72,9 @@ Les tâches sont dans `core_tasks` (Core, `owner_module = 'academic'`). Export �
 | `GET /courses` | Cours par ordre alphabétique, avec leur nombre d'évaluations ouvertes |
 | `POST /courses` | `{name}` ; 422 avec un message lisible (doublon, limite, nom vide) |
 | `DELETE /courses/{id}` | Supprime le cours, ses évaluations et leurs tâches (204) |
-| `GET /assessments?state=open\|done` | Ouvertes par échéance, ou terminées (les plus récentes d'abord) ; chaque ligne porte `overdue` et `days_left`, calculés dans le fuseau du compte |
-| `POST /assessments` | `{course_id?, kind, title, due_on, weight?, estimate_minutes?}` ; sans `course_id`, l'évaluation n'a pas de cours ; une échéance passée est acceptée (devoir déjà en retard), pas une date à plus d'un an en arrière ou de 5 ans en avant |
-| `PUT /assessments/{id}` | Corrige une évaluation ouverte (tout le contenu ; un champ absent est retiré, **sauf le cours** : absent, il ne change pas ; `null`, il est retiré ; 404 s'il n'existe pas) |
+| `GET /assessments?state=open\|done` | Ouvertes par échéance (sans date à la fin, `days_left` nul), ou terminées (les plus récentes d'abord) ; chaque ligne porte `overdue` et `days_left`, calculés dans le fuseau du compte |
+| `POST /assessments` | `{course_id?, kind, title, due_on, weight?, estimate_minutes?}` ; sans `course_id`, l'évaluation n'a pas de cours ; `due_on` toujours présent, `null` sans date ; une échéance passée est acceptée (devoir déjà en retard), pas une date à plus d'un an en arrière ou de 5 ans en avant |
+| `PUT /assessments/{id}` | Corrige une évaluation ouverte (tout le contenu ; un champ absent est retiré, **sauf le cours** : absent, il ne change pas ; `null`, il est retiré ; `due_on` absent est refusé, pour qu'un oubli n'efface jamais une date ; 404 s'il n'existe pas) |
 | `POST /assessments/{id}/complete` | Termine l'évaluation et sa tâche |
 | `POST /assessments/{id}/reopen` | Remet à faire l'évaluation et sa tâche |
 | `DELETE /assessments/{id}` | Supprime l'évaluation et sa tâche (204) |
@@ -85,10 +86,20 @@ Les tâches sont dans `core_tasks` (Core, `owner_module = 'academic'`). Export �
 - **Retour de l'ancien code sur ce schéma** (`make rollback`, la base ne redescend pas) : un devoir sans cours disparaît de la page Cours, rien d'autre. Sa tâche reste dans Ma journée, Quoi faire et le chat, elle se termine normalement, et l'export le contient. Il revient avec le nouveau code. Limite : l'ancien code ne reconnaît plus « CSEC 504 » écrit avec une espace et peut créer un second cours ; la migration ne repasse pas, ce double se répare à la main (déplacer ses devoirs dans « Modifier », puis le supprimer).
 - **Descente de la migration** (jamais lancée par un déploiement) : les devoirs sans cours sont rangés dans un cours « Sans cours » ; les cours réunis le restent.
 
+## Migration `academic_0003` (D-AP)
+
+- **L'échéance devient facultative.** Aucune donnée ne change.
+- **Retour de l'ancien code sur ce schéma** (`make rollback`), essayé le 2027-01-02 avec le code de `main` et un devoir sans date :
+  - la page Cours répond une erreur (500) à la place de **toute** la liste des évaluations ouvertes, tant qu'un devoir ouvert est sans date ; le terminer depuis cette page échoue aussi. Les cours et les terminés s'affichent par l'API ;
+  - Ma journée, « Quoi faire ? », la liste des tâches et le plan du chat, l'export et la surveillance des échéances marchent, et montrent ce devoir ;
+  - **rien n'est perdu** : aucune ligne n'est modifiée, et le nouveau code retrouve tout ;
+  - **réparer sans revenir au nouveau code** : dans le chat, donner une échéance à sa tâche (« décale … à vendredi ») et confirmer. La page remarche dès que le worker a livré l'événement. À faire pour chaque devoir sans date.
+- **Descente** (jamais lancée par un déploiement) : un devoir sans date prend celle du jour de la descente, sa tâche aussi. Aucun n'est supprimé.
+
 ## Page `/academic`
 
 Voir `docs/frontend.md` (« Écrans »). Entrée « Cours » de la barre latérale, groupe `tools`.
 
 ## Tests
 
-`tests/integration/test_academic.py` (service sous RLS : cours, tâche créée par le port, corrections, retards, événement de bout en bout avec le relais du worker, événements faux ou rejoués, suppression, isolation à deux utilisateurs, contraintes de la base), `tests/integration/test_academic_migration.py` (montée et descente sur des doublons), `tests/integration/test_academic_api.py` (routes, fuseau, module désactivé, export, carte du chat et critère « terminer la tâche termine le devoir »), corpus d'injections (position 6), banc du vrai modèle (dont « devoir sans cours » et « code écrit autrement », pas encore mesurés), `frontend/src/features/academic/academic.test.tsx` (page, accessibilité).
+`tests/integration/test_academic.py` (service sous RLS : cours, tâche créée par le port, corrections, retards, événement de bout en bout avec le relais du worker, événements faux ou rejoués, suppression, isolation à deux utilisateurs, contraintes de la base), `tests/integration/test_academic_migration.py` (montée et descente sur des doublons, puis avec un devoir sans date), `tests/integration/test_homework_without_date.py` (sans date, « deux devoirs », la date dite ensuite, lequel choisir, deux cartes qui ajoutent, plus de 200 tâches), `tests/integration/test_academic_api.py` (routes, fuseau, module désactivé, export, carte du chat et critère « terminer la tâche termine le devoir »), corpus d'injections (position 6), banc du vrai modèle (dont « devoir sans cours » et « code écrit autrement », pas encore mesurés), `frontend/src/features/academic/academic.test.tsx` (page, accessibilité).

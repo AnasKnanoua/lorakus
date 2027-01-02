@@ -50,12 +50,19 @@ from lorakus.core.planning.service import (
     get_task,
     set_estimate,
 )
-from lorakus.core.planning.today import UPCOMING_DAYS, due_between, last_day_due, read_day
+from lorakus.core.planning.today import (
+    UPCOMING_DAYS,
+    due_between,
+    last_day_due,
+    read_day,
+    without_date,
+)
 from lorakus.core.signals.starts import accept_day
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec, fit
 from lorakus_modules.assistant.announced import NO_CARD_YET
 from lorakus_modules.assistant.prompts import inert
 
+STUDIES: Final = "academic"  # devoirs et examens : sans date, on la demande (D-AP)
 ONE_DAY: Final = timedelta(days=1)
 TITLE_CHARS: Final = 90  # un titre tres long ne prend pas la place des autres taches
 TOMORROW_SHOWN: Final = 6
@@ -159,7 +166,9 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
     )
     # Il demande sa journee : il est disponible maintenant. Pas pour « demain », qui a deja
     # commence quand il en parle pendant une nuit de travail.
-    view = await read_day(call.session, now, day, wishes, asked=args.day == "aujourd_hui")
+    view = await read_day(
+        call.session, now, day, wishes, asked=args.day == "aujourd_hui", undated_of=STUDIES
+    )
     plan = view.plan
     titles = {key: inert(_cut(task.title)) for key, task in view.tasks.items()}
     result: dict[str, Any] = {
@@ -247,6 +256,7 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
     ]
     # Pour demain, ce qui est a rendre aujourd'hui n'est pas encore fait : il compte aussi.
     until = last_day_due(view)
+    undated = without_date(view, STUDIES)
     last = day + timedelta(days=UPCOMING_DAYS)
     return fit(
         # En tete, avant meme le cadre : c'est ce que l'utilisateur ne doit jamais manquer.
@@ -258,6 +268,10 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
         },
         [
             ("a_rendre", [dated(t) for t in due_between(view, today, until)]),
+            (
+                "date_a_preciser",
+                [{"tache": titles[str(t.id)], "id": str(t.id)} for t in undated],
+            ),
             ("echeances_proches", [dated(t) for t in due_between(view, until + ONE_DAY, last)]),
             ("plan", blocks),
             ("agenda", agenda),
@@ -379,7 +393,8 @@ async def _estimate(call: ToolCall, args: EstimateIn) -> dict[str, Any]:
 DAY_TOOLS: Final = [
     ToolSpec(
         "assistant.plan_today",
-        "Lit la journée : ce qui est à rendre (a_rendre, à dire en premier), l'agenda et le plan "
+        "Lit la journée : ce qui est à rendre (a_rendre, à dire en premier), les devoirs sans "
+        "date (date_a_preciser), l'agenda et le plan "
         "de travail heure par heure, dans les horaires de l'utilisateur ou, s'il n'en a pas "
         "donné, dans ceux que Lorakus choisit. À lire "
         "avant de parler de la journée. Quand il discute la proposition (« plutôt ce soir », "

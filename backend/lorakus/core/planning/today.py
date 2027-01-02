@@ -69,6 +69,17 @@ def upcoming_tasks(tasks: list[TaskView], today: date) -> tuple[TaskView, ...]:
     return tuple(t for t in tasks if t.due_on is not None and today <= t.due_on <= last)
 
 
+def without_date(view: TodayView, module: str) -> tuple[TaskView, ...]:
+    """Les taches de ce module dont la date reste a dire, la plus ancienne d'abord. Une etape suit
+    sa tache."""
+    found = [
+        t
+        for t in view.tasks.values()
+        if t.owner_module == module and t.due_on is None and t.parent_id is None
+    ]
+    return tuple(sorted(found, key=lambda t: (t.created_at, t.title)))
+
+
 def last_day_due(view: TodayView) -> date:
     """Le dernier jour « a rendre aujourd'hui ». Pendant une nuit de travail, la journee en cours
     est celle de la veille, mais la date a change : ce qui est a rendre a la nouvelle date compte
@@ -99,10 +110,14 @@ def _touches(entry: AgendaView, day: date, start: datetime, end: datetime) -> bo
     return entry.starts_at < end and entry.ends_at > start
 
 
-async def read_today(session: AsyncSession, now: datetime, *, asked: bool = False) -> TodayView:
+async def read_today(
+    session: AsyncSession, now: datetime, *, asked: bool = False, undated_of: str | None = None
+) -> TodayView:
     """La journee de l'utilisateur de la session, vue a l'instant `now` (aware)."""
     tz = await user_timezone(session)
-    return await read_day(session, now, await current_day(session, now, tz), asked=asked)
+    return await read_day(
+        session, now, await current_day(session, now, tz), asked=asked, undated_of=undated_of
+    )
 
 
 async def read_day(
@@ -112,12 +127,14 @@ async def read_day(
     wishes: Wishes = NO_WISHES,
     *,
     asked: bool = False,
+    undated_of: str | None = None,
 ) -> TodayView:
     """La vue d'un jour donne (le lendemain pour le briefing, P5), vue a l'instant `now` :
     meme calcul que « Ma journee », avec le cadre et l'agenda de ce jour-la. `wishes` : ce que
     l'utilisateur dit en discutant le plan ; une nouvelle proposition remplace alors le cadre
     donne, dans cette lecture seulement. `asked` : il le demande lui-meme (le chat, pas la
-    page) ; il est donc disponible, meme tard ou une fois sa plage finie."""
+    page) ; il est donc disponible, meme tard ou une fois sa plage finie. `undated_of` : voir
+    `list_tasks`."""
     tz = await user_timezone(session)
     given = await get_frame(session, day)
     next_day = day + timedelta(days=1)
@@ -125,7 +142,7 @@ async def read_day(
     # Trois jours : le lendemain sert a decider si une echeance peut attendre, et le plan du
     # lendemain regarde lui aussi le jour d'apres.
     agenda = await agenda_for_days(session, day, 3, tz)
-    tasks = await list_tasks(session, "open", MAX_LIST)  # par echeance, puis priorite
+    tasks = await list_tasks(session, "open", MAX_LIST, undated_of=undated_of)
 
     over = given is not None and not given.off and work_window(now, given) is None
     # Une nuit de travail finie avant 10 h n'est pas la journee : le jour reste a proposer.

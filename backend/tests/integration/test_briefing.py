@@ -33,7 +33,7 @@ from test_task_tools import seed
 from lorakus.api.routes import preparations as preparations_route
 from lorakus.core.identity.passwords import HASHER
 from lorakus.core.planning.days import BreakKind, build_frame, day_off, set_frame
-from lorakus.core.planning.service import AgendaItem, ModuleAgenda
+from lorakus.core.planning.service import AgendaItem, ModuleAgenda, ModuleTasks, NewTask, add_task
 from lorakus_modules.focus.briefing import prepare_all
 
 pytestmark = pytest.mark.integration
@@ -287,3 +287,16 @@ def test_the_edges_of_the_lists(owner: TestClient) -> None:
     assert (
         sections(shown(owner, at(11, 41))[0])["Ta journée"][-1] == "… et 1 autre créneau proposé."
     )
+
+
+def test_homework_without_a_date_is_in_the_morning_summary(owner: TestClient) -> None:
+    """Rien d'autre ne le rappellerait (D-AP)."""
+
+    async def make(session: Any, user: uuid.UUID) -> None:
+        await ModuleTasks("academic").upsert(session, user, "a1", title="Maths : DM 3", due_on=None)
+        await add_task(session, user, NewTask("Ranger"))
+
+    seed(make)
+    prepare(at(0, 5))
+    content = sections(shown(owner, at(0, 6))[0])
+    assert content["Date à préciser"] == ["Maths : DM 3"]

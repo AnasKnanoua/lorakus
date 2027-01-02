@@ -78,6 +78,23 @@ describe("plusieurs changements dans une réponse", () => {
     expect(sent(api)).toEqual([]);
   });
 
+  it("« Projets qui dorment » se lit une fois, pas sur chaque projet proposé", async () => {
+    const asleep = "Projets qui dorment : Blog";
+    await ask([
+      line("one", `Créer un projet : « Recettes »\n${asleep}`),
+      line("two", `Créer un projet : « Échecs »\n${asleep}`),
+      line("three", "Ajouter un devoir : « Devoir »\nÉchéance : à préciser"),
+      line("four", "Ajouter un devoir : « Devoir 2 »\nÉchéance : à préciser"),
+    ]);
+    const boxes = within(await ready()).getAllByRole("checkbox");
+    expect(boxes.map((b) => b.textContent.trim())).toEqual([
+      `Créer un projet : « Recettes »\n${asleep}`,
+      "Créer un projet : « Échecs »",
+      "Ajouter un devoir : « Devoir »\nÉchéance : à préciser",
+      "Ajouter un devoir : « Devoir 2 »\nÉchéance : à préciser", // rien d'autre n'est retiré
+    ]);
+  });
+
   it("une ligne décochée est refusée, les autres sont faites, et chacune dit son résultat", async () => {
     const { api, user } = await ask(THREE);
     const group = await ready();

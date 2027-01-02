@@ -1869,11 +1869,8 @@ export interface components {
         AssessmentEdit: {
             /** Course Id */
             course_id?: string | null;
-            /**
-             * Due On
-             * Format: date
-             */
-            due_on: string;
+            /** Due On */
+            due_on: string | null;
             /** Estimate Minutes */
             estimate_minutes?: number | null;
             /**
@@ -1891,11 +1888,8 @@ export interface components {
         AssessmentIn: {
             /** Course Id */
             course_id?: string | null;
-            /**
-             * Due On
-             * Format: date
-             */
-            due_on: string;
+            /** Due On */
+            due_on: string | null;
             /** Estimate Minutes */
             estimate_minutes?: number | null;
             /**
@@ -1921,12 +1915,9 @@ export interface components {
             /** Course Name */
             course_name: string | null;
             /** Days Left */
-            days_left: number;
-            /**
-             * Due On
-             * Format: date
-             */
-            due_on: string;
+            days_left: number | null;
+            /** Due On */
+            due_on: string | null;
             /** Estimate Minutes */
             estimate_minutes: number | null;
             /**

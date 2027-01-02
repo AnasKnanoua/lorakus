@@ -171,6 +171,19 @@ function StatusIcon({ status }: { status: Exclude<CardStatus, "pending"> }) {
   return <X aria-hidden="true" className="size-4 text-ink-muted" />;
 }
 
+const SLEEPING = "Projets qui dorment : ";
+
+/** Six projets proposés d'un coup portent tous le même rappel : il se lit une fois, sur le premier. */
+function sayOnce(texts: readonly string[]): string[] {
+  const said = new Set<string>();
+  return texts.map((text) =>
+    text
+      .split("\n")
+      .filter((line) => !line.startsWith(SLEEPING) || (!said.has(line) && said.add(line)))
+      .join("\n"),
+  );
+}
+
 const FAILED = "L'action a échoué. Vérifie ta connexion et réessaie.";
 
 /** La conversation rechargee porte l'etat enregistre ; la memoire a peut-etre change. */
@@ -217,13 +230,14 @@ function CardGroup({
   const expired = useExpired(lines);
   const titleId = useId();
 
-  const rows = lines.map((action) => {
+  const texts = sayOnce(lines.map((action) => action.summary ?? ""));
+  const rows = lines.map((action, index) => {
     const id = action.confirmation_id ?? "";
     const result = results.get(id);
     const known = action.status ?? "pending";
     const latest = known === "pending" ? (result?.status ?? "pending") : known;
     const status: CardStatus = latest === "pending" && expired ? "expired" : latest;
-    return { id, text: action.summary ?? "", status, error: result?.error, ticked: !left.has(id) };
+    return { id, text: texts[index] ?? "", status, error: result?.error, ticked: !left.has(id) };
   });
   const waiting = rows.filter((row) => row.status === "pending");
   const kept = waiting.filter((row) => row.ticked).map((row) => row.id);

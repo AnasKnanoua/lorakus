@@ -12,7 +12,7 @@ une notification chaque matin userait le budget de 3 par jour.
 
 Contenu, par des regles (aucun modele de langage, aucun cout) : l'agenda du jour, ta journee
 (ta plage ou celle que Lorakus propose, le plan, les durees supposees), les echeances des 3
-jours, les retards.
+jours, les devoirs sans date, les retards.
 """
 
 import uuid
@@ -30,9 +30,10 @@ from lorakus.core.account.service import user_timezone
 from lorakus.core.jobs.port import JobContext, periodic
 from lorakus.core.planning.days import current_day, get_frame
 from lorakus.core.planning.service import TaskView
-from lorakus.core.planning.today import TodayView, read_day
+from lorakus.core.planning.today import TodayView, read_day, without_date
 from lorakus.core.preparations.service import Section, prepare
 from lorakus.db.database import Database
+from lorakus_modules.focus.reports import STUDIES
 
 log = structlog.get_logger("lorakus.focus")
 
@@ -124,6 +125,13 @@ def _deadlines(view: TodayView) -> Section:
     )
 
 
+def _undated(view: TodayView) -> Section | None:
+    """Un devoir note sans date (D-AP) : rien d'autre ne le rappellerait. A part, pour que des
+    echeances proches ne le cachent pas."""
+    lines = [_short(task.title) for task in without_date(view, STUDIES)]
+    return Section("Date à préciser", _capped(lines, "devoirs ou examens")) if lines else None
+
+
 def _late(view: TodayView) -> Section | None:
     """En retard CE jour-la : une tache due la veille et pas faite le sera au reveil."""
     late = sorted(
@@ -141,10 +149,7 @@ def sections(view: TodayView) -> list[Section]:
     """Le briefing du jour `view.day`, ecrit du point de vue de ce jour-la."""
     tz = ZoneInfo(view.timezone)
     parts = [_agenda(view, tz), _day(view, tz), _deadlines(view)]
-    late = _late(view)
-    if late is not None:
-        parts.append(late)
-    return parts
+    return [*parts, *(part for part in (_undated(view), _late(view)) if part is not None)]
 
 
 def title(day: date) -> str:
@@ -166,7 +171,7 @@ async def target_day(session: AsyncSession, now: datetime) -> date:
 async def prepare_briefing(session: AsyncSession, user_id: uuid.UUID, now: datetime) -> bool:
     """Prepare (ou rafraichit) le briefing qui convient maintenant ; False s'il a deja ete lu."""
     day = await target_day(session, now)
-    view = await read_day(session, now, day)
+    view = await read_day(session, now, day, undated_of=STUDIES)
     tz = ZoneInfo(view.timezone)
     expires = day_bounds(day, tz)[1]
     frame = view.plan.frame

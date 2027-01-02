@@ -1,7 +1,8 @@
 """Cours et evaluations (PR 46), au-dessus du planning du Core (ADR 0018).
 
 Le module garde le sens metier : un cours, un devoir ou un examen, un coefficient. Une
-evaluation peut n'avoir aucun cours (D-AI) : elle est alors notee telle quelle. Chaque
+evaluation peut n'avoir aucun cours (D-AI), ni aucune date (D-AP) : elle est alors notee telle
+quelle, et sa date se dit plus tard (`give_date`). Chaque
 evaluation cree SA tache par le port `ModuleTasks` (`owner_ref` = identifiant de
 l'evaluation) : c'est cette tache que voient la liste des taches, l'assistant et, plus tard,
 le planificateur. Les deux restent d'accord dans les deux sens :
@@ -99,7 +100,7 @@ class NewAssessment:
 
     kind: Kind
     title: str
-    due_on: date
+    due_on: date | None  # None : date a preciser
     weight: Decimal | None = None
     estimate_minutes: int | None = None
 
@@ -118,7 +119,7 @@ class AssessmentView:
     course_name: str | None
     kind: str
     title: str
-    due_on: date
+    due_on: date | None  # None : date a preciser
     weight: Decimal | None
     estimate_minutes: int | None
     status: str
@@ -127,11 +128,11 @@ class AssessmentView:
 
     def overdue(self, today: date) -> bool:
         """En retard : ouverte, et son jour d'echeance est passe (pas « aujourd'hui »)."""
-        return self.status == "open" and self.due_on < today
+        return self.status == "open" and self.due_on is not None and self.due_on < today
 
-    def days_left(self, today: date) -> int:
-        """Jours avant l'echeance (0 : aujourd'hui ; negatif : passee)."""
-        return (self.due_on - today).days
+    def days_left(self, today: date) -> int | None:
+        """Jours avant l'echeance (0 : aujourd'hui ; negatif : passee ; None : sans date)."""
+        return None if self.due_on is None else (self.due_on - today).days
 
 
 # ------------------------------------------------------------- validation
@@ -194,9 +195,12 @@ def clean_weight(weight: Decimal | None) -> Decimal | None:
     return value
 
 
-def check_due(due_on: date, today: date, *, allow_past: bool) -> None:
+def check_due(due_on: date | None, today: date, *, allow_past: bool) -> None:
     """Echeance plausible. Le chat refuse toute date passee (erreur du modele probable) ; la
-    page accepte un devoir deja en retard, saisi par l'utilisateur lui-meme."""
+    page accepte un devoir deja en retard, saisi par l'utilisateur lui-meme. Sans date :
+    rien a verifier."""
+    if due_on is None:
+        return
     if due_on < today and not allow_past:
         raise AcademicError("Cette échéance est déjà passée : vérifie le jour voulu.")
     if due_on < today - timedelta(days=MAX_DAYS_BEHIND):
@@ -323,14 +327,17 @@ async def delete_course(
 async def list_assessments(
     session: AsyncSession, status: Status = "open", limit: int = MAX_LIST
 ) -> list[AssessmentView]:
-    """Ouvertes : echeance la plus proche d'abord ; terminees : les plus recentes d'abord."""
+    """Ouvertes : echeance la plus proche d'abord, sans date a la fin ; terminees : les plus
+    recentes d'abord."""
     query = (
         select(Assessment, Course.name)
         .outerjoin(Course, Course.id == Assessment.course_id)
         .where(Assessment.status == status)
     )
     if status == "open":
-        query = query.order_by(Assessment.due_on, Assessment.created_at, Assessment.id)
+        query = query.order_by(
+            Assessment.due_on.asc().nulls_last(), Assessment.created_at, Assessment.id
+        )
     else:
         query = query.order_by(Assessment.completed_at.desc(), Assessment.id)
     rows = await session.execute(query.limit(max(1, min(limit, MAX_LIST))))
@@ -341,21 +348,63 @@ async def find_open_duplicate(
     session: AsyncSession,
     course_id: uuid.UUID | None,
     title: str,
-    due_on: date,
+    due_on: date | None,
     *,
     except_id: uuid.UUID | None = None,
 ) -> uuid.UUID | None:
     """Evaluation ouverte du meme cours (ou sans cours elle aussi), de meme titre (casse ignoree)
-    et de meme echeance."""
+    et de meme echeance (ou toutes deux sans date)."""
     query = select(Assessment.id).where(
         Assessment.course_id.is_not_distinct_from(course_id),
         Assessment.status == "open",
-        Assessment.due_on == due_on,
+        Assessment.due_on.is_not_distinct_from(due_on),
         func.lower(Assessment.title) == func.lower(clean_title(title)),
     )
     if except_id is not None:
         query = query.where(Assessment.id != except_id)
     return await session.scalar(query.limit(1))
+
+
+def same_name(base: str, title: str) -> bool:
+    """« Devoir », « Devoir 2 » : le titre `base`, seul ou suivi d'un numero."""
+    return re.fullmatch(rf"{re.escape(base.lower())}( \d+)?", title.lower()) is not None
+
+
+async def undated(session: AsyncSession, course: InCourse | None = None) -> list[AssessmentView]:
+    """Les evaluations ouvertes sans date, la plus ancienne d'abord. `course` : celles de ce cours,
+    ou sans cours."""
+    query = (
+        select(Assessment, Course.name)
+        .outerjoin(Course, Course.id == Assessment.course_id)
+        .where(Assessment.status == "open", Assessment.due_on.is_(None))
+    )
+    if course is not None:
+        query = query.where(Assessment.course_id.is_not_distinct_from(course.id))
+    rows = await session.execute(query.order_by(Assessment.created_at, Assessment.title))
+    return [_view(row, name) for row, name in rows]
+
+
+async def numbered_titles(
+    session: AsyncSession, course_id: uuid.UUID | None, base: str, count: int
+) -> list[str]:
+    """« Deux devoirs de maths » : « Devoir 1 » et « Devoir 2 », ou les premiers numeros que les
+    evaluations ouvertes de ce cours n'ont pas deja."""
+    taken = {
+        title.lower()
+        for title in await session.scalars(
+            select(Assessment.title).where(
+                Assessment.course_id.is_not_distinct_from(course_id), Assessment.status == "open"
+            )
+        )
+    }
+    titles: list[str] = []
+    number = 0
+    while len(titles) < count:
+        number += 1
+        title = clean_title(f"{base} {number}")
+        if title.lower() not in taken:
+            titles.append(title)
+    return titles
 
 
 async def _sync_task(
@@ -463,6 +512,7 @@ async def update_assessment(
     ip: str | None = None,
     *,
     course: InCourse | None = None,
+    estimate_source: EstimateSource = "user",
 ) -> AssessmentView:
     """Corrige une evaluation ouverte ; sa tache suit (titre, echeance, duree).
 
@@ -495,7 +545,7 @@ async def update_assessment(
     row.updated_at = datetime.now(UTC)
     await session.flush()
     await session.refresh(row)
-    await _sync_task(session, row, course_name)
+    await _sync_task(session, row, course_name, estimate_source)
     await audit(
         session,
         user_id,
@@ -505,6 +555,33 @@ async def update_assessment(
         {"assessment_id": str(row.id)},
     )
     return _view(row, course_name)
+
+
+async def give_date(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    due_on: date,
+    *,
+    weight: Decimal | None = None,
+    estimate_minutes: int | None = None,
+    estimate_source: EstimateSource = "user",
+) -> AssessmentView:
+    """Donne sa date a une evaluation notee sans ; sa duree et son coefficient aussi, s'ils sont
+    dits en meme temps. Refuse si elle en a deja une : ce n'est plus ce que la carte montrait."""
+    row, _ = await _locked(session, assessment_id)
+    if row.due_on is not None:
+        raise AcademicError("Cette évaluation a déjà une date.")
+    new = NewAssessment(
+        kind="exam" if row.kind == "exam" else "assignment",
+        title=row.title,
+        due_on=due_on,
+        weight=row.weight if weight is None else weight,
+        estimate_minutes=estimate_minutes or row.estimate_minutes,
+    )
+    return await update_assessment(
+        session, user_id, assessment_id, new, estimate_source=estimate_source
+    )
 
 
 async def complete_assessment(

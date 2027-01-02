@@ -1,4 +1,4 @@
-"""Tables du module academic (migrations academic_0001 et 0002). RLS forcee.
+"""Tables du module academic (migrations academic_0001 a 0003). RLS forcee.
 
 Le module garde le sens metier (cours, devoir ou examen, coefficient) ; la tache qui en
 decoule vit dans le planning du Core (`core_tasks`, `owner_module = academic`,
@@ -48,7 +48,7 @@ class Course(Base):
 
 
 class Assessment(Base):
-    """Une evaluation : devoir a rendre ou examen, avec son echeance (un jour local)."""
+    """Une evaluation : un devoir ou un examen, et son jour local s'il est connu."""
 
     __tablename__ = "acad_assessments"
     __table_args__ = (
@@ -71,7 +71,8 @@ class Assessment(Base):
     course_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     kind: Mapped[str] = mapped_column(Text)
     title: Mapped[str] = mapped_column(Text)
-    due_on: Mapped[date] = mapped_column(Date)
+    # None : « date a preciser » (D-AP).
+    due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     weight: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     estimate_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(Text, server_default="open")

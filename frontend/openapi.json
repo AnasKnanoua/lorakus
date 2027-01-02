@@ -454,9 +454,16 @@
             "title": "Course Id"
           },
           "due_on": {
-            "format": "date",
-            "title": "Due On",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
           },
           "estimate_minutes": {
             "anyOf": [
@@ -523,9 +530,16 @@
             "title": "Course Id"
           },
           "due_on": {
-            "format": "date",
-            "title": "Due On",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
           },
           "estimate_minutes": {
             "anyOf": [
@@ -615,13 +629,27 @@
             "title": "Course Name"
           },
           "days_left": {
-            "title": "Days Left",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Left"
           },
           "due_on": {
-            "format": "date",
-            "title": "Due On",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
           },
           "estimate_minutes": {
             "anyOf": [

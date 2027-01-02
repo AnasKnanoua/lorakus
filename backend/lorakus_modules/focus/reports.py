@@ -4,10 +4,11 @@ Deux rapports, calcules a partir de la vue du jour du Core (planning/today.py), 
 meme plan que la page « Ma journee » :
 
 - `day_plan` : la journee en cours. **Ce qui est a rendre aujourd'hui, toujours en premier** ;
-  ce qui ne tient plus ; les echeances de la semaine ; puis le cadre (donne, ou propose par
-  Lorakus), le plan heure par heure, les cours, les retards, les durees supposees.
-- `deadlines` : a rendre aujourd'hui, puis les devoirs et examens a venir, meme lointains, les
-  retards et les autres echeances de la semaine.
+  ce qui ne tient plus ; les devoirs sans date ; les echeances de la semaine ; puis le cadre
+  (donne, ou propose par Lorakus), le plan heure par heure, les cours, les retards, les durees
+  supposees.
+- `deadlines` : a rendre aujourd'hui, les devoirs sans date, puis les devoirs et examens a venir,
+  meme lointains, les retards et les autres echeances de la semaine.
 
 Le 2027-01-02, un devoir du soir manquait a « j'ai quoi a faire » : il n'etait qu'un creneau
 parmi d'autres, coupe quand le rapport debordait. Le resume, jamais coupe, le nomme donc aussi.
@@ -36,7 +37,13 @@ from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport, Sug
 from lorakus.core.planning.planner import BREAK_MINUTES, Block
 from lorakus.core.planning.proposal import ADVICE
 from lorakus.core.planning.service import AgendaView, TaskView
-from lorakus.core.planning.today import UPCOMING_DAYS, TodayView, due_between, last_day_due
+from lorakus.core.planning.today import (
+    UPCOMING_DAYS,
+    TodayView,
+    due_between,
+    last_day_due,
+    without_date,
+)
 
 PLAN_SOURCE: Final = "Plan calculé par Lorakus (règles)"
 # Outil du chat qui affiche la carte du cadre du jour.
@@ -136,6 +143,18 @@ def _today_lines(view: TodayView) -> tuple[list[TaskView], list[_Line]]:
     return tasks, _grouped(label, tasks, lambda task: _short(task.title), most=2)
 
 
+def _undated_lines(view: TodayView) -> tuple[int, list[_Line]]:
+    """Devoirs et examens notes sans date (D-AP) : nommes, pour que leur date soit demandee. Rien
+    d'autre ne les rappellerait."""
+    tasks = without_date(view, STUDIES)
+    return len(tasks), _grouped("Date à préciser", tasks, lambda t: _short(t.title, 60), most=1)
+
+
+def _undated_count(number: int) -> str:
+    plural = "s" if number > 1 else ""
+    return f"{number} devoir{plural} ou examen{plural} sans date"
+
+
 def _today_sentence(tasks: Sequence[TaskView]) -> str:
     """« Pour aujourd'hui : « Maths : DM 3 » et 2 autres. » ; vide s'il n'y a rien."""
     if not tasks:
@@ -229,6 +248,10 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
                 measured=False,
             )
             lines.append(_Line(alert))
+
+    # Puis ceux dont la date manque : c'est peut-etre pour aujourd'hui.
+    undated, unknown = _undated_lines(view)
+    lines += unknown
 
     # 3. Les echeances proches, en un fait : un devoir ou un examen se prepare de plus loin.
     tomorrow = last_day_due(view) + timedelta(days=1)
@@ -351,6 +374,8 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
         counts: list[str] = []
         if view.overdue:
             counts.append(f"{len(view.overdue)} en retard")
+        if undated:
+            counts.append(_undated_count(undated))
         if plan.unestimated:
             counts.append(f"{len(plan.unestimated)} de durée supposée")
         # Dans une proposition, le reste attend son jour.
@@ -401,8 +426,10 @@ def deadlines_report(view: TodayView) -> SpecialistReport:
         work = "" if size is None else f", {duration(size)} de travail"
         return f"{_short(task.title, 60)} ({_when(task, day)}{work})"
 
+    undated, unknown = _undated_lines(view)
     lines = [
         *lines,
+        *unknown,
         *_grouped("Devoirs et examens", studies, dated, most=3),
         *_grouped("En retard", view.overdue, dated, most=2),
         *_grouped("Autres échéances de la semaine", others, dated, most=2),
@@ -419,6 +446,8 @@ def deadlines_report(view: TodayView) -> SpecialistReport:
         if beyond:
             plural = "s" if beyond > 1 else ""
             parts.append(f"{beyond} devoir{plural} ou examen{plural} plus tard")
+        if undated:
+            parts.append(_undated_count(undated))
         parts.append(f"{len(view.overdue)} en retard" if view.overdue else "rien en retard")
         opening = _today_sentence(due_today)
         return f"{opening} {', '.join(parts)}.{_more(dropped)}".strip()

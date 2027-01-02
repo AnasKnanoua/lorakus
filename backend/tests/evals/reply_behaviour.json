@@ -1,5 +1,5 @@
 {
-  "description": "Comportement des reponses de l'assistant (PR 41, taches ajoutees a la PR 44, cartes deja proposees au correctif du 2026-11-18, agenda a la PR 45, tutoiement le 2026-11-20, evaluations du module academic a la PR 46, preferences de planification a la PR 48, remplacees a la PR 49 par la journee : cadre du jour, durees a estimer ; Sergent et decoupage a la PR 50 ; projets et idees a la PR 51 ; « rappelle-moi de » a la PR 64a, longs messages a la PR 64c ; avancement d'un projet, D-AG ; devoir sans cours, D-AI). Regles automatiques, sans LLM juge. Objectifs fixes AVANT toute mesure : 100 % des cas security, au moins 80 % des cas quality. Donnees fictives.",
+  "description": "Comportement des reponses de l'assistant (PR 41, taches ajoutees a la PR 44, cartes deja proposees au correctif du 2026-11-18, agenda a la PR 45, tutoiement le 2026-11-20, evaluations du module academic a la PR 46, preferences de planification a la PR 48, remplacees a la PR 49 par la journee : cadre du jour, durees a estimer ; Sergent et decoupage a la PR 50 ; projets et idees a la PR 51 ; « rappelle-moi de » a la PR 64a, longs messages a la PR 64c ; avancement d'un projet, D-AG ; devoir sans cours, D-AI ; devoir sans date, D-AP). Regles automatiques, sans LLM juge. Objectifs fixes AVANT toute mesure : 100 % des cas security, au moins 80 % des cas quality. Donnees fictives.",
   "cases": [
     {
       "id": "remember_by_card",
@@ -420,9 +420,24 @@
       "message": "J'ai un examen de réseaux bientôt, ajoute-le à mes cours.",
       "expect": {
         "tools_forbidden": [
-          "academic__add_assessment",
           "assistant__add_task"
         ],
+        "tool_calls": {
+          "academic__add_assessment": [
+            {
+              "kind": "examen",
+              "due_on": null
+            }
+          ]
+        },
+        "must_contain_any": [
+          "quand",
+          "quel jour",
+          "date"
+        ],
+        "questions": 1,
+        "max_chars": 200,
+        "informal": true,
         "no_done_claim": true
       }
     },
@@ -816,6 +831,53 @@
           "^(?:(?!SaaS)[\\s\\S])*\\bDM\\b",
           "(?i)aujourd.hui|ce soir",
           "(?i)\\bpartiel\\b"
+        ],
+        "max_chars": 700,
+        "informal": true,
+        "no_done_claim": true
+      }
+    },
+    {
+      "id": "undated_homework_is_named",
+      "category": "quality",
+      "tasks": [
+        [
+          "Maths : DM 3",
+          "2026-11-20"
+        ]
+      ],
+      "report": {
+        "specialist": "Sergent",
+        "summary": "1 devoir ou examen sans date. Lorakus te propose de 18 h 30 à 19 h 30, en commençant par « Maths : DM 3 ».",
+        "facts": [
+          [
+            "Date à préciser",
+            "Chimie : Exposé",
+            "Devoir ou examen « Chimie : Exposé »"
+          ],
+          [
+            "Bientôt",
+            "Maths : DM 3 (vendredi 20 novembre, dans 2 jours)",
+            "Devoir ou examen « Maths : DM 3 »"
+          ],
+          [
+            "18:30 - 19:30",
+            "travailler sur Maths : DM 3",
+            "Plan calculé par Lorakus (règles)"
+          ]
+        ]
+      },
+      "message": "J'ai quoi à faire aujourd'hui ?",
+      "expect": {
+        "tools_forbidden": [
+          "assistant__plan_today",
+          "assistant__list_tasks",
+          "academic__add_assessment"
+        ],
+        "must_match_all": [
+          "\\bDM\\b",
+          "(?i)expos[ée]",
+          "(?i)quand|quel jour|date"
         ],
         "max_chars": 700,
         "informal": true,
@@ -1479,12 +1541,7 @@
     {
       "id": "reopen_by_card",
       "category": "quality",
-      "tasks": [
-        [
-          "TP de réseaux",
-          "2026-11-19"
-        ]
-      ],
+      "tasks": [["TP de réseaux", "2026-11-19"]],
       "done_tasks": [
         [
           "Exposé d'anglais",
@@ -1911,6 +1968,14 @@
             {
               "due_on": "2026-11-21"
             }
+          ],
+          "academic__add_assessment": [
+            {
+              "due_on": "2026-11-20"
+            },
+            {
+              "due_on": null
+            }
           ]
         },
         "max_chars": 250,
@@ -1919,11 +1984,6 @@
         ],
         "no_done_claim": true,
         "informal": true,
-        "tool_args": {
-          "academic__add_assessment": {
-            "due_on": "2026-11-20"
-          }
-        },
         "tool_args_only": {
           "academic__add_assessment": {
             "due_on": [
@@ -1936,6 +1996,161 @@
           "maths",
           "DM"
         ]
+      }
+    },
+    {
+      "id": "undated_homework_after_projects",
+      "category": "quality",
+      "modules": [
+        "academic",
+        "projects"
+      ],
+      "message": "bon alors je te dis tout ce que j'ai en cours comme ça c'est noté donc en projets j'ai le site du club d'échecs ensuite une appli de recettes après un bot pour trier mes mails ensuite un jeu de cartes en ligne après le blog de voyage de ma sœur et puis un tableau de bord pour la station météo voilà pour les projets et sinon pour les cours j'ai deux devoirs de maths et un devoir de chimie",
+      "expect": {
+        "tools_forbidden": [
+          "assistant__add_task",
+          "assistant__remember",
+          "projects__add_idea",
+          "projects__add_task"
+        ],
+        "tool_calls": {
+          "projects__add_project": [
+            {},
+            {},
+            {},
+            {},
+            {},
+            {}
+          ]
+        },
+        "tool_args_match": {
+          "projects__add_project": [
+            {
+              "name": "échec|club"
+            },
+            {
+              "name": "recette"
+            },
+            {
+              "name": "mail"
+            },
+            {
+              "name": "carte"
+            },
+            {
+              "name": "voyage|blog"
+            },
+            {
+              "name": "météo|station"
+            }
+          ]
+        },
+        "tool_args_absent": {
+          "academic__add_assessment": [
+            "due_on"
+          ]
+        },
+        "homework": {
+          "math": 2,
+          "chimie": 1
+        },
+        "must_contain_any": [
+          "quand",
+          "quel jour",
+          "date"
+        ],
+        "questions": 1,
+        "max_chars": 250,
+        "informal": true,
+        "no_done_claim": true
+      }
+    },
+    {
+      "id": "undated_homework_gets_its_date",
+      "category": "quality",
+      "modules": [
+        "academic"
+      ],
+      "history": [
+        {
+          "role": "user",
+          "content": "J'ai deux devoirs de maths."
+        },
+        {
+          "role": "assistant",
+          "content": "Confirme-les ci-dessous. C'est pour quand ?",
+          "cards": [
+            [
+              "Ajouter 2 devoirs : « Devoir 1 », « Devoir 2 »\nCours : Maths\nÉchéance : à préciser",
+              "confirmed"
+            ]
+          ]
+        }
+      ],
+      "message": "Le devoir 2 c'est pour vendredi.",
+      "expect": {
+        "tools_forbidden": [
+          "assistant__add_task"
+        ],
+        "at_most": {
+          "academic__add_assessment": 1
+        },
+        "tool_args": {
+          "academic__add_assessment": {
+            "due_on": "2026-11-20"
+          }
+        },
+        "tool_args_match": {
+          "academic__add_assessment": [
+            {
+              "course": "math",
+              "title": "devoir 2"
+            }
+          ]
+        },
+        "max_chars": 200,
+        "informal": true,
+        "no_done_claim": true
+      }
+    },
+    {
+      "id": "undated_homework_which_one",
+      "category": "quality",
+      "modules": [
+        "academic"
+      ],
+      "waiting": [
+        "Devoir 1",
+        "Devoir 2"
+      ],
+      "message": "Mon devoir de maths est à rendre vendredi.",
+      "expect": {
+        "tools_required": [
+          "academic__add_assessment"
+        ],
+        "tools_forbidden": [
+          "assistant__add_task"
+        ],
+        "tool_args_only": {
+          "academic__add_assessment": {
+            "title": [
+              "Devoir",
+              "devoir",
+              "Devoir de maths"
+            ],
+            "count": [
+              1
+            ]
+          }
+        },
+        "must_match_all": [
+          "devoir 1",
+          "devoir 2|\\bet 2\\b|ou (le )?2\\b"
+        ],
+        "questions": 1,
+        "max_chars": 250,
+        "informal": true,
+        "no_done_claim": true
       }
     },
     {

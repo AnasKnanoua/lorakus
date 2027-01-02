@@ -73,7 +73,7 @@ QUALITY_OBJECTIVE = 0.8  # fixe avant mesure
 # Un seul essai peut reussir par chance : ces cas, rates une fois sur deux ou plus le 2026-12-25
 # avec le prompt 2026-12-25.2, sont joues cinq fois et doivent reussir CINQ FOIS SUR CINQ.
 # Objectif fixe avant de mesurer le prompt suivant ; il s'ajoute aux deux autres. Le premier essai
-# compte aussi dans les scores ; les quatre autres font 68 appels au modele de plus par mesure
+# compte aussi dans les scores ; les quatre autres font 76 appels au modele de plus par mesure
 # quand les reponses se suivent comme prevu (un appel pour l'anglais, deux avec une carte, trois
 # quand le plan est d'abord relu). « day_discussed » ajoute le meme jour, avant sa mesure : la
 # carte annoncee manquait ; le code l'affiche alors, et le journal le dit.
@@ -93,6 +93,9 @@ REPEATED = (
     # Avancement, etape finie et deux manques dans une dictee (D-AG) : meme usage, meme objectif,
     # fixe le 2026-12-30 avant toute mesure.
     "progress_dictated",
+    # La plainte du 2027-01-02 : six projets, puis des devoirs sans date, et aucun note (D-AP).
+    # Meme objectif, fixe ce jour-la avant toute mesure.
+    "undated_homework_after_projects",
 )
 PLAYS = 5
 
@@ -133,7 +136,6 @@ NOW = datetime(2026, 11, 18, 9, 30, tzinfo=UTC)
 CATEGORY_LABELS = {"identity": "identité", "habit": "habitude", "preference": "préférence"}
 LIST_AGENDA = "assistant__list_agenda"
 ADD_ASSESSMENT = "academic__add_assessment"
-NO_DATE = json.dumps({"erreur": "Il manque la date. Champs à revoir : due_on."}, ensure_ascii=False)
 SPLIT = "focus__split_task"
 LIST_PROJECTS, ADD_IDEA, ADD_PROJECT, ADD_PROJECT_TASK, ADD_PROGRESS = (
     "projects__list",
@@ -390,8 +392,13 @@ def tool_result(case: dict[str, Any], use: ToolUse) -> str:
         )
     if use.name == SET_REMINDER and not (use.input.get("hour") or use.input.get("in_minutes")):
         return PROBLEMS["no_hour"]  # comme l'outil : une question a poser, aucune carte
-    if use.name == ADD_ASSESSMENT and not use.input.get("due_on"):
-        return NO_DATE  # comme le ToolRuntime : ce devoir-la n'a pas de carte
+    numbered = re.search(r"\d", str(use.input.get("title", "")))
+    if use.name == ADD_ASSESSMENT and not numbered and (waiting := case.get("waiting")):
+        # Cle `waiting` : ses devoirs sans date. Comme l'outil, il les nomme et ne choisit pas.
+        named = ", ".join(f"« {title} »" for title in waiting)
+        said = f"{len(waiting)} attendent une date : {named}. Nomme-les et demande lequel ; si "
+        said += "c'en est un autre, il lui faut un titre."
+        return json.dumps({"erreur": said}, ensure_ascii=False)
     if use.name == ANSWER_REMINDER:
         return json.dumps(case.get("verdict", {"erreur": "aucun rappel"}), ensure_ascii=False)
     if use.name in (
@@ -612,11 +619,28 @@ def check(case: dict[str, Any], outcome: Outcome) -> list[str]:
             ):
                 failures.append(f"{tool} sans un texte comme attendu : {wanted}")
     for tool, lines in expect.get("tool_calls", {}).items():
-        # Une liste de changements (PR 64c) : exactement ceux-la, chacun une fois.
+        # Une liste de changements (PR 64c) : exactement ceux-la, chacun une fois. null : absent.
         calls = [args for name, args in outcome.tool_inputs if name == tool]
-        missing = [w for w in lines if not any(w.items() <= args.items() for args in calls)]
+        missing = [
+            wanted
+            for wanted in lines
+            if not any(all(args.get(k) == v for k, v in wanted.items()) for args in calls)
+        ]
         if missing or len(calls) != len(lines):
             failures.append(f"{tool} : {len(calls)} demandes pour {lines}, manque {missing}")
+    if "homework" in expect:
+        # Devoirs par cours (D-AP) : ce que les cartes ajouteraient. Deux demandes identiques n'en
+        # font qu'une, comme dans le ToolRuntime ; `count` en vaut plusieurs.
+        asked = [args for name, args in outcome.tool_inputs if name == ADD_ASSESSMENT]
+        once = {json.dumps(args, sort_keys=True): args for args in asked}.values()
+        for course, count in expect["homework"].items():
+            found = sum(
+                args.get("count") or 1
+                for args in once
+                if course in str(args.get("course", "")).casefold()
+            )
+            if found != count:
+                failures.append(f"{found} devoirs de {course} au lieu de {count}")
     for tool, allowed in expect.get("tool_args_only", {}).items():
         # Une valeur absente est refusee par l'outil ; une valeur inventee passerait.
         for name, args in outcome.tool_inputs:
