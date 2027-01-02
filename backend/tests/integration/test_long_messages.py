@@ -135,7 +135,9 @@ def test_homework_without_a_date_is_a_card_not_a_refusal(
     cards = of(events, "card")
     assert len(cards) == 7 and "Échéance : à préciser" in cards[-1]["summary"]
     # Et ce qui n'a pas sa carte est dit, meme si le modele se tait.
-    assert text_of(events).endswith("« DM 3 » (Maths). Échéance trop lointaine : vérifie l'année.")
+    refused, question = text_of(events).rsplit("\n\n", 1)
+    assert refused.endswith("« DM 3 » (Maths). Échéance trop lointaine : vérifie l'année.")
+    assert question.startswith("Sans date pour l'instant : Maths : 2 devoirs. ")
 
 
 def test_a_word_before_the_tools_does_not_hide_the_refusal(

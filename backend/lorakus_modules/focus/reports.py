@@ -4,9 +4,9 @@ Deux rapports, calcules a partir de la vue du jour du Core (planning/today.py), 
 meme plan que la page « Ma journee » :
 
 - `day_plan` : la journee en cours. **Ce qui est a rendre aujourd'hui, toujours en premier** ;
-  ce qui ne tient plus ; les devoirs sans date ; les echeances de la semaine ; puis le cadre
-  (donne, ou propose par Lorakus), le plan heure par heure, les cours, les retards, les durees
-  supposees.
+  ce qui ne tient plus ; les devoirs sans date ; les retards ; les echeances de la semaine ;
+  puis les evenements d'une journee entiere, le cadre (donne, ou propose par Lorakus), le plan
+  heure par heure, les cours, les durees supposees.
 - `deadlines` : a rendre aujourd'hui, les devoirs sans date, puis les devoirs et examens a venir,
   meme lointains, les retards et les autres echeances de la semaine.
 
@@ -56,7 +56,12 @@ CONFIDENCE: Final = Confidence(
 # Le module des devoirs et des examens : dits en premier, et meme plusieurs semaines avant.
 STUDIES: Final = "academic"
 STUDIES_DAYS: Final = 14  # dans le rapport du jour ; celui des echeances n'a pas de limite
+ALL_DAY_NAMED: Final = 3
+AGENDA_SOURCE: Final = "Agenda (calendrier importé)"
 TASKS_SOURCE: Final = "Tes devoirs, tes examens et tes tâches"
+# Dit, car un silence se verifie avec un outil. Des rendus seulement : un examen peut etre note
+# dans l'agenda sans l'etre dans Cours.
+NOTHING_DUE: Final = "Aucun rendu prévu aujourd'hui."
 _TITLE: Final = 70  # un titre trop long est coupe : le rapport doit tenir
 
 
@@ -83,12 +88,6 @@ def _doing(view: TodayView, task: TaskView) -> str:
     if whole is not None and whole.spread_from is not None and task.title.startswith("Réviser "):
         return f"r{task.title[1:]}"
     return f"travailler sur {task.title}"
-
-
-def _due(task: TaskView, today: date) -> str:
-    if task.due_on is None:
-        return "sans échéance"
-    return f"pour le {french_date(task.due_on)} ({relative_day(task.due_on, today)})"
 
 
 def _when(task: TaskView, today: date) -> str:
@@ -245,21 +244,38 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
     due_today, lines = _today_lines(view)
 
     # 2. Ce qui est a rendre tres vite et ne tient plus : avant le plan, pour ne jamais etre coupe.
+    advice: list[_Line] = []
     if view.warning is not None:
         lacking = _short(view.warning.removesuffix(ADVICE).rstrip(), 200)
-        for label, value in (("Attention", lacking), ("Quoi faire", ADVICE)):
-            alert = Fact(
-                label=label,
-                value=value,
-                data_class="personal",
-                source=PLAN_SOURCE,
-                measured=False,
-            )
-            lines.append(_Line(alert))
+        alert, advice = (
+            [
+                _Line(
+                    Fact(
+                        label=label,
+                        value=value,
+                        data_class="personal",
+                        source=PLAN_SOURCE,
+                        measured=False,
+                    )
+                )
+            ]
+            for label, value in (("Attention", lacking), ("Quoi faire", ADVICE))
+        )
+        lines += alert
 
     # Puis ceux dont la date manque : c'est peut-etre pour aujourd'hui.
     undated, unknown = _undated_lines(view)
     lines += unknown
+
+    def dated(task: TaskView) -> str:
+        return f"{_short(task.title, 50)} ({_when(task, day)})"
+
+    # Puis les retards, nommes : places apres les heures, ils etaient les premiers coupes d'un
+    # rapport plein, qui disait « 1 en retard » sans dire lequel. Une etape n'est pas dite en plus
+    # de sa tache.
+    due = {task.id: task.due_on for task in view.tasks.values()}
+    late = [t for t in view.overdue if t.parent_id is None or due.get(t.parent_id) != t.due_on]
+    lines += [*_grouped("En retard", _studies_first(late), dated, most=1), *advice]
 
     # 3. Les echeances proches, en un fait : un devoir ou un examen se prepare de plus loin.
     tomorrow = last_day_due(view) + timedelta(days=1)
@@ -267,10 +283,8 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
     week = day + timedelta(days=UPCOMING_DAYS)
     soon = [t for t in ahead if t.owner_module == STUDIES or (t.due_on and t.due_on <= week)]
 
-    def dated(task: TaskView) -> str:
-        return f"{_short(task.title, 50)} ({_when(task, day)})"
-
     lines += _grouped("Bientôt", _studies_first(soon), dated, most=1)
+    lines += _all_day(view.agenda)
     facts: list[Fact] = []
 
     # 4. Le cadre : ce que l'utilisateur a dit de sa journee, ou ce que Lorakus propose.
@@ -340,31 +354,9 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
     moments.sort(key=lambda pair: pair[0])
     facts.extend(fact for _, fact in moments)
 
-    # 6. Les retards.
-    for task in view.overdue[:3]:
-        facts.append(
-            Fact(
-                label="En retard",
-                value=_short(f"{task.title}, {_due(task, day)}", 200),
-                data_class="personal",
-                source=task_source(task),
-                measured=True,
-            )
-        )
-
-    # 7. Les durees supposees.
-    for candidate in plan.unestimated[:2]:
-        facts.append(
-            Fact(
-                label="Durée supposée (1 h)",
-                value=_short(f"{candidate.task.title}, {_due(candidate.task, day)}", 200),
-                data_class="personal",
-                source=task_source(candidate.task),
-                measured=True,
-            )
-        )
-
-    facts.extend(finished)
+    # 6. Les durees supposees, en un fait.
+    assumed = [candidate.task for candidate in plan.unestimated]
+    guessed = _grouped("Durée supposée (1 h)", assumed, lambda t: _short(t.title, 60), most=1)
     left = sum(item.minutes for item in plan.leftovers)
 
     def summary(dropped: int) -> str:
@@ -376,12 +368,12 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
             opening = f"Plan proposé : {duration(plan.planned_minutes)} de travail."
         else:
             opening = "Rien à placer dans ta plage de travail."
-        if due_today:
+        if view.tasks:
             # Une seule phrase : il en reste une pour les comptes.
-            opening = f"{_today_sentence(due_today)} {_one_sentence(opening)}"
+            opening = f"{_today_sentence(due_today) or NOTHING_DUE} {_one_sentence(opening)}"
         counts: list[str] = []
-        if view.overdue:
-            counts.append(f"{len(view.overdue)} en retard")
+        if late:
+            counts.append(f"{len(late)} en retard")
         if undated:
             counts.append(_undated_count(undated))
         if plan.unestimated:
@@ -397,7 +389,25 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
 
     why = "Le cadre que Lorakus propose, à confirmer."
     actions = [] if card is None else [SuggestedAction(tool=DAY_TOOL, arguments=card, why=why)]
-    return _fit(summary, [*lines, *(_Line(fact) for fact in facts)], view.now, actions)
+    hours, ended = ([_Line(fact) for fact in group] for group in (facts, finished))
+    return _fit(summary, [*lines, *hours, *guessed, *ended], view.now, actions)
+
+
+def _all_day(agenda: Sequence[AgendaView]) -> list[_Line]:
+    """Les evenements sans heure (un examen, un jour ferie) : un fait, avant le cadre."""
+    titles = [_short(entry.title, 50) for entry in agenda if entry.starts_at is None]
+    if not titles:
+        return []
+    more = len(titles) - ALL_DAY_NAMED
+    rest = f" ; et {more} autre{'s' if more > 1 else ''}" if more > 0 else ""
+    fact = Fact(
+        label="Toute la journée",
+        value=" ; ".join(titles[:ALL_DAY_NAMED]) + rest,
+        data_class="personal",
+        source=AGENDA_SOURCE,
+        measured=True,
+    )
+    return [_Line(fact, len(titles))]
 
 
 def _agenda_fact(
@@ -408,7 +418,7 @@ def _agenda_fact(
         label=f"{_hour(start, tz, day)} - {_hour(end, tz, day)}",
         value=_short(f"{entry.title}{where}"),
         data_class="personal",
-        source="Agenda (calendrier importé)",
+        source=AGENDA_SOURCE,
         measured=True,
     )
 

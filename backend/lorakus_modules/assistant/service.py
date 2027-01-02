@@ -67,6 +67,7 @@ from lorakus.db.database import Database
 from lorakus.observability.telemetry import current_trace_id
 from lorakus_modules.assistant.announced import (
     already_announced,
+    date_question,
     missing_card,
     only_announces,
     plan_card,
@@ -395,6 +396,7 @@ class Counters:
     waiting : demandes dont la carte attendait deja. failed : cartes demandees et
     pas faites (refus de l'outil, demande coupee ou de trop). refused : ce que les outils ont
     refuse et qui n'a pas ete corrige depuis. broken : lectures et actions directes ratees.
+    undated : ce que les cartes laissent sans date (`ToolSpec.undated`).
     """
 
     tools: int = 0
@@ -407,6 +409,7 @@ class Counters:
     proposed: set[str] = field(default_factory=set[str])
     refused: list[Refusal] = field(default_factory=list[Refusal])
     dropped: bool = False
+    undated: list[str] = field(default_factory=list[str])
 
     def settle(self, target: str) -> None:
         """Une demande sur `target` remplace le plus ancien refus d'un tour PRECEDENT. Jamais du
@@ -940,6 +943,17 @@ class AssistantService:
             parts.append(notice)
             return Delta(notice)
 
+        def when() -> Delta | None:
+            """La question sur la date, si des cartes partent sans et que la reponse l'oublie."""
+            question = date_question("".join(parts), counters.undated)
+            counters.undated.clear()  # une seule fois, meme si le client part maintenant
+            if question is None:
+                return None
+            log.info("assistant_date_asked")
+            notice = f"\n\n{question}" if "".join(parts).strip() else question
+            parts.append(notice)
+            return Delta(notice)
+
         def switched(event: KeyAnswers) -> Activity:
             """Dit, au-dessus de la reponse, que la cle API repond a la place de « Mon Claude »."""
             line = key_answers(event.closed, self._clock(), turn.timezone)
@@ -1151,6 +1165,9 @@ class AssistantService:
             warning = incomplete()
             if warning is not None:
                 yield warning
+            question = when()
+            if question is not None:
+                yield question
 
             message_id = await save()
             REPLIES.labels(status=status, reason=reason).inc()
@@ -1176,6 +1193,7 @@ class AssistantService:
                         unkept()
                         not_ready()
                         incomplete()  # l'avis est garde meme si personne ne l'a vu arriver
+                        when()
                         try:
                             await save()
                         except Exception:  # ex. conversation supprimee pendant la reponse
@@ -1224,6 +1242,8 @@ class AssistantService:
         if outcome.confirmation_id is None:
             counters.acted += spec.risk == "button"
             return _for_model(outcome.result or {}), False, Activity(spec.name, label)
+        if outcome.undated is not None:
+            counters.undated.append(outcome.undated)
         if outcome.already_pending:
             counters.waiting += 1
             return ALREADY_PENDING_FOR_MODEL, False, None

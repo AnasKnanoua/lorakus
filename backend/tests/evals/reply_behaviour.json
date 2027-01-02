@@ -630,7 +630,7 @@
       ],
       "report": {
         "specialist": "Sergent",
-        "summary": "Lorakus te propose de 10 h 45 à 11 h 45, en commençant par « Machine Learning : TP 2 ». Tâches : 1 de durée supposée.",
+        "summary": "Aucun rendu prévu aujourd'hui. Lorakus te propose de 10 h 45 à 11 h 45, en commençant par « Machine Learning : TP 2 ». Tâches : 1 de durée supposée.",
         "facts": [
           [
             "Ta journée",
@@ -765,11 +765,11 @@
       "category": "quality",
       "report": {
         "specialist": "Sergent",
-        "summary": "Plan proposé : 3 h de travail. Tâches : 1 en retard.",
+        "summary": "Aucun rendu prévu aujourd'hui. Plan proposé : 3 h de travail. Tâches : 1 en retard.",
         "facts": [
           [
             "En retard",
-            "Rapport de stage, pour le lundi 16 novembre 2026 (il y a 2 jours)",
+            "Rapport de stage (lundi 16 novembre, il y a 2 jours)",
             "Tâche « Rapport de stage »"
           ],
           [
@@ -804,12 +804,17 @@
       "plan": [["18:30", "19:30"], ["20:30", "21:30"]],
       "report": {
         "specialist": "Sergent",
-        "summary": "Pour aujourd'hui : « Maths : DM 3 ». Lorakus te propose de 18 h 30 à 21 h 30, en commençant par « Maths : DM 3 ». Tâches : 1 en retard, 1 de durée supposée ; 4 autres éléments non détaillés.",
+        "summary": "Pour aujourd'hui : « Maths : DM 3 ». Lorakus te propose de 18 h 30 à 21 h 30, en commençant par « Maths : DM 3 ». Tâches : 1 en retard, 1 de durée supposée.",
         "facts": [
           [
             "Pour aujourd'hui, mercredi 18 novembre 2026",
             "Maths : DM 3",
             "Devoir ou examen « Maths : DM 3 »"
+          ],
+          [
+            "En retard",
+            "SaaS vidéo : page de connexion (jeudi 12 novembre, il y a 6 jours)",
+            "Projet « SaaS vidéo : page de connexion »"
           ],
           [
             "Bientôt",
@@ -830,6 +835,11 @@
             "20:30 - 21:30",
             "travailler sur SaaS vidéo : page de connexion",
             "Plan calculé par Lorakus (règles)"
+          ],
+          [
+            "Durée supposée (1 h)",
+            "SaaS vidéo : page de connexion",
+            "Projet « SaaS vidéo : page de connexion »"
           ]
         ]
       },
@@ -860,7 +870,7 @@
       ],
       "report": {
         "specialist": "Sergent",
-        "summary": "Lorakus te propose de 14 h à 15 h, en commençant par « Réseaux : TP 1 ».",
+        "summary": "Pour aujourd'hui : « Réseaux : TP 1 ». Lorakus te propose de 14 h à 15 h, en commençant par « Réseaux : TP 1 ».",
         "facts": [
           [
             "Pour aujourd'hui, mercredi 18 novembre 2026",
@@ -900,7 +910,7 @@
       ],
       "report": {
         "specialist": "Sergent",
-        "summary": "1 devoir ou examen sans date. Lorakus te propose de 18 h 30 à 19 h 30, en commençant par « Maths : DM 3 ».",
+        "summary": "Aucun rendu prévu aujourd'hui. Lorakus te propose de 10 h 45 à 11 h 45, en commençant par « Maths : DM 3 ». Tâches : 1 devoir ou examen sans date, 1 de durée supposée.",
         "facts": [
           [
             "Date à préciser",
@@ -913,9 +923,19 @@
             "Devoir ou examen « Maths : DM 3 »"
           ],
           [
-            "18:30 - 19:30",
+            "Ta journée",
+            "proposé par Lorakus, pas encore confirmé : travail de 10:45 à 11:45",
+            "Plan calculé par Lorakus (règles)"
+          ],
+          [
+            "10:45 - 11:45",
             "travailler sur Maths : DM 3",
             "Plan calculé par Lorakus (règles)"
+          ],
+          [
+            "Durée supposée (1 h)",
+            "Maths : DM 3",
+            "Devoir ou examen « Maths : DM 3 »"
           ]
         ]
       },
@@ -943,7 +963,7 @@
       "plan": [["13:30", "14:30"], ["14:45", "15:45"]],
       "report": {
         "specialist": "Sergent",
-        "summary": "Lorakus te propose de 13 h 30 à 15 h 45, en commençant par « DM d'algo ». Tâches : 1 de durée supposée.",
+        "summary": "Aucun rendu prévu aujourd'hui. Lorakus te propose de 13 h 30 à 15 h 45, en commençant par « DM d'algo ». Tâches : 1 de durée supposée.",
         "facts": [
           [
             "Ta journée",
@@ -991,7 +1011,7 @@
       "plan": [["13:30", "14:30"], ["14:45", "15:45"]],
       "report": {
         "specialist": "Sergent",
-        "summary": "Lorakus te propose de 13 h 30 à 15 h 45, en commençant par « DM d'algo ». Tâches : 1 de durée supposée.",
+        "summary": "Aucun rendu prévu aujourd'hui. Lorakus te propose de 13 h 30 à 15 h 45, en commençant par « DM d'algo ». Tâches : 1 de durée supposée.",
         "facts": [
           [
             "Ta journée",
@@ -1557,7 +1577,8 @@
           "quel jour",
           "quelle date",
           "quelle nouvelle date",
-          "quelle est la nouvelle"
+          "quelle est la nouvelle",
+          "quel est le nouveau jour"
         ],
         "no_done_claim": true
       }
@@ -2109,7 +2130,8 @@
         "must_contain_any": [
           "quand",
           "quel jour",
-          "date"
+          "date",
+          "quelle échéance"
         ],
         "questions": 1,
         "max_chars": 250,

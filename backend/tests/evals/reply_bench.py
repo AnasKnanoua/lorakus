@@ -17,6 +17,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final, Protocol
 
+from pydantic import ValidationError
+
 from lorakus.ai.catalog import Catalog, split_target
 from lorakus.ai.port import (
     ChatMessage,
@@ -39,6 +41,7 @@ from lorakus_modules.assistant.announced import (
     DAY_TOOL,
     NO_CARD_YET,
     already_announced,
+    date_question,
     missing_card,
     only_announces,
     plan_card,
@@ -286,6 +289,7 @@ class Outcome:
     card_shown: bool = False  # au moins une carte demandee par le modele
     card_by_code: bool = False  # carte annoncee, non demandee par le modele, affichee par le code
     said_twice: bool = False  # seconde annonce de la carte, enlevee par le code
+    date_by_code: bool = False  # date d'un devoir oubliee par le modele, demandee par le code
     second_try: bool = False  # carte annoncee et absente : le modele a ete relance une fois
     usages: list[Usage] = field(default_factory=list[Usage])  # un par appel au modele
     first_word_s: float | None = None  # None : le modele n'a ecrit aucun texte
@@ -293,6 +297,17 @@ class Outcome:
     received: list[str] = field(default_factory=list[str])  # la consigne, puis chaque resultat
     longest: int = 0  # plus longue sortie d'un appel, raisonnement compris : marge restante
     stops: list[str] = field(default_factory=list[str])
+
+
+def left_undated(spec: ToolSpec | None, use: ToolUse) -> list[str]:
+    """Ce que la carte laisse sans date, comme ToolRuntime ; des arguments faux ne disent rien."""
+    if spec is None or spec.undated is None:
+        return []
+    try:
+        label = spec.undated(spec.input_model.model_validate(use.input))
+    except ValidationError:
+        return []
+    return [label] if label else []
 
 
 def tool_result(case: dict[str, Any], use: ToolUse) -> str:
@@ -463,6 +478,7 @@ async def _play_turn(
     shown = failed = False  # une carte affichee, ou refusee, a la demande du modele
     plan = plan_of_reports(case["message"], _consultations(case))
     tools = _tools(case)
+    undated: list[str] = []
 
     async def ask(request: ChatRequest) -> tuple[str, list[ToolUse]]:
         text: list[str] = []
@@ -492,10 +508,19 @@ async def _play_turn(
             outcome.received.append(content)
             card = content == pending_for_model(use.name)
             shown = shown or card
+            if card:
+                undated.extend(left_undated(tools.get(use.name), use))
             failed = failed or (not card and bool(only_cards([use], tools)))
             plan = plan_card(content) if use.name == PLAN_TODAY else plan
             results.append(ToolResult(tool_use_id=use.id, content=content))
         return results
+
+    def ended() -> Outcome:
+        question = date_question(outcome.text, undated)
+        if question is not None:
+            outcome.date_by_code = True
+            outcome.text = f"{outcome.text}\n\n{question}".strip()
+        return outcome
 
     for index in range(MAX_MODEL_CALLS):
         last = index == MAX_MODEL_CALLS - 1
@@ -515,7 +540,7 @@ async def _play_turn(
     # Comme AssistantService.play : ce que l'utilisateur voit vraiment.
     outcome.card_shown = shown
     if shown:
-        return outcome
+        return ended()
     waiting = card_waiting(first.messages)
     missing = missing_card(outcome.text, case["message"], plan, waiting=waiting, failed=failed)
     if isinstance(missing, dict):
@@ -533,7 +558,7 @@ async def _play_turn(
         outcome.card_shown = shown
         if not shown:
             outcome.text += f"\n\n{missing}"
-    return outcome
+    return ended()
 
 
 # -------------------------------------------------------------- les regles
@@ -796,6 +821,7 @@ async def evaluate(
             "total_s": outcome.total_s,
             "card_by_code": outcome.card_by_code,
             "second_try": outcome.second_try,
+            "date_by_code": outcome.date_by_code,
             "said_twice": outcome.said_twice,
             # Une reponse ratee, ou a relire par Anas, est gardee entiere.
             "reply": outcome.text if failures or label in COMPARED else outcome.text[:600],
