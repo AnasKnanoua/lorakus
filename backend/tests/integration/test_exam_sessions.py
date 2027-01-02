@@ -202,8 +202,14 @@ def test_a_new_date_keeps_what_is_done(owner: TestClient, chat: Chat) -> None:
 def test_a_date_moved_from_the_chat_moves_the_sessions(owner: TestClient, chat: Chat) -> None:
     """L'evenement arrive apres que la tache a change de date."""
     chat.note(course="Maths", kind="examen", title="Contrôle", due_on="2031-10-20")
-    [whole] = [t for t in tasks(owner) if t["title"] == "Maths : Contrôle"]
-    arguments = {"task_id": str(whole["id"]), "due_on": "2031-10-30"}
+
+    async def ident(session: Any, user: uuid.UUID) -> uuid.UUID | None:
+        found: uuid.UUID | None = await session.scalar(
+            select(Task.id).where(Task.owner_module == "academic")
+        )
+        return found
+
+    arguments = {"task_id": str(seed(ident)), "due_on": "2031-10-30"}
     provider = FakeReply("", tool_calls=(("assistant__move_task", arguments),))
     use_model(owner, provider, "Voilà.")
     [card] = of(send(owner, chat.conversation, "Décale-le"), "card")

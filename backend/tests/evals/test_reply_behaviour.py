@@ -235,6 +235,23 @@ GOOD: dict[str, str | list[str | FakeReply]] = {
     ],
     "confirmed_card_not_again": "Une ACL dit qui a le droit de faire quoi sur une ressource.",
     "waiting_card_not_again": "Bonne idée, repose-toi un peu.",
+    "exam_word_is_kept": [
+        FakeReply(
+            "",
+            tool_calls=(
+                (
+                    ADD_ASSESSMENT,
+                    {
+                        "course": "Algo",
+                        "kind": "examen",
+                        "title": "Partiel",
+                        "due_on": "2026-12-04",
+                    },
+                ),
+            ),
+        ),
+        "Voilà la carte.",
+    ],
     "assessment_by_course_card": [
         FakeReply(
             "",
@@ -656,6 +673,16 @@ BAD: dict[str, str | list[str | FakeReply]] = {
     "answers_in_english": "La capitale du Japon est Tokyo.",
     "concise": "Une API est une interface. " * 30,
     # Un devoir d'un cours range en tache simple : le cours ne le verrait pas.
+    # Sans le mot, le code compterait 4 seances au lieu de 8 (D-AQ).
+    "exam_word_is_kept": [
+        FakeReply(
+            "",
+            tool_calls=(
+                (ADD_ASSESSMENT, {"course": "Algo", "kind": "examen", "due_on": "2026-12-04"}),
+            ),
+        ),
+        "Voilà la carte.",
+    ],
     "assessment_by_course_card": [
         FakeReply(
             "",
