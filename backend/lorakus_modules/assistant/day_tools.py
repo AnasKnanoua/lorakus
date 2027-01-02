@@ -394,10 +394,10 @@ DAY_TOOLS: Final = [
     ToolSpec(
         "assistant.plan_today",
         "Lit la journée : ce qui est à rendre (a_rendre, à dire en premier), les devoirs sans "
-        "date (date_a_preciser), l'agenda et le plan "
-        "de travail heure par heure, dans les horaires de l'utilisateur ou, s'il n'en a pas "
-        "donné, dans ceux que Lorakus choisit. À lire "
-        "avant de parler de la journée. Quand il discute la proposition (« plutôt ce soir », "
+        "date (date_a_preciser), l'agenda, ce qui manque ici faute de place (non_montres) et le "
+        "plan de travail heure par heure, dans les horaires de l'utilisateur ou, s'il n'en a pas "
+        "donné, dans ceux que Lorakus choisit. À lire avant de parler de la journée, sauf si un "
+        "rapport du Sergent la donne. Quand il discute la proposition (« plutôt ce soir », "
         "« pas avant 18 h », « moins », « demain plutôt »), rappelle cet outil avec ses "
         "arguments : le plan est recalculé.",
         "read",

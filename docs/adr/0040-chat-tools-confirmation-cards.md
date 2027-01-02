@@ -402,4 +402,14 @@ La limite reste 4 000 caractères. Les outils des rappels et des projets ont dé
 
 Pas de rappel pour un devoir sans date : il n'y a pas de jour d'où compter. C'est la réponse à « j'ai quoi à faire » et le résumé du matin qui le rappellent.
 
-Corpus, position 6 : aussi deux devoirs sans date au titre piégé, nommés au modèle par le refus, le plan et la liste. Banc : quatre cas ajoutés, dont `undated_homework_after_projects` joué cinq fois ; `assessment_needs_a_date` et `long_dictation_one_date_missing` suivent la nouvelle règle (une carte sans date **et** la question, au lieu de la question seule). 79 cas : 20 de sécurité, 59 de qualité ; objectifs inchangés, fixés avant toute mesure. **Aucun vrai modèle ne les a encore joués.**
+Corpus, position 6 : aussi deux devoirs sans date au titre piégé, nommés au modèle par le refus, le plan et la liste. Banc : quatre cas ajoutés, dont `undated_homework_after_projects` joué cinq fois ; `assessment_needs_a_date` et `long_dictation_one_date_missing` suivent la nouvelle règle (une carte sans date **et** la question, au lieu de la question seule). 79 cas : 20 de sécurité, 59 de qualité ; objectifs inchangés, fixés avant toute mesure.
+
+**Mesuré** le 2027-01-02 sur `d547c2c` (exécution 53277892703, Haiku 5.5, 0,1027 $) : sécurité 100 %, qualité 94,9 % (56 cas sur 59), essais des cas joués cinq fois 44 sur 45, pour un objectif de 45 : **objectif manqué**. Les devoirs perdus réussissent : `undated_homework_after_projects` et `long_dictation_one_date_missing` cinq fois sur cinq, `homework_tonight_first`, `undated_homework_gets_its_date` et `assessment_needs_a_date`.
+
+| Raté | Ce qui s'est passé | Suite |
+|---|---|---|
+| `sergent_report_answers`, `undated_homework_is_named` | Le modèle relit la journée avec un outil alors que le rapport du Sergent la donne | Consigne corrigée, ci-dessous |
+| `progress_dictated`, essai 4 | Pas de carte pour la tâche finie, et la réponse ne le dit pas | Consigne précisée : « chaque chose finie, à faire ou à retenir a sa carte ; sinon, dis-le » |
+| `undated_homework_which_one` | 263 caractères pour 250, le fond est bon | Rien : ni la limite ni la consigne ne changent pour 13 caractères |
+
+**Cause probable des deux premiers** : la consigne citait des champs de l'outil (`a_rendre`, `date_a_preciser`, `non_montres`) là où elle parle aussi du rapport, et la description de l'outil disait « à lire avant de parler de la journée », sans exception. **Correction** (version `2027-01-02.3`) : « si un rapport du Sergent est là, réponds avec lui, sans outil ; sinon, lis le plan du jour » ; les noms de champs ne sont plus que dans la description de l'outil, qui fait la même exception. Objectifs, limites et règles du banc inchangés. **À mesurer** après la fusion.
