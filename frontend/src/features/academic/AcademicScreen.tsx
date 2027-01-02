@@ -21,7 +21,7 @@ import { duration, localDay, shortDay } from "@/lib/format";
 import { hues } from "@/lib/hues";
 import { assessmentsQuery, coursesQuery } from "@/lib/queries";
 
-import { AssessmentSheet, type OpenAssessment } from "./AssessmentSheet";
+import { AssessmentSheet, revised, type OpenAssessment } from "./AssessmentSheet";
 import { CourseForm } from "./CourseSheet";
 
 const WEEK_DAYS = 7;
@@ -103,8 +103,9 @@ function Assessments({ open, courses }: { open: Assessment[]; courses: Course[] 
               key={a.id}
               title={a.title}
               from={a.course_name ?? undefined}
-              tag={a.kind === "exam" ? "Examen" : undefined}
-              detail={a.estimate_minutes === null ? undefined : duration(a.estimate_minutes)}
+              // « Révisé » dit déjà que c'est un examen : la place va au nom du cours.
+              tag={(a.sessions && revised(a.sessions)) ?? (a.kind === "exam" ? "Examen" : undefined)}
+              detail={a.sessions?.total || a.estimate_minutes === null ? undefined : duration(a.estimate_minutes)}
               time={a.due_on === null ? "choisir" : shortDay(a.due_on, a.days_left ?? undefined)}
               lateTime={a.overdue}
               kind={(a.course_id && given.get(a.course_id)) || "course"}

@@ -59,6 +59,8 @@ CardAction = Literal["seen", "close", "started"]
 # n'est plus d'actualite (expire, retire), ou il attend une reponse.
 CardState = Literal["gone", "done", "closed", "over", "open"]
 
+SEVERAL: Final = "tasks:"
+MAX_SUBJECT: Final = 200  # contrainte de la base (migration 0017)
 MAX_LIFETIME: Final = timedelta(days=14)
 MAX_FACTS: Final = 12
 MAX_TITLE: Final = 120
@@ -216,7 +218,7 @@ async def reword(
     d'autre ne bouge : ni la decision, ni l'heure, ni une carte fermee. `titled` : seulement si son
     titre commence ainsi. True s'il a change."""
     values = _checked(module, draft)
-    words = {name: values[name] for name in ("title", "body", "firm_body", "facts")}
+    words = {name: values[name] for name in ("title", "body", "firm_body", "facts", "subject_ref")}
     result = await session.execute(
         update(SignalRow)
         .where(
@@ -224,7 +226,11 @@ async def reword(
             SignalRow.dedup_key == values["dedup_key"],
             SignalRow.status.in_(("active", "done")),
             SignalRow.title.startswith(titled, autoescape=True),
-            or_(SignalRow.title != words["title"], SignalRow.body != words["body"]),
+            or_(
+                SignalRow.title != words["title"],
+                SignalRow.body != words["body"],
+                SignalRow.subject_ref.is_distinct_from(words["subject_ref"]),
+            ),
         )
         .values(**words)
         .returning(SignalRow.id)
@@ -306,6 +312,14 @@ class CardView:
     body: str
     url: str
     created_at: datetime
+
+
+def tasks_ref(tasks: Sequence[uuid.UUID]) -> str | None:
+    """Le sujet d'un signal sur plusieurs taches : aucune ne se commence ni se termine depuis sa
+    carte (`task_ref` n'en rend pas). None s'il ne tient pas dans la colonne (plus de 5) : le
+    signal se decide alors sans elles."""
+    ref = f"{SEVERAL}{','.join(str(task) for task in tasks)}"
+    return ref if len(ref) <= MAX_SUBJECT else None
 
 
 def task_ref(subject_ref: str | None) -> uuid.UUID | None:

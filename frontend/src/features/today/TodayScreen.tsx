@@ -176,12 +176,12 @@ function TaskLine({
   onOpen: (open: OpenTask) => void;
 }) {
   const kindOf = useKindOf();
-  const { title, from } = names(task);
+  const { title, from, rank } = names(task);
   return (
     <TaskRow
       title={title}
       from={from}
-      detail={detail}
+      detail={[rank, detail].filter(Boolean).join(" · ")}
       late={task.overdue}
       time={time}
       kind={kindOf(task)}

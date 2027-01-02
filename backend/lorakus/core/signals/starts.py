@@ -60,8 +60,9 @@ from lorakus.core.signals.models import (
     invite_prefix,
     start_prefix,
 )
-from lorakus.core.signals.policy import SAME_MOMENT
+from lorakus.core.signals.policy import SAME_MOMENT, START_LATE
 from lorakus.core.signals.service import (
+    SEVERAL,
     Fact,
     SignalDraft,
     emit,
@@ -323,6 +324,37 @@ async def refresh(session: AsyncSession, row: SignalRow, now: datetime) -> str |
     row.title, row.body, row.firm_body = fresh.title, fresh.body, fresh.firm_body
     row.facts = fact_rows(fresh.facts)
     return None
+
+
+async def planned_until(session: AsyncSession, row: SignalRow, now: datetime) -> datetime | None:
+    """La journee acceptee previent-elle aujourd'hui de chaque tache de ce signal (`tasks_ref`) ?
+    None : non. Sinon, quand regarder de nouveau : une annonce encore a venir peut tomber (agenda
+    pris, journee effacee) ; `now` : elles sont toutes parties."""
+    wanted = (row.subject_ref or "").removeprefix(SEVERAL)
+    if wanted == (row.subject_ref or "") or not await planned_starts(session):
+        return None
+    today = local_today(now, await user_timezone(session))
+    refs = {f"task:{ident}" for ident in wanted.split(",")}
+    sent = (
+        select(InterventionRow.id)
+        .where(InterventionRow.signal_id == SignalRow.id, InterventionRow.level == 2)
+        .exists()
+    )
+    found = await session.execute(
+        select(
+            SignalRow.subject_ref, SignalRow.status, SignalRow.outcome, SignalRow.not_before, sent
+        ).where(*_of_day(today), SignalRow.subject_ref.in_(refs))
+    )
+    looks: dict[str | None, datetime] = {}  # par tache : `now` si elle est annoncee
+    for ref, status, outcome, at, told in found:
+        # Commencee, ou nommee au meme moment par un autre rappel : il le sait deja.
+        if told or outcome == "started" or (status == "done" and outcome == "same_task"):
+            looks[ref] = now
+        elif status == "active" and at + START_LATE > now:
+            looks.setdefault(ref, at + START_LATE)
+    if set(looks) != refs:
+        return None
+    return min((at for at in looks.values() if at > now), default=now)
 
 
 async def told_at(

@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import {
   AcademicRefusedError,
   completeAssessment,
+  planSessions,
   removeAssessment,
   reopenAssessment,
   updateAssessment,
   type Assessment,
   type AssessmentKind,
 } from "@/api/academic";
+import { completeTask, reopenTask } from "@/api/planning";
 import { DateSheet, DayPicker } from "@/components/DateSheet";
 import { FinishSheet } from "@/components/FinishSheet";
 import { ReopenSheet } from "@/components/ReopenSheet";
@@ -21,14 +23,30 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetFor } from "@/components/ui/sheet";
 import { ConfirmDialog } from "@/features/chat/ConfirmDialog";
 import { cn } from "@/lib/cn";
-import { duration, hoursToMinutes, localDay, longDate, minutesToHours, relativeDay, weight } from "@/lib/format";
+import { daysBetween, duration, hoursToMinutes, localDay, longDate, minutesToHours, relativeDay, weight } from "@/lib/format";
 import { coursesQuery } from "@/lib/queries";
 
 import { CourseSheet } from "./CourseSheet";
 
 export interface OpenAssessment {
   item: Assessment;
-  step: "about" | "date" | "finish" | "edit" | "done";
+  step: "about" | "date" | "finish" | "session" | "edit" | "done";
+}
+
+type Show = Dispatch<SetStateAction<OpenAssessment | null>>;
+type Sessions = NonNullable<Assessment["sessions"]>;
+
+/** « Révisé 1 sur 4 », sur la ligne d'un examen ; rien s'il ne reste aucune séance prévue. */
+export const revised = ({ done, total }: Sessions) =>
+  done < total ? `Révisé ${String(done)} sur ${String(total)}` : undefined;
+
+/** Ses révisions, en une phrase : ce qui est fait, puis quand vient la suite. */
+function revisions({ done, total, next_on }: Sessions, dueOn: string | null, daysLeft: number | null): string {
+  const times = `Révisé ${String(done)} fois`;
+  if (done === total) return `${times}.`;
+  const rest = `${times} sur ${String(total)}`;
+  if (next_on === null || dueOn === null || daysLeft === null) return `${rest}.`;
+  return `${rest}, la suite ${relativeDay(daysLeft - daysBetween(next_on, dueOn))}.`;
 }
 
 /** Un devoir ou un examen touché : ce qu'on en sait, puis finir, modifier ou supprimer. Terminé, il se rouvre. */
@@ -37,7 +55,7 @@ export function AssessmentSheet({
   onShow,
 }: {
   shown: OpenAssessment | null;
-  onShow: (next: OpenAssessment | null) => void;
+  onShow: Show;
 }) {
   const close = () => {
     onShow(null);
@@ -58,9 +76,22 @@ export function AssessmentSheet({
             />
           );
         }
+        const session = item.sessions?.next_id;
+        if (step === "session" && session) {
+          return (
+            <FinishSheet
+              title={`Réviser ${item.title}`}
+              steps={0}
+              onFinish={(minutes) => completeTask(session, minutes)}
+              onUndo={() => reopenTask(session)}
+              onDone={close}
+            />
+          );
+        }
         return (
           <FinishSheet
             title={item.title}
+            {...(item.sessions && { steps: item.sessions.total - item.sessions.done })}
             onFinish={(minutes) => completeAssessment(item.id, minutes)}
             onUndo={() => reopenAssessment(item.id)}
             onDone={close}
@@ -119,13 +150,24 @@ function GiveDate({ item, onShow }: { item: Assessment; onShow: (next: OpenAsses
   );
 }
 
-function About({ item, onShow }: { item: Assessment; onShow: (next: OpenAssessment | null) => void }) {
+function About({ item, onShow }: { item: Assessment; onShow: Show }) {
   const queryClient = useQueryClient();
   const [removing, setRemoving] = useState(false);
+  const sessions = item.sessions?.total ? item.sessions : null;
+  // Avant le jour de l'examen, ce qu'on termine, c'est une séance ; son rond, lui, termine l'examen.
+  const revising = item.days_left !== null && item.days_left > 0 && sessions?.next_id != null;
+  const plan = useMutation({
+    mutationFn: (planned: boolean) => planSessions(item.id, planned),
+    onSuccess: async (changed) => {
+      // Fermée entre-temps, ou ouverte sur un autre : elle ne se rouvre pas.
+      onShow((now) => (now?.item.id === item.id ? { item: changed, step: now.step } : now));
+      await Promise.all(["academic", "planning"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
+    },
+  });
   const facts = [
     item.kind === "exam" && "Examen",
     item.course_name,
-    item.estimate_minutes !== null && duration(item.estimate_minutes),
+    !sessions && item.estimate_minutes !== null && duration(item.estimate_minutes),
     item.weight !== null && `coefficient ${weight(item.weight)}`,
   ].filter(Boolean);
   return (
@@ -136,13 +178,14 @@ function About({ item, onShow }: { item: Assessment; onShow: (next: OpenAssessme
           ? "Date à préciser."
           : `${item.overdue ? "En retard : pour" : "Pour"} ${longDate(item.due_on)} (${relativeDay(item.days_left)}).`}
       </p>
+      {sessions && <p className="mt-1 text-ink-muted">{revisions(sessions, item.due_on, item.days_left)}</p>}
       <Button
         className="mt-5 w-full"
         onClick={() => {
-          onShow({ item, step: "finish" });
+          onShow({ item, step: revising ? "session" : "finish" });
         }}
       >
-        J'ai fini
+        {revising ? "J'ai fait une séance" : "J'ai fini"}
       </Button>
       <Button
         variant="secondary"
@@ -153,6 +196,23 @@ function About({ item, onShow }: { item: Assessment; onShow: (next: OpenAssessme
       >
         Modifier
       </Button>
+      {(item.sessions?.removable || item.sessions?.can_plan) && (
+        <Button
+          variant="secondary"
+          className="mt-2.5 w-full"
+          disabled={plan.isPending}
+          onClick={() => {
+            plan.mutate(!item.sessions?.removable);
+          }}
+        >
+          {item.sessions.removable ? "Retirer les révisions" : "Remettre les révisions"}
+        </Button>
+      )}
+      {plan.isError && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {plan.error instanceof AcademicRefusedError ? plan.error.message : "Ça n'a pas marché. Réessaie."}
+        </p>
+      )}
       <Button
         variant="danger-quiet"
         className="mt-2.5 w-full"
@@ -189,6 +249,8 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
   const courses = useQuery(coursesQuery).data;
   const courseName = courses?.find(({ id }) => id === course)?.name ?? (course === item.course_id ? item.course_name : null);
   const [hours, setHours] = useState(minutesToHours(item.estimate_minutes));
+  // Il a retiré des séances : leur nombre ne suit plus la durée, ne le promets pas.
+  const fixed = !!item.sessions?.total && !item.sessions.follows;
   const [unclear, setUnclear] = useState(false);
   const hoursField = useRef<HTMLInputElement>(null);
   const [coefficient, setCoefficient] = useState(item.weight === null ? "" : weight(item.weight));
@@ -281,7 +343,7 @@ function Edit({ item, onDone }: { item: Assessment; onDone: () => void }) {
           }}
         />
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Durée, en heures" error={unclear && "Écris par exemple 1,5 ou 1 h 30 ou 45 min."}>
+          <Field label={kind === "exam" && !fixed ? "Révisions, en heures" : "Durée, en heures"} error={unclear && "Écris par exemple 1,5 ou 1 h 30 ou 45 min."}>
             {(id, described) => (
               <Input
                 id={id}

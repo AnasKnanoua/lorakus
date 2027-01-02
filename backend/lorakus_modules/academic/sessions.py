@@ -7,8 +7,11 @@ ne dit ni le jour (lorakus.core.planning.spread) ni l'heure (le planificateur).
 
 import re
 import unicodedata
+from collections.abc import Sequence
+from datetime import date
 from typing import Final
 
+from lorakus.core.account.dates import french_date
 from lorakus.core.planning.service import MAX_SUBTASKS, MAX_TITLE_CHARS
 
 SESSION_MINUTES: Final = 60
@@ -47,3 +50,16 @@ def titles_of(subject: str, count: int) -> list[str]:
         short = subject if len(subject) <= room else subject[: room - 1] + "…"
         titles.append(f"Réviser {short}{rank}")
     return titles
+
+
+def revision_line(
+    counts: Sequence[int], first: date, today: date, *, whose: str = "", left: bool = False
+) -> str:
+    """« Révisions : 4 séances, à partir de demain », pour une carte. `left` : d'autres sont deja
+    faites."""
+    near = {0: "d'aujourd'hui", 1: "de demain"}.get((first - today).days)
+    when = near or f"du {french_date(first).rsplit(' ', 1)[0]}"
+    size = "séance" if max(counts) == 1 else "séances"
+    many = str(min(counts)) if len(set(counts)) == 1 else f"{min(counts)} à {max(counts)}"
+    each = " chacun" if len(counts) > 1 else ""
+    return f"Révisions{whose} : {'encore ' if left else ''}{many} {size}{each}, à partir {when}"

@@ -22,8 +22,8 @@ Aucun LLM, aucun appel reseau : des regles et PostgreSQL.
 import re
 import unicodedata
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Final, Literal
@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lorakus.core.account.clock import local_today
 from lorakus.core.account.service import user_timezone
 from lorakus.core.identity.service import audit
+from lorakus.core.planning.effects import TaskChange
 from lorakus.core.planning.groups import TaskGroup
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
@@ -43,11 +44,12 @@ from lorakus.core.planning.service import (
     ModuleTasks,
     ReopenRefusedError,
     TaskLimitError,
+    TaskView,
     clean_line,
 )
-from lorakus.core.planning.spread import first_day
+from lorakus.core.planning.spread import first_day, next_day, slots
 from lorakus_modules.academic.models import Assessment, Course
-from lorakus_modules.academic.sessions import minutes_of, titles_of
+from lorakus_modules.academic.sessions import SESSION_MINUTES, minutes_of, revision_line, titles_of
 
 MODULE_ID: Final = "academic"
 TASKS: Final = ModuleTasks(MODULE_ID)
@@ -462,9 +464,11 @@ async def _sync_sessions(
     today: date | None,
     *,
     same_day: bool,
+    at_most: int | None = None,
 ) -> None:
     """Les seances de revision de l'examen, sans toucher a la date ni a la duree de sa tache :
-    l'utilisateur vient peut-etre de les changer ailleurs. `same_day` : la date n'a pas change."""
+    l'utilisateur vient peut-etre de les changer ailleurs. `same_day` : la date n'a pas change.
+    `at_most` : combien il en laisse, apres en avoir supprime."""
     if today is None:
         today = local_today(datetime.now(UTC), await user_timezone(session))
     ref = str(row.id)
@@ -472,33 +476,55 @@ async def _sync_sessions(
     was = row.sessions
     row.sessions = _sessions(row, bool(steps), today)
     planned = minutes_of(row.title, row.estimate_minutes) if row.sessions == "auto" else []
-    if planned or was == "auto":
+    fewer = row.sessions == "own" and _by_lorakus(steps)
+    if fewer:
+        # Il en a supprime : leur nombre ne remonte plus, leur titre suit l'examen. Les faites
+        # d'abord, comme `set_steps` : chacune garde sa duree.
+        kept = sorted(steps, key=lambda step: step.status == "open")
+        planned = [step.estimate_minutes or SESSION_MINUTES for step in kept][:at_most]
+    if planned or fewer or was == "auto":
         names = titles_of(task_title(course_name, row.title), len(planned))
         try:
             await TASKS.set_steps(session, row.user_id, ref, list(zip(names, planned, strict=True)))
         except TaskLimitError:
             raise _too_many() from None
     if row.sessions is None:
-        if was is not None:
+        if was is not None:  # ce n'est plus un examen ; ses propres etapes restent
+            await TASKS.drop_steps(session, ref)
             await TASKS.spread(session, ref, None)
         return
     now = await TASKS.steps(session, ref)
     task = await TASKS.get(session, ref)
     settled = same_day and task is not None and task.spread_from is not None
-    if row.due_on is not None and not (settled and len(now) == len(steps)):
+    if not now:  # toutes retirees : plus rien a repartir
+        await TASKS.spread(session, ref, None)
+    elif row.due_on is not None and not (settled and len(now) == len(steps)):
         done = sum(step.status == "done" for step in now)
         await TASKS.spread(session, ref, first_day(row.due_on, len(now), done, today))
 
 
-async def _follow_sessions(session: AsyncSession, row: Assessment, *, same_day: bool) -> None:
+def _by_lorakus(steps: Sequence[TaskView]) -> bool:
+    """Des seances posees par Lorakus, et aucune etape de l'utilisateur."""
+    return bool(steps) and all(step.source_kind == "module" for step in steps)
+
+
+async def _follow_sessions(
+    session: AsyncSession,
+    row: Assessment,
+    *,
+    same_day: bool,
+    today: date | None = None,
+    at_most: int | None = None,
+) -> None:
     """Apres un changement fait sur la tache. Sans place pour de nouvelles seances, le changement
     reste et les seances attendent : il compte plus qu'elles."""
     ident = str(row.id)  # illisible apres un retour en arriere
     name = await _course_name(session, row)
-    today = local_today(datetime.now(UTC), await user_timezone(session))
+    if today is None:
+        today = local_today(datetime.now(UTC), await user_timezone(session))
     try:
         async with session.begin_nested():
-            await _sync_sessions(session, row, name, today, same_day=same_day)
+            await _sync_sessions(session, row, name, today, same_day=same_day, at_most=at_most)
     except AcademicError:
         log.warning("revision_sessions_skipped", assessment=ident)
         await session.refresh(row)
@@ -507,6 +533,153 @@ async def _follow_sessions(session: AsyncSession, row: Assessment, *, same_day: 
         if row.sessions is not None and row.due_on is not None and steps:
             done = sum(step.status == "done" for step in steps)
             await TASKS.spread(session, ident, first_day(row.due_on, len(steps), done, today))
+
+
+@dataclass(frozen=True)
+class Revisions:
+    """Les seances de revision d'un examen, pour sa page."""
+
+    total: int = 0
+    done: int = 0
+    next_id: uuid.UUID | None = None  # la prochaine a faire
+    next_on: date | None = None  # son jour ; None : aucune, ou l'examen est passe
+    removable: bool = False  # Lorakus en a pose, et il en reste
+    can_plan: bool = False  # retirees : Lorakus peut les remettre
+    follows: bool = False  # leur nombre suit la duree de l'examen
+
+
+async def revisions(
+    session: AsyncSession, views: Sequence[AssessmentView], today: date
+) -> dict[uuid.UUID, Revisions]:
+    """Les seances de chaque examen de `views` ; un devoir n'en a pas."""
+    exams = {str(view.id): view for view in views if view.kind == "exam"}
+    steps = await TASKS.steps_of(session, list(exams))
+    tasks = await counted_tasks(session, steps)
+    return {
+        view.id: _revisions(view, tasks.get(ref), steps.get(ref, []), today)
+        for ref, view in exams.items()
+    }
+
+
+async def counted_tasks(
+    session: AsyncSession, steps: Mapping[str, Sequence[TaskView]]
+) -> dict[str, TaskView]:
+    """Les taches de ces etapes, avec leur nombre : le planning ne les compte pas dans `many`."""
+    return {
+        ref: replace(
+            task,
+            subtasks=len(steps[ref]),
+            open_subtasks=sum(step.status == "open" for step in steps[ref]),
+        )
+        for ref, task in (await TASKS.many(session, list(steps))).items()
+    }
+
+
+def _revisions(
+    view: AssessmentView, task: TaskView | None, steps: Sequence[TaskView], today: date
+) -> Revisions:
+    left = [step for step in steps if step.status == "open"]
+    made = [step for step in left if step.source_kind == "module"]
+    done = len(steps) - len(left)
+    ahead = view.status == "open" and view.due_on is not None and view.due_on > today
+    planned = len(minutes_of(view.title, view.estimate_minutes))
+    return Revisions(
+        total=len(steps),
+        done=done,
+        next_id=left[0].id if left else None,
+        next_on=None if task is None else next_day(task, today),
+        removable=view.sessions is not None and bool(made),
+        can_plan=ahead
+        and view.sessions == "own"
+        and not left
+        and (not steps or _by_lorakus(steps))
+        and planned > done,
+        follows=view.sessions == "auto",
+    )
+
+
+async def plan_sessions(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    wanted: bool,
+    ip: str | None = None,
+    *,
+    today: date,
+) -> AssessmentView:
+    """Retire les seances posees par Lorakus, ou les remet. Ce qui est deja fait reste, et les
+    etapes de l'utilisateur aussi. Le refaire ne change rien."""
+    row, course_name = await _locked(session, assessment_id)
+    if row.status != "open" or row.kind != "exam":
+        raise AcademicError("Les révisions sont pour un examen à venir.")
+    ref = str(row.id)
+    steps = await TASKS.steps(session, ref, hold=True)
+    if wanted:
+        if not _revisions(_view(row, course_name), None, steps, today).can_plan:
+            return _view(row, course_name)
+        row.sessions = "auto"
+        await _sync_sessions(session, row, course_name, today, same_day=False)
+    else:
+        await TASKS.drop_steps(session, ref)
+        row.sessions = "own"  # ce n'est plus Lorakus qui decide : elles ne reviennent pas
+        if not await TASKS.steps(session, ref):
+            await TASKS.spread(session, ref, None)
+    row.updated_at = datetime.now(UTC)
+    await session.flush()
+    await session.refresh(row)
+    action = "academic.sessions_plan" if wanted else "academic.sessions_remove"
+    await audit(session, user_id, action, "success", ip, {"assessment_id": ref})
+    return _view(row, course_name)
+
+
+async def equip(session: AsyncSession, user_id: uuid.UUID, now: datetime) -> int:
+    """Donne leurs seances aux examens a venir qui n'en ont pas encore recu ; combien en ont recu.
+    Un examen en train d'etre modifie attend le passage suivant."""
+    today = local_today(now, await user_timezone(session))
+    rows = await session.scalars(
+        select(Assessment)
+        .where(
+            Assessment.user_id == user_id,
+            Assessment.status == "open",
+            Assessment.kind == "exam",
+            Assessment.sessions.is_(None),
+            Assessment.due_on > today,
+        )
+        .order_by(Assessment.due_on, Assessment.created_at)
+        .with_for_update(skip_locked=True)
+    )
+    found = list(rows)
+    for row in found:
+        await _follow_sessions(session, row, same_day=False, today=today)
+    await session.flush()
+    return sum(row.sessions is not None for row in found)
+
+
+async def revision_effects(
+    session: AsyncSession, owner_ref: str, today: date, change: TaskChange
+) -> list[str]:
+    """Ce qu'une nouvelle date ou duree fait aux seances, pour la carte du chat (manifeste :
+    `task_effects`) : le calcul meme du clic. Un devoir, ou rien qui change : aucune ligne."""
+    try:
+        row = await session.get(Assessment, uuid.UUID(owner_ref))
+    except ValueError:
+        return []
+    task = await TASKS.get(session, owner_ref)
+    if row is None or task is None or row.kind != "exam" or row.status != "open":
+        return []
+    due = change.due_on or task.due_on
+    steps = await TASKS.steps(session, owner_ref)
+    if due is None or due <= today:
+        return []
+    count = len(steps)
+    if row.sessions == "auto" or (row.sessions is None and not steps):
+        minutes = change.minutes or task.estimate_minutes or row.estimate_minutes
+        count = len(minutes_of(row.title, minutes))
+    done = sum(step.status == "done" for step in steps)
+    if count <= done or (change.due_on is None and count == len(steps)):
+        return []
+    first = slots(first_day(due, count, done, today), due, count)[done]
+    return [revision_line([count - done], max(first, today), today, left=done > 0)]
 
 
 async def known_minutes(session: AsyncSession, view: AssessmentView) -> int | None:
@@ -862,4 +1035,22 @@ async def on_task_estimated(session: AsyncSession, owner_ref: str) -> bool:
     row.updated_at = datetime.now(UTC)
     await session.flush()
     await _follow_sessions(session, row, same_day=True)
+    return True
+
+
+async def on_step_deleted(session: AsyncSession, owner_ref: str, left: int | None) -> bool:
+    """L'utilisateur a supprime une seance : elle ne revient plus. Celles qui restent gardent leur
+    duree et se renumerotent. `left` : combien il en restait ; une modification faite avant cet
+    evenement en a peut-etre remis une."""
+    try:
+        assessment_id = uuid.UUID(owner_ref)
+    except ValueError:
+        return False
+    row = await session.get(Assessment, assessment_id, with_for_update=True)
+    if row is None or row.status != "open" or row.sessions is None:
+        return False
+    row.sessions = "own"
+    row.updated_at = datetime.now(UTC)
+    await session.flush()
+    await _follow_sessions(session, row, same_day=False, at_most=left)
     return True

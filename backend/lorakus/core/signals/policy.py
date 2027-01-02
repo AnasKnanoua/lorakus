@@ -17,8 +17,9 @@ Quand une notification peut partir (ADR 0044, remplace D1 : aucune plage de trav
 donner, aucune heure supposee) :
 
 1. delai apres la carte selon l'urgence : 24 h (normale), 3 h (haute), aucun (critique) ;
-   deux exceptions, nommees (NO_CARD_DELAY) : le rappel quotidien de revision et le rappel
-   demande (« rappelle-moi de… »), dont l'utilisateur a choisi l'heure ; aucun delai non plus
+   trois exceptions, nommees (NO_CARD_DELAY) : le rappel quotidien de revision et le rappel
+   demande (« rappelle-moi de… »), dont l'utilisateur a choisi l'heure, et le premier jour des
+   revisions d'un examen, qui n'est vrai que ce jour-la ; aucun delai non plus
    pour un rappel repousse, dont l'heure a ete annoncee ;
 2. 3 notifications par jour local ; une urgence critique passe au-dela (choix du proprietaire) ;
    une place promise a un rappel repousse n'est pas prise par un autre ; le rappel demande
@@ -70,16 +71,20 @@ TEST_SIGNAL: Final = "core.push_test"
 # urgence ou un module entier ; liste figee par un test. Un signal de cette liste n'est jamais
 # critique : il compte dans le budget, sauf s'il est aussi dans ON_TIME.
 USER_REMINDER: Final = "core.reminder"  # « rappelle-moi de… » (lorakus.core.reminders)
-NO_CARD_DELAY: Final = frozenset({"revision.daily_session", USER_REMINDER, *STARTERS})
+# Le premier jour des revisions d'un examen (D-AQ) n'est vrai que ce jour-la.
+REVISION_START: Final = "academic.revision_start"
+NO_CARD_DELAY: Final = frozenset(
+    {"revision.daily_session", USER_REMINDER, REVISION_START, *STARTERS}
+)
 # Second choix NOMME, distinct du premier (D-AA) : ces signaux sont hors du budget de 3 par jour,
 # dans les deux sens. Retirer un nom d'ici suffit a le ramener aux regles communes. Le plafond
 # de 10 s'applique toujours.
 ON_TIME: Final = frozenset({USER_REMINDER})
-# Troisieme choix NOMME (D-AJ, D-AK) : jamais sur Telegram, dont le message ne dit pas de quoi il
-# s'agit. « Un rappel t'attend », en double de la vraie notification, n'apprendrait rien. Telegram
-# ne compte donc pas comme un appareil pour ces signaux, et une reponse faite la-bas ne les vise
-# jamais.
-WEB_PUSH_ONLY: Final = STARTERS
+# Troisieme choix NOMME (D-AJ, D-AK, D-AQ) : jamais sur Telegram, dont le message ne dit pas de
+# quoi il s'agit. « Un rappel t'attend », en double de la vraie notification, n'apprendrait rien.
+# Telegram ne compte donc pas comme un appareil pour ces signaux, et une reponse faite la-bas ne
+# les vise jamais.
+WEB_PUSH_ONLY: Final = frozenset({REVISION_START, *STARTERS})
 
 Action = Literal["app", "push", "wait", "done", "expire"]
 
@@ -117,6 +122,9 @@ class Surroundings:
     # Pour un autre rappel : quand l'annonce de la meme tache est partie, il y a moins de
     # SAME_MOMENT.
     start_told_at: datetime | None = None
+    # Pour le premier jour des revisions : la journee acceptee annonce ces examens ; quand
+    # regarder de nouveau, ou maintenant si tout est annonce (starts.planned_until).
+    planned_until: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -202,6 +210,13 @@ def decide(signal: SignalState, around: Surroundings, now: datetime) -> Decision
     #    l'heure promise apres « Plus tard ».
     if around.start_told_at is not None and not postponed:
         return _wait("same_task", around.start_told_at + SAME_MOMENT, signal)
+    #    La journee acceptee annonce deja ces seances, a leur heure : la carte suffit.
+    #    Tant qu'une annonce est a venir, elle peut tomber : regarder de nouveau.
+    if around.planned_until is not None and not postponed:
+        if around.planned_until <= now:
+            return Decision("done", "planned_today")
+        again = min(around.planned_until, now + PENDING_RECHECK)
+        return _wait("planned_today", again, signal)
     critical = level == "critical" and not chosen_time
     # 9. Plafond de surete, puis budget du jour (une urgence critique ou ON_TIME le depasse).
     if around.pushes_today >= DAILY_PUSH_CEILING:

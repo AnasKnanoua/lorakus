@@ -679,6 +679,16 @@
             "title": "Overdue",
             "type": "boolean"
           },
+          "sessions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "enum": [
               "open",
@@ -3037,6 +3047,80 @@
         "title": "RevisionSettingsOut",
         "type": "object"
       },
+      "SessionsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "planned": {
+            "title": "Planned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "planned"
+        ],
+        "title": "SessionsIn",
+        "type": "object"
+      },
+      "SessionsOut": {
+        "description": "Les seances de revision d'un examen (D-AQ).",
+        "properties": {
+          "can_plan": {
+            "title": "Can Plan",
+            "type": "boolean"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "follows": {
+            "title": "Follows",
+            "type": "boolean"
+          },
+          "next_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Id"
+          },
+          "next_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next On"
+          },
+          "removable": {
+            "title": "Removable",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "done",
+          "next_id",
+          "next_on",
+          "removable",
+          "can_plan",
+          "follows"
+        ],
+        "title": "SessionsOut",
+        "type": "object"
+      },
       "SettingsIn": {
         "additionalProperties": false,
         "properties": {
@@ -4723,6 +4807,60 @@
           }
         },
         "summary": "Undo Finish Assessment",
+        "tags": [
+          "Cours"
+        ]
+      }
+    },
+    "/api/v1/academic/assessments/{assessment_id}/sessions": {
+      "put": {
+        "description": "Retire d'un geste les seances de revision posees par Lorakus, ou les remet.",
+        "operationId": "change_sessions_api_v1_academic_assessments__assessment_id__sessions_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assessment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assessment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Sessions",
         "tags": [
           "Cours"
         ]

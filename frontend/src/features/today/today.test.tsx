@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { clockTime } from "@/lib/format";
 import { emptyToday, installFakeApi, type FakeToday } from "@/test/fakeApi";
 
+import { names } from "./moments";
 import { ORGANISE_MESSAGE } from "./TodayScreen";
 import { renderApp } from "@/test/renderApp";
 
@@ -91,6 +92,20 @@ const texts = (list: HTMLElement) =>
     .getAllByRole("listitem", { hidden: true })
     .map((li) => li.textContent.replace(/\s+/g, " ").trim());
 const rest = () => screen.findByRole("list", { name: "La suite de la journée" });
+
+describe("le nom d'une tâche", () => {
+  const MATHS = { id: "g1", name: "Maths" };
+
+  it("lit le rang d'une séance de révision à part", () => {
+    const named = (title: string, group: Task["group"] = MATHS) => names({ title, group });
+    expect(named("Réviser Maths : Contrôle (2 sur 4)")).toEqual({ title: "Réviser Contrôle", from: "Maths", rank: "2 sur 4" });
+    expect(named("Réviser Quiz (1 sur 2)", null)).toEqual({ title: "Réviser Quiz", from: undefined, rank: "1 sur 2" });
+    // Rien d'autre n'est touché : une tâche à lui garde son titre entier.
+    for (const title of ["Réviser le contrôle", "Lire (2 sur 4)", "Réviser (2 sur 4)", "Réviser Contrôle (a sur 4)"]) {
+      expect(named(title)).toEqual({ title, from: "Maths", rank: undefined });
+    }
+  });
+});
 
 describe("ma journée", () => {
   it("écrit les heures dans le fuseau du compte, pas dans celui de l'appareil", () => {

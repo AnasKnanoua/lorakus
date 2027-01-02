@@ -6,7 +6,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { emptyToday, installFakeApi, type FakeAssessment, type FakeCourse } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
@@ -351,7 +351,7 @@ describe("cours", () => {
 
     const form = within(await screen.findByRole("form", { name: "Modifier « TP 2 »" }));
     expect(form.getByLabelText("Titre")).toHaveValue("TP 2");
-    expect(form.getByLabelText("Durée, en heures")).toHaveValue("1,5");
+    expect(form.getByLabelText("Révisions, en heures")).toHaveValue("1,5");
     expect(form.getByRole("button", { name: "Examen" })).toHaveAttribute("aria-pressed", "true");
     await user.click(form.getByRole("button", { name: "Devoir" }));
     await user.click(form.getByRole("button", { name: /^Pour vendredi 20 novembre/ }));
@@ -379,6 +379,121 @@ describe("cours", () => {
       due_on: "2026-11-27",
       weight: 2.5,
       estimate_minutes: null,
+    });
+  });
+
+  describe("révisions d'un examen", () => {
+    const EXAM = homework({
+      kind: "exam",
+      title: "Partiel",
+      due_on: "2026-11-27",
+      estimate_minutes: 240,
+      sessions: { total: 4, done: 1, next_id: "s2", next_on: "2026-11-20", removable: true, can_plan: false, follows: true },
+    });
+
+    it("dit où il en est, sur la ligne et dans la feuille", async () => {
+      installFakeApi({ loggedIn: true, academicEnabled: true, courses: [ML], assessments: [{ ...EXAM }] });
+      renderApp("/academic");
+      const later = await screen.findByRole("list", { name: "Plus tard" });
+      expect(texts(later)).toEqual(["Partiel Révisé 1 sur 4 · Machine Learning 27 nov."]);
+      await userEvent.click(within(later).getByRole("button", { name: /^Partiel/ }));
+      const sheet = await screen.findByRole("dialog");
+      expect(within(sheet).getByText("Révisé 1 fois sur 4, la suite dans 2 jours.")).toBeVisible();
+      expect(within(sheet).queryByText(/4 h/)).toBeNull(); // les séances le disent déjà
+    });
+
+    it("termine une séance, pas l'examen, et se rattrape", async () => {
+      const state = installFakeApi({ loggedIn: true, academicEnabled: true, courses: [ML], assessments: [{ ...EXAM }] });
+      renderApp("/academic");
+      await userEvent.click(await screen.findByRole("button", { name: /^Partiel/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "J'ai fait une séance" }));
+      expect(await screen.findByRole("dialog", { name: "Terminer « Réviser Partiel » ?" })).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Terminer" }));
+      expect(await screen.findByText(/Révisé 2 sur 4/)).toBeVisible();
+      expect(state.assessments[0]?.status).toBe("open");
+      await userEvent.click(screen.getByRole("button", { name: "Annuler" }));
+      expect(await screen.findByText(/Révisé 1 sur 4/)).toBeVisible();
+    });
+
+    it("le rond termine l'examen, et prévient pour les séances qui restent", async () => {
+      const state = installFakeApi({ loggedIn: true, academicEnabled: true, courses: [ML], assessments: [{ ...EXAM }] });
+      renderApp("/academic");
+      await userEvent.click(await screen.findByRole("button", { name: "Terminer Partiel" }));
+      expect(await screen.findByText(/Les 3 étapes qui restent aussi/)).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Terminer" }));
+      await waitFor(() => {
+        expect(state.assessments[0]?.status).toBe("done");
+      });
+    });
+
+    it("ne promet pas de suivre la durée quand il en a retiré une", async () => {
+      const fixed = { ...EXAM, sessions: EXAM.sessions ? { ...EXAM.sessions, follows: false } : null };
+      for (const [exam, label] of [
+        [EXAM, "Révisions, en heures"],
+        [fixed, "Durée, en heures"],
+      ] as const) {
+        installFakeApi({ loggedIn: true, academicEnabled: true, courses: [ML], assessments: [{ ...exam }] });
+        const shown = renderApp("/academic");
+        await userEvent.click(await screen.findByRole("button", { name: /^Partiel/ }));
+        await userEvent.click(await screen.findByRole("button", { name: "Modifier" }));
+        expect(await screen.findByLabelText(label)).toBeVisible();
+        shown.unmount();
+      }
+    });
+
+    it("fermée pendant le retrait, la feuille ne se rouvre pas", async () => {
+      const state = installFakeApi({ loggedIn: true, academicEnabled: true, courses: [ML], assessments: [{ ...EXAM }] });
+      const answer = vi.mocked(fetch).getMockImplementation();
+      if (!answer) throw new Error("faux backend absent");
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const response = await answer(input, init);
+        if ((input instanceof Request ? input.url : String(input)).endsWith("/sessions")) await held;
+        return response;
+      });
+      renderApp("/academic");
+      await userEvent.click(await screen.findByRole("button", { name: /^Partiel/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Retirer les révisions" }));
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      release();
+      await waitFor(() => {
+        expect(screen.queryByText(/Révisé 1 sur 4/)).toBeNull(); // la liste, elle, suit
+      });
+      expect(state.assessments[0]?.sessions?.can_plan).toBe(true);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("se retirent d'un geste et se remettent, sans quitter la feuille", async () => {
+      const state = installFakeApi({ loggedIn: true, academicEnabled: true, courses: [ML], assessments: [{ ...EXAM }] });
+      renderApp("/academic");
+      await userEvent.click(await screen.findByRole("button", { name: /^Partiel/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "Retirer les révisions" }));
+      expect(await screen.findByText("Révisé 1 fois.")).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Remettre les révisions" }));
+      expect(await screen.findByRole("button", { name: "Retirer les révisions" })).toBeVisible();
+      expect(state.assessments[0]?.sessions?.total).toBe(4);
+    });
+
+    it("le jour de l'examen, « J'ai fini » le termine", async () => {
+      installFakeApi({ loggedIn: true, academicEnabled: true, courses: [ML], assessments: [{ ...EXAM, due_on: "2026-11-18" }] });
+      renderApp("/academic");
+      await userEvent.click(await screen.findByRole("button", { name: /^Partiel/ }));
+      await userEvent.click(await screen.findByRole("button", { name: "J'ai fini" }));
+      expect(await screen.findByRole("dialog", { name: "Terminer « Partiel » ?" })).toBeVisible();
+    });
+
+    it("un devoir n'en parle pas", async () => {
+      installFakeApi({ loggedIn: true, academicEnabled: true, courses: [ML], assessments: [homework({ sessions: null })] });
+      renderApp("/academic");
+      await userEvent.click(await screen.findByRole("button", { name: /^TP 2/ }));
+      const sheet = await screen.findByRole("dialog");
+      expect(within(sheet).queryByText(/[Rr]évision/)).toBeNull();
     });
   });
 

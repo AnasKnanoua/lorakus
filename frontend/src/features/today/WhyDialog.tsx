@@ -29,6 +29,7 @@ const OUTCOMES: Record<string, string> = {
   planned: "La notification est partie à l'heure prévue ; il n'y en aura pas d'autre pour cette heure.",
   too_late: "L'heure était passée depuis plus de 10 minutes : la notification n'est pas partie.",
   same_task: "Un autre rappel de cette tâche part au même moment : un seul suffit.",
+  planned_today: "Ta journée prévoit déjà ces révisions : la notification part à leur heure.",
   started: "Tu as commencé cette tâche : aucune notification ne suivra.",
   starts_ceiling: "Dix débuts de tâche annoncés aujourd'hui : plus d'autre avant demain.",
   free_time: "La notification est partie ; il n'y en aura pas d'autre pour cette tâche aujourd'hui.",

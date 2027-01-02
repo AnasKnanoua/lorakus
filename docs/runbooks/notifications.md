@@ -26,6 +26,7 @@ Ce n'est pas une panne : la raison est dans la colonne `outcome` des signaux (re
 | `postponed` | « Plus tard » touché : la notification part à `next_check_at`, l'heure annoncée à l'écran (raison `postponed_due`). Statut `done` : aucune n'était promise (pas d'appareil, ou plus de place avant la fin du rappel) |
 | `budget` | Déjà 3 notifications aujourd'hui (jour local), en comptant celles annoncées après un « Plus tard » ; seuls une urgence critique et un rappel demandé (`core.reminder`, qui n'y compte pas) passent. Les annonces du plan (`core.planned_start`) et les propositions du temps libre (`core.free_time`) n'y comptent pas |
 | `ceiling` | Déjà 10 notifications aujourd'hui, sans compter les annonces du plan ni les propositions du temps libre : plafond de sûreté, aucune exception ; beaucoup de rappels demandés le même jour, sinon une boucle : voir `lorakus_interventions_total` |
+| `planned_today` | Premier jour des révisions (`academic.revision_start`), et la journée acceptée prévoit déjà ces séances : « C'est l'heure » suffit. Statut `active` : une annonce est encore à venir, revu chaque heure ; si elle tombe, la notification part. `done` : toutes sont parties |
 | `same_task` | Un rappel (ou une proposition du temps libre) et l'annonce de la même tâche à moins de 30 minutes : un seul part. Statut `active` : le rappel d'échéance partira ensuite ; `done` : l'annonce est abandonnée |
 
 « C'est l'heure : … » (`core.planned_start`, D-AJ) n'attend jamais : à l'heure, ou pas du tout. Pourquoi elle n'est pas partie :

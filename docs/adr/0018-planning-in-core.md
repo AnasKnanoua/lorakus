@@ -205,3 +205,10 @@ Le jour est celui du **plan**, pas celui de la lecture : dans le plan de demain,
 - des séances pour un devoir : il a déjà ses étapes, s'il les demande.
 
 Les étapes qu'Anas a déjà faites lui-même ne sont pas remplacées, seulement réparties.
+
+**Ce que le module dit de plus** (seconde PR) :
+
+- **La carte dit vrai.** Le chat ne voit qu'une tâche, pas si c'est un examen. Le module déclare `task_effects` dans son manifeste : pour une nouvelle date ou une nouvelle durée, les lignes à ajouter à la carte, calculées comme le clic les fera. Ni le Core ni l'assistant ne connaît `academic`. Une ligne « si c'est un examen… » faisait lire à Anas une condition que Lorakus peut vérifier.
+- **Supprimer une étape prévient son module** (`planning.step_deleted`) : sinon la séance revenait à la modification suivante. L'événement dit combien il en reste : le worker le livre après coup, et une modification faite entre-temps a pu la recréer.
+- **Un examen déjà noté reçoit ses séances sans nouveau clic** (accord du 2027-01-02), par un job qui se rejoue sans doublon. Écarté : le faire dans la migration, qui aurait dû recopier les règles du nombre et des jours.
+- **Retirées, elles ne reviennent pas seules.** L'examen redevient alors une tâche ordinaire du plan, comme avant D-AQ ; avec une séance déjà faite, le plan ne le propose que le jour même.

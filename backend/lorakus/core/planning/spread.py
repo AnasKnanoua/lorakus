@@ -64,6 +64,14 @@ def share_of(task: TaskView, day: date | None) -> int | None:
     return share(task.spread_from, task.due_on, task.subtasks, done, day)
 
 
+def next_day(task: TaskView, today: date) -> date | None:
+    """Le jour de la prochaine etape a proposer, des aujourd'hui ; None : aucune."""
+    if task.spread_from is None or task.due_on is None:
+        return None
+    days = (today + timedelta(days=n) for n in range((task.due_on - today).days + 1))
+    return next((day for day in days if share_of(task, day)), None)
+
+
 def steps_for(task: TaskView, steps: Sequence[TaskView], day: date | None) -> list[TaskView]:
     """Parmi les etapes ouvertes de `task`, celles de ce jour ; toutes si elle ne se repartit pas.
     Une etape a qui l'utilisateur a donne sa propre date la garde."""

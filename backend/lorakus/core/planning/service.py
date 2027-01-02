@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from lorakus.core.account.clock import day_bounds
 from lorakus.core.account.dates import french_date
@@ -57,6 +58,7 @@ TASK_ESTIMATED: Final = "planning.task_estimated"
 # Evenement : l'UTILISATEUR a change l'echeance d'une tache d'un module (PR 64b), pour que le
 # module garde la meme. Charge utile : task_id, owner_module, owner_ref.
 TASK_MOVED: Final = "planning.task_moved"
+STEP_DELETED: Final = "planning.step_deleted"  # une etape de la tache d'un module
 # Evenement : l'UTILISATEUR a remis a faire une tache terminee d'un module, pour que son devoir
 # ou son projet suive. Charge utile : task_id, owner_module, owner_ref.
 TASK_REOPENED: Final = "planning.task_reopened"
@@ -677,7 +679,21 @@ async def delete_task(
         raise TaskNotFoundError(task_id)
     if task.owner_module is not None:
         raise TaskStateError(f"tache du module {task.owner_module}")
+    parent = None if task.parent_id is None else await session.get(Task, task.parent_id)
     await session.execute(delete(Task).where(Task.id == task_id))
+    if parent is not None and parent.owner_module is not None:
+        left = await session.scalar(select(func.count()).where(Task.parent_id == parent.id))
+        await publish(
+            session,
+            STEP_DELETED,
+            {
+                "task_id": str(parent.id),
+                "owner_module": parent.owner_module,
+                "owner_ref": parent.owner_ref,
+                "left": left or 0,
+            },
+            user_id=user_id,
+        )
     await audit(session, user_id, "planning.task_delete", "success", ip, {"task_id": str(task_id)})
 
 
@@ -830,6 +846,37 @@ class ModuleTasks:
             row.title, row.step_number = clean, number
             row.updated_at = datetime.now(UTC)
             await session.flush()
+
+    async def steps_of(
+        self, session: AsyncSession, refs: Sequence[str]
+    ) -> dict[str, list[TaskView]]:
+        """Comme `steps`, pour plusieurs taches en une requete ; sans etape, absente."""
+        if not refs:
+            return {}
+        whole = aliased(Task)
+        rows = await session.execute(
+            select(whole.owner_ref, Task)
+            .join(whole, Task.parent_id == whole.id)
+            .where(whole.owner_module == self.module_id, whole.owner_ref.in_(refs))
+            .order_by(Task.step_number.asc().nulls_last(), Task.created_at, Task.id)
+        )
+        found: dict[str, list[TaskView]] = {}
+        for ref, step in rows:
+            found.setdefault(ref or "", []).append(_view(step))
+        return found
+
+    async def drop_steps(self, session: AsyncSession, ref: str) -> None:
+        """Retire les etapes ouvertes creees par ce module ; celles de l'utilisateur et celles deja
+        faites restent."""
+        whole = select(Task.id).where(*self._mine(ref)).scalar_subquery()
+        await session.execute(
+            delete(Task).where(
+                Task.parent_id == whole,
+                Task.status == "open",
+                Task.source_kind == "module",
+                Task.source_ref == self.module_id,
+            )
+        )
 
     async def spread(self, session: AsyncSession, ref: str, first: date | None) -> None:
         """Repartit les etapes de la tache de `ref` de `first` a la veille de son echeance ;
