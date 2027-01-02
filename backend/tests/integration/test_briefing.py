@@ -299,4 +299,4 @@ def test_homework_without_a_date_is_in_the_morning_summary(owner: TestClient) ->
     seed(make)
     prepare(at(0, 5))
     content = sections(shown(owner, at(0, 6))[0])
-    assert content["Échéances"] == ["Maths : DM 3 · date à préciser"]
+    assert content["Date à préciser"] == ["Maths : DM 3"]

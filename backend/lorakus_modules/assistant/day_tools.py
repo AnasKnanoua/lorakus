@@ -166,7 +166,9 @@ async def _plan(call: ToolCall, args: PlanIn) -> dict[str, Any]:
     )
     # Il demande sa journee : il est disponible maintenant. Pas pour « demain », qui a deja
     # commence quand il en parle pendant une nuit de travail.
-    view = await read_day(call.session, now, day, wishes, asked=args.day == "aujourd_hui")
+    view = await read_day(
+        call.session, now, day, wishes, asked=args.day == "aujourd_hui", undated_of=STUDIES
+    )
     plan = view.plan
     titles = {key: inert(_cut(task.title)) for key, task in view.tasks.items()}
     result: dict[str, Any] = {

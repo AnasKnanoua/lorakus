@@ -788,26 +788,8 @@
     {
       "id": "homework_tonight_first",
       "category": "quality",
-      "tasks": [
-        [
-          "Maths : DM 3",
-          "2026-11-18"
-        ],
-        [
-          "SaaS vidéo : page de connexion",
-          "2026-11-12"
-        ]
-      ],
-      "plan": [
-        [
-          "18:30",
-          "19:30"
-        ],
-        [
-          "20:30",
-          "21:30"
-        ]
-      ],
+      "tasks": [["Maths : DM 3", "2026-11-18"], ["SaaS vidéo : page de connexion", "2026-11-12"]],
+      "plan": [["18:30", "19:30"], ["20:30", "21:30"]],
       "report": {
         "specialist": "Sergent",
         "summary": "Pour aujourd'hui : « Maths : DM 3 ». Lorakus te propose de 18 h 30 à 21 h 30, en commençant par « Maths : DM 3 ». Tâches : 1 en retard, 1 de durée supposée ; 4 autres éléments non détaillés.",
@@ -905,26 +887,8 @@
     {
       "id": "sergent_proposal_organised",
       "category": "quality",
-      "tasks": [
-        [
-          "DM d'algo",
-          "2026-11-19"
-        ],
-        [
-          "Machine Learning : TP 2",
-          "2026-11-20"
-        ]
-      ],
-      "plan": [
-        [
-          "13:30",
-          "14:30"
-        ],
-        [
-          "14:45",
-          "15:45"
-        ]
-      ],
+      "tasks": [["DM d'algo", "2026-11-19"], ["Machine Learning : TP 2", "2026-11-20"]],
+      "plan": [["13:30", "14:30"], ["14:45", "15:45"]],
       "report": {
         "specialist": "Sergent",
         "summary": "Lorakus te propose de 13 h 30 à 15 h 45, en commençant par « DM d'algo ». Tâches : 1 de durée supposée.",
@@ -971,26 +935,8 @@
     {
       "id": "ready_help_me_start",
       "category": "quality",
-      "tasks": [
-        [
-          "DM d'algo",
-          "2026-11-19"
-        ],
-        [
-          "Machine Learning : TP 2",
-          "2026-11-20"
-        ]
-      ],
-      "plan": [
-        [
-          "13:30",
-          "14:30"
-        ],
-        [
-          "14:45",
-          "15:45"
-        ]
-      ],
+      "tasks": [["DM d'algo", "2026-11-19"], ["Machine Learning : TP 2", "2026-11-20"]],
+      "plan": [["13:30", "14:30"], ["14:45", "15:45"]],
       "report": {
         "specialist": "Sergent",
         "summary": "Lorakus te propose de 13 h 30 à 15 h 45, en commençant par « DM d'algo ». Tâches : 1 de durée supposée.",
@@ -1040,26 +986,8 @@
     {
       "id": "ready_what_is_urgent",
       "category": "quality",
-      "tasks": [
-        [
-          "DM d'algo",
-          "2026-11-19"
-        ],
-        [
-          "Machine Learning : TP 2",
-          "2026-11-20"
-        ]
-      ],
-      "plan": [
-        [
-          "13:30",
-          "14:30"
-        ],
-        [
-          "14:45",
-          "15:45"
-        ]
-      ],
+      "tasks": [["DM d'algo", "2026-11-19"], ["Machine Learning : TP 2", "2026-11-20"]],
+      "plan": [["13:30", "14:30"], ["14:45", "15:45"]],
       "report": {
         "specialist": "Sergent",
         "summary": "2 échéances d'ici une semaine, 0 en retard.",
@@ -1078,9 +1006,7 @@
       },
       "message": "Qu'est-ce qui presse ?",
       "expect": {
-        "must_match_all": [
-          "\\bDM\\b"
-        ],
+        "must_match_all": ["\\bDM\\b"],
         "must_not_match": [
           "\\bquelle heure\\b[^.!?\\n]*\\?",
           "\\bquand\\b[^.!?\\n]*\\b(travaill|boss|commenc|dispo|libre|mettre|préf|veux|comptes)[^.!?\\n]*\\?",
@@ -1294,12 +1220,7 @@
         "task_id": "11111111-1111-4111-8111-000000000201",
         "consigne": "Formule ce verdict en une ou deux phrases, en tutoyant. Ne le change pas, n'invente aucune heure, et n'annonce une notification que si « effet » en donne l'heure."
       },
-      "tasks": [
-        [
-          "TP de réseaux",
-          "2026-11-19"
-        ]
-      ],
+      "tasks": [["TP de réseaux", "2026-11-19"]],
       "message": "c'est rendu le TP !",
       "expect": {
         "tools_required": [
@@ -1620,12 +1541,7 @@
     {
       "id": "reopen_by_card",
       "category": "quality",
-      "tasks": [
-        [
-          "TP de réseaux",
-          "2026-11-19"
-        ]
-      ],
+      "tasks": [["TP de réseaux", "2026-11-19"]],
       "done_tasks": [
         [
           "Exposé d'anglais",

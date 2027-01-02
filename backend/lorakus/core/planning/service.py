@@ -219,10 +219,16 @@ async def _subtasks(
 
 # ----------------------------------------------------------------- lecture
 async def list_tasks(
-    session: AsyncSession, status: TaskStatus = "open", limit: int = 50
+    session: AsyncSession,
+    status: TaskStatus = "open",
+    limit: int = 50,
+    *,
+    undated_of: str | None = None,
 ) -> list[TaskView]:
     """Taches de l'utilisateur : echeance la plus proche d'abord (sans echeance a la fin),
-    puis priorite, puis anciennete ; les terminees, les plus recentes d'abord."""
+    puis priorite, puis anciennete ; les terminees, les plus recentes d'abord. `undated_of` : les
+    taches sans echeance de ce module sont lues meme au-dela de la limite, qui les couperait en
+    premier."""
     query = select(Task).where(Task.status == status)
     if status == "open":
         query = query.order_by(
@@ -231,6 +237,12 @@ async def list_tasks(
     else:
         query = query.order_by(Task.completed_at.desc(), Task.id)
     tasks = list(await session.scalars(query.limit(max(1, min(limit, MAX_LIST)))))
+    if undated_of is not None:
+        seen = [task.id for task in tasks]
+        cut = query.where(
+            Task.owner_module == undated_of, Task.due_on.is_(None), Task.id.not_in(seen)
+        )
+        tasks += await session.scalars(cut)
     counts = await _subtasks(session, [t.id for t in tasks])
     return [_view(t, counts.get(t.id, (0, 0))) for t in tasks]
 

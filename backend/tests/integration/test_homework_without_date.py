@@ -23,6 +23,7 @@ from test_task_tools import confirm, set_timezone, tasks
 from test_today import DAY, at
 
 from lorakus.ai.testing import FakeReply
+from lorakus.core.planning import service as planning
 
 pytestmark = pytest.mark.integration
 
@@ -153,6 +154,25 @@ def test_the_date_said_later_completes_the_homework(owner: TestClient, chat: Cha
     assert noted(owner) == [("Maths", "DM 3", FRIDAY)]
 
 
+def test_the_date_keeps_the_duration_already_said(owner: TestClient, chat: Chat) -> None:
+    chat.note(course="Maths", title="DM 3", estimate_minutes=90)
+    chat.note(course="Maths", title="DM 3", due_on=FRIDAY)
+    [found] = opened(owner)
+    assert (found["due_on"], found["estimate_minutes"]) == (FRIDAY, 90)
+
+
+def test_neither_a_finished_one_nor_a_longer_title_takes_the_date(
+    owner: TestClient, chat: Chat
+) -> None:
+    chat.note(course="Maths", title="DM")
+    [first] = opened(owner)
+    assert owner.post(f"{BASE}/assessments/{first['id']}/complete").status_code == 200
+    chat.note(course="Maths", title="DM de géométrie")
+    lines = chat.note(course="Maths", title="DM", due_on=FRIDAY)
+    assert lines[0] == "Ajouter un devoir : « DM »"
+    assert lines[-1] == "Encore sans date : « Maths : DM de géométrie »"
+
+
 def test_which_one_is_asked_when_several_wait(owner: TestClient, chat: Chat) -> None:
     chat.note(course="Maths", count=2)
     said = chat.refusal(course="Maths", due_on=FRIDAY)
@@ -200,14 +220,55 @@ def test_the_same_without_a_date_is_named_not_doubled(owner: TestClient, chat: C
     assert len(opened(owner)) == 1
 
 
-def test_both_cards_confirmed_give_one_homework(owner: TestClient, chat: Chat) -> None:
-    """La date dite avant qu'il touche la premiere carte : les deux, confirmees, n'en font qu'un."""
-    without = chat.card(course="Maths", title="DM 3")
+def test_two_cards_that_add_give_two_homeworks(owner: TestClient, chat: Chat) -> None:
+    """« Un devoir de maths, et un autre pour vendredi » : chaque carte dit « Ajouter ». N'en noter
+    qu'un en perdrait un sans le dire ; un devoir en trop se voit."""
     course(owner, "Maths")
-    dated = chat.card(course="Maths", title="DM 3", due_on=FRIDAY)
-    assert dated["summary"].startswith("Ajouter un devoir")
-    assert [confirm(owner, without), confirm(owner, dated)] == [200, 200]
-    assert noted(owner) == [("Maths", "DM 3", FRIDAY)]
+    cards = chat.ask({"course": "Maths"}, {"course": "Maths", "due_on": FRIDAY})
+    assert [card["summary"].split("\n")[0] for card in cards] == [
+        "Ajouter un devoir : « Devoir »"
+    ] * 2
+    assert [confirm(owner, card) for card in cards] == [200, 200]
+    assert noted(owner) == [("Maths", "Devoir", FRIDAY), ("Maths", "Devoir", None)]
+
+
+def test_a_date_already_taken_is_refused_before_the_card(owner: TestClient, chat: Chat) -> None:
+    maths = course(owner, "Maths")
+    assessment(owner, maths, title="<b>DM</b>", due_on=FRIDAY)
+    assessment(owner, maths, title="<b>DM</b>", due_on=None)
+    said = chat.refusal(course="Maths", title="<b>DM</b>", due_on=FRIDAY)
+    assert "existe déjà à cette date" in said and "<b>" not in said
+
+
+@pytest.mark.parametrize("change", [{"title": "DM 4"}, {"course_id": None}])
+def test_a_renamed_or_moved_homework_is_not_the_one_of_the_card(
+    owner: TestClient, chat: Chat, change: dict[str, Any]
+) -> None:
+    chat.note(course="Maths", title="DM 3")
+    card = chat.card(course="Maths", title="DM 3", due_on=FRIDAY)
+    [found] = opened(owner)
+    body = {"title": "DM 3", "course_id": found["course_id"], "due_on": None, **change}
+    assert owner.put(f"{BASE}/assessments/{found['id']}", json=body).status_code == 200
+    assert confirm(owner, card) != 200
+    assert [due for _, _, due in noted(owner)] == [None]
+
+
+def test_it_is_read_even_beyond_the_list_limit(
+    owner: TestClient, conversation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La limite coupe d'abord ce qui n'a pas de date."""
+    monkeypatch.setattr(planning, "MAX_LIST", 2)
+    for n in range(4):
+        assessment(owner, None, title=f"TP {n}", due_on=str(DAY + timedelta(days=n + 1)))
+    assessment(owner, None, title="DM sans date", due_on=None)
+    provider = use_model(owner, "D'accord.")
+    send(owner, conversation, "J'ai quoi à faire aujourd'hui ?")
+    assert any("DM sans date" in line for line in report_of(provider))
+    for tool in (PLAN, LIST_TASKS):
+        call = FakeReply("", tool_calls=((tool, {}),))
+        provider = use_model(owner, call, "Voilà.")
+        send(owner, conversation, "Lis mes tâches.")
+        assert "DM sans date" in tool_result(provider).content
 
 
 def test_a_card_never_changes_what_changed_meanwhile(owner: TestClient, chat: Chat) -> None:

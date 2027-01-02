@@ -370,11 +370,9 @@ def same_name(base: str, title: str) -> bool:
     return re.fullmatch(rf"{re.escape(base.lower())}( \d+)?", title.lower()) is not None
 
 
-async def undated(
-    session: AsyncSession, course: InCourse | None = None, source_ref: str | None = None
-) -> list[AssessmentView]:
+async def undated(session: AsyncSession, course: InCourse | None = None) -> list[AssessmentView]:
     """Les evaluations ouvertes sans date, la plus ancienne d'abord. `course` : celles de ce cours,
-    ou sans cours ; `source_ref` : celles d'une conversation."""
+    ou sans cours."""
     query = (
         select(Assessment, Course.name)
         .outerjoin(Course, Course.id == Assessment.course_id)
@@ -382,8 +380,6 @@ async def undated(
     )
     if course is not None:
         query = query.where(Assessment.course_id.is_not_distinct_from(course.id))
-    if source_ref is not None:
-        query = query.where(Assessment.source_ref == source_ref)
     rows = await session.execute(query.order_by(Assessment.created_at, Assessment.title))
     return [_view(row, name) for row, name in rows]
 

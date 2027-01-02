@@ -184,7 +184,8 @@ async def _freeze(call: ToolCall, args: AddAssessmentIn) -> AddAssessmentIn:
                     "Nomme-les et demande lequel ; si c'en est un autre, il lui faut un titre."
                 )
             if len(waiting) == args.count:
-                return args.model_copy(update={"titles": [], "waiting": [w.id for w in waiting]})
+                frozen = {"titles": [w.title for w in waiting], "waiting": [w.id for w in waiting]}
+                return args.model_copy(update=frozen)
         titles = (
             [base]
             if args.count == 1
@@ -197,14 +198,19 @@ async def _freeze(call: ToolCall, args: AddAssessmentIn) -> AddAssessmentIn:
     return args.model_copy(update={"titles": titles, "waiting": []})
 
 
-async def _receiving(call: ToolCall, args: AddAssessmentIn) -> list[AssessmentView]:
-    """Les devoirs de la carte qui attendent toujours leur date, tous, ou un refus."""
+async def _receiving(
+    call: ToolCall, args: AddAssessmentIn, course: CourseView | None
+) -> list[AssessmentView]:
+    """Les devoirs de la carte qui attendent leur date, tous et tels qu'elle les montre (titre et
+    cours), ou un refus. Par identifiant : l'ordre des verrous de `delete_course`."""
     if not args.waiting:
         return []
-    found = {view.id: view for view in await undated(call.session)}
-    if not all(wanted in found for wanted in args.waiting):
+    where = InCourse(course.id if course else None)
+    found = {view.id: view for view in await undated(call.session, where)}
+    shown = dict(zip(args.waiting, args.titles, strict=True))
+    if any(wanted not in found or found[wanted].title != shown[wanted] for wanted in shown):
         raise AcademicError("Ce devoir a changé entre-temps : redemande-le.")
-    return [found[wanted] for wanted in args.waiting]
+    return [found[wanted] for wanted in sorted(shown)]
 
 
 async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
@@ -214,7 +220,15 @@ async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
         course_name, course = await _course(call, args)
         weight = clean_weight(_weight(args.weight))
         check_due(args.due_on, today, allow_past=False)
-        receiving = await _receiving(call, args)
+        receiving = await _receiving(call, args, course)
+        for view in receiving:
+            if await find_open_duplicate(
+                call.session, view.course_id, view.title, args.due_on, except_id=view.id
+            ):
+                raise AcademicError(
+                    f"« {inert(view.title)} » existe déjà à cette date. Si c'en est un autre, "
+                    "il lui faut un titre."
+                )
         if not receiving:
             where = InCourse(course.id if course else None)
             if course_name is not None and course is None:
@@ -241,7 +255,7 @@ async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
     except AcademicError as error:
         raise ToolError(str(error)) from None
     exam = args.kind == "examen"
-    titles = [view.title for view in receiving] or args.titles
+    titles = args.titles
     many = len(titles) > 1
     if receiving:
         what = f"Mettre la date de {len(titles)} {args.kind}s" if many else "Mettre la date"
@@ -277,19 +291,10 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
     evaluations et leurs taches."""
     source = "assistant" if args.estimate_by == "lorakus" else "user"
     try:
-        receiving = await _receiving(call, args)
+        if not args.titles:  # une carte d'avant cette version
+            raise AcademicError("Cette carte n'est plus valable : redemande-la.")
         name, course = await _course(call, args)
-        known = name is None or course is not None
-        if not receiving and args.due_on is not None and call.origin is not None and known:
-            # Dit sans date puis avec, et les deux cartes confirmees : un seul devoir, date.
-            where = InCourse(course.id if course else None)
-            titles = {title.lower() for title in args.titles}
-            same = [
-                view
-                for view in await undated(call.session, where, call.origin)
-                if view.kind == KIND[args.kind] and view.title.lower() in titles
-            ]
-            receiving = same if len(same) == len(titles) else []
+        receiving = await _receiving(call, args, course)
         if receiving and args.due_on is not None:
             for view in receiving:
                 await give_date(
