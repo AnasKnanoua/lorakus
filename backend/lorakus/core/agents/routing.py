@@ -67,9 +67,14 @@ class Routing:
     reason: str = ""
 
 
+# Le clavier du telephone ecrit « aujourd'hui » avec une apostrophe courbe (U+2019) ; les mots-cles
+# ont la droite. Avant NFKD, qui decoupe l'accent aigu employe comme apostrophe.
+_APOSTROPHES: Final = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc\u2032\u00b4`", "'"))
+
+
 def fold(text: str) -> str:
-    """Minuscules, sans accents, espaces reduits : base des regles de mots-cles."""
-    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    """Minuscules, sans accents, apostrophes droites, espaces reduits : base des mots-cles."""
+    decomposed = unicodedata.normalize("NFKD", text.translate(_APOSTROPHES).casefold())
     plain = "".join(c for c in decomposed if not unicodedata.combining(c))
     return " ".join(re.sub(r"[^\w']+", " ", plain).split())
 

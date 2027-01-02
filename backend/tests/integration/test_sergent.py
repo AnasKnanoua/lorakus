@@ -133,7 +133,9 @@ def test_without_a_frame_the_sergent_proposes_and_asks_nothing(
     provider = use_model(owner, "Le TP de 13 h 30 à 14 h 30. Ça te va ?")
     send(owner, conversation, "Organise ma journée")
     system = requests(provider)[0].system
-    assert "- [Sergent] Lorakus te propose de 13 h 30 à 14 h 30, en commençant par" in system
+    assert (
+        "- [Sergent] Pour aujourd'hui : « TP ». Lorakus te propose de 13 h 30 à 14 h 30" in system
+    )
     assert (
         "Ta journée : proposé par Lorakus, pas encore confirmé : travail de 13:30 à 14:30 "
         "(estimé, source : Plan calculé par Lorakus (règles))"
@@ -237,8 +239,8 @@ def test_deadlines_are_reported_by_their_own_intent(owner: TestClient, conversat
     system = requests(provider)[0].system
     assert "- [Sergent] 1 échéance d'ici une semaine, 1 en retard." in system
     assert (
-        "Échéance : Machine Learning : TP 2, pour le vendredi 20 novembre 2026 (dans 2 jours), "
-        "durée estimée 3 h (mesuré, source : Tâche « Machine Learning : TP 2 »)"
+        "Autres échéances de la semaine : Machine Learning : TP 2 (vendredi 20 novembre, dans "
+        "2 jours, 3 h de travail) (mesuré, source : Tâche « Machine Learning : TP 2 »)"
     ) in system
     assert explain(owner, conversation, message_id(events))["specialists"][0]["intent"] == (
         "deadlines"

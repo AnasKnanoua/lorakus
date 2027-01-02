@@ -25,7 +25,6 @@ les autres. Seul un outil `groupable` passe par ce chemin : jamais une action `s
 `proof_exempt`, ni une suppression ; elles gardent leur carte, lue et confirmee seule.
 """
 
-import json
 import unicodedata
 import uuid
 from collections.abc import Collection, Sequence
@@ -52,6 +51,7 @@ from lorakus.core.tools.spec import (
     ToolError,
     ToolPorts,
     ToolSpec,
+    result_chars,
 )
 from lorakus.db.database import Database
 
@@ -458,7 +458,7 @@ class ToolRuntime:
         origin: str | None,
     ) -> dict[str, Any]:
         result = await tool.handler(ToolCall(user_id, session, self._ports, origin), validated)
-        if len(json.dumps(result, default=str)) > MAX_RESULT_CHARS:
+        if result_chars(result) > MAX_RESULT_CHARS:
             raise ToolError(f"resultat de {tool.name} trop volumineux")
         await audit(
             session,

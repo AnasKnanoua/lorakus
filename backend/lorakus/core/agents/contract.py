@@ -1,6 +1,6 @@
 """Contrat des specialistes (ADR 0026) : une question typee, un rapport court et type.
 
-Le rapport est borne (3 phrases, ~300 tokens) : le Majordome (P3) en combinera plusieurs.
+Le rapport est borne (3 phrases, 2 000 caracteres) : le Majordome (P3) en combinera plusieurs.
 Les actions suggerees ne sont JAMAIS executees par le specialiste : elles passent par les
 outils, donc par la confirmation de l'utilisateur.
 
@@ -23,7 +23,8 @@ from lorakus.core.modules.manifest import DataClass
 
 LlmUsage = Literal["none", "formulation", "analysis"]
 ReportStatus = Literal["ok", "partial", "no_data", "timeout", "error"]
-MAX_REPORT_CHARS: Final = 1500  # environ 300 tokens : ce que le modele lit
+# Ce que le modele lit. 1 500 jusqu'au 2027-01-02 : un devoir du soir pouvait en etre coupe.
+MAX_REPORT_CHARS: Final = 2000
 MAX_ACTIONS_CHARS: Final = 1000  # a part : le modele ne les voit jamais
 _CLASS_RANK: Final = {"public": 0, "personal": 1, "sensitive": 2}
 INTENT: Final = re.compile(r"^[a-z][a-z0-9_]{1,40}$")

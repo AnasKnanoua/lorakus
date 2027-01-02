@@ -193,9 +193,20 @@ def test_what_is_due_today_is_never_lost_to_a_late_task() -> None:
         ("DM", "10:00", "11:00"),
         ("Vieux", "11:15", "12:15"),
     ]
-    # Quand tout tient, le retard reste en tete.
+    # Meme quand tout tient : il est encore temps pour lui, plus pour le retard (2027-01-02).
     short = task("Vieux", due=LATE, minutes=60)
-    assert [b[0] for b in shown(at(9, 0), [short, homework])[2]] == ["Vieux", "DM"]
+    assert [b[0] for b in shown(at(9, 0), [short, homework])[2]] == ["DM", "Vieux"]
+    # Ce qui est a rendre demain ne passe devant un retard que si la place manque.
+    tomorrow = task("TP", due=DAY + timedelta(days=1), minutes=60)
+    assert [b[0] for b in shown(at(9, 0), [short, tomorrow])[2]] == ["Vieux", "TP"]
+
+
+def test_the_frame_is_measured_with_the_order_of_the_plan() -> None:
+    """La plage finit avec le dernier bloc : calculee dans un autre ordre, elle debordait."""
+    tasks = [task("Vieux", due=LATE, minutes=45), task("DM", due=DAY, minutes=240)]
+    _, hours, blocks = shown(at(9, 0), tasks)
+    assert blocks[-1] == ("Vieux", "16:00", "16:45")
+    assert hours == "10:00-16:45"
 
 
 # ------------------------------------------------------------- la quantite

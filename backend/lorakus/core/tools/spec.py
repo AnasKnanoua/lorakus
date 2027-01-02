@@ -16,9 +16,10 @@ par le CODE a partir des arguments valides (PR 38). Celui qui demande l'action (
 par l'API, ou un modele dans le chat) ne choisit jamais ce que la carte affiche.
 """
 
+import json
 import re
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final, Literal
@@ -37,6 +38,42 @@ DIRECT: Final = frozenset({"read", "button"})
 TOOL_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{1,30}\.[a-z][a-z0-9_]{1,60}$")
 MAX_RESULT_CHARS: Final = 4000
 MAX_SUMMARY_CHARS: Final = 2000
+
+
+# Garde pour dire ce qui n'a pas tenu (`fit`).
+_REMARK_CHARS: Final = 250
+
+
+def result_chars(result: Mapping[str, Any]) -> int:
+    """La taille de ce que le modele recevra. Sans echappement, comme lui : une lettre accentuee
+    compte pour un caractere, pas six, et un emoji pour un, pas douze."""
+    return len(json.dumps(result, ensure_ascii=False, default=str))
+
+
+def fit(
+    found: Mapping[str, Any], lists: Sequence[tuple[str, Sequence[dict[str, Any]]]]
+) -> dict[str, Any]:
+    """`found` et ses listes, sous la limite des outils : un resultat trop long est refuse en
+    entier, et le modele ne saurait alors plus rien. Les listes sont remplies dans l'ordre donne,
+    la plus importante d'abord ; `non_montres` compte ce qui manque a chacune."""
+    result: dict[str, Any] = dict(found)
+    result.update((key, []) for key, _ in lists)
+    size = result_chars(result)
+    missing: dict[str, int] = {}
+    for key, lines in lists:
+        kept: list[dict[str, Any]] = []
+        for line in lines:
+            more = result_chars(line) + 2  # et sa virgule
+            if size + more > MAX_RESULT_CHARS - _REMARK_CHARS:
+                break
+            size += more
+            kept.append(line)
+        result[key] = kept
+        if len(kept) < len(lines):
+            missing[key] = len(lines) - len(kept)
+    if missing:
+        result["non_montres"] = missing
+    return result
 
 
 def _utc_now() -> datetime:

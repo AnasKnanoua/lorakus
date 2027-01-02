@@ -18,6 +18,7 @@ une ecriture.
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Final
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,6 +67,30 @@ class TodayView:
 def upcoming_tasks(tasks: list[TaskView], today: date) -> tuple[TaskView, ...]:
     last = today + timedelta(days=UPCOMING_DAYS)
     return tuple(t for t in tasks if t.due_on is not None and today <= t.due_on <= last)
+
+
+def last_day_due(view: TodayView) -> date:
+    """Le dernier jour « a rendre aujourd'hui ». Pendant une nuit de travail, la journee en cours
+    est celle de la veille, mais la date a change : ce qui est a rendre a la nouvelle date compte
+    aussi."""
+    local = local_today(view.now, ZoneInfo(view.timezone))
+    return local if local == view.day + timedelta(days=1) else view.day
+
+
+def due_between(view: TodayView, first: date, last: date | None = None) -> tuple[TaskView, ...]:
+    """Ce qui est a rendre de `first` a `last` (None : sans fin), la plus proche d'abord. Une etape
+    n'est pas dite en plus de sa tache, sauf si elle est a rendre un autre jour."""
+    tasks = list(view.tasks.values())
+    due = {t.id: t.due_on for t in tasks}
+    chosen = [
+        (t.due_on, n, t)
+        for n, t in enumerate(tasks)
+        if t.due_on is not None
+        and first <= t.due_on
+        and (last is None or t.due_on <= last)
+        and (t.parent_id is None or due.get(t.parent_id) != t.due_on)
+    ]
+    return tuple(task for _, _, task in sorted(chosen, key=lambda item: item[:2]))
 
 
 def _touches(entry: AgendaView, day: date, start: datetime, end: datetime) -> bool:

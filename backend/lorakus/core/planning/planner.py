@@ -20,13 +20,15 @@ Regles, dans l'ordre ou elles s'appliquent :
    sa tache.
 4. **Duree** : la duree estimee, sinon 1 h supposee, comme pour les rappels. Les taches dont
    la duree est supposee sont aussi rendues a part, pour que Lorakus le dise.
-5. **Ordre** : echeance la plus proche d'abord (donc les retards en tete), les taches sans
-   echeance a la fin ; a echeance egale, priorite haute d'abord ; puis la plus courte ; puis
-   la plus ancienne. Les etapes d'une tache decoupee restent ensemble, dans leur ordre.
+5. **Ordre** : ce qui est a rendre ce jour-la d'abord, meme avant les retards : il est encore
+   temps, et demain ce sera trop tard. Puis l'echeance la plus proche (donc les retards), les
+   taches sans echeance a la fin ; a echeance egale, priorite haute d'abord ; puis la plus
+   courte ; puis la plus ancienne. Les etapes d'une tache decoupee restent ensemble, dans leur
+   ordre.
    Exception : ce qui risque de ne pas etre pret a temps passe avant les retards, quand ceux-ci
-   ne lui laissent pas sa place : ce qui est a rendre ce jour-la ou le lendemain, en entier,
-   et la part du jour des autres echeances (leur travail divise par les jours qui restent).
-   Un travail encore a temps ne se perd pas pour un travail deja en retard.
+   ne lui laissent pas sa place : ce qui est a rendre le lendemain, en entier, et la part du
+   jour des autres echeances (leur travail divise par les jours qui restent). Un travail encore
+   a temps ne se perd pas pour un travail deja en retard.
 6. **Placement** : dans l'ordre, chaque tache prend le premier temps libre. Un bloc dure
    1 h au plus et 30 minutes au moins (ou ce qui reste de la tache) ; un quart d'heure de
    pause suit chaque bloc ; une tache trop longue pour un creneau continue dans le suivant.
@@ -168,8 +170,9 @@ def free_slots(window: Interval, busy: Sequence[Interval]) -> list[Interval]:
     return [slot for slot in slots if slot.minutes >= MIN_SLOT_MINUTES]
 
 
-def candidates(tasks: Sequence[TaskView]) -> list[Candidate]:
-    """Taches a placer, dans l'ordre de placement (regles 3 a 5)."""
+def candidates(tasks: Sequence[TaskView], day: date | None = None) -> list[Candidate]:
+    """Taches a placer, dans l'ordre de placement (regles 3 a 5). `day` : le jour du plan, dont
+    les echeances passent devant ; None : aucun jour, les echeances dans l'ordre des dates."""
     by_id = {task.id: task for task in tasks}
     chosen: list[Candidate] = []
     for task in tasks:
@@ -180,13 +183,14 @@ def candidates(tasks: Sequence[TaskView]) -> list[Candidate]:
         minutes = task.estimate_minutes
         chosen.append(Candidate(task, due_on, minutes or ASSUMED_MINUTES, assumed=not minutes))
 
-    def key(c: Candidate) -> tuple[date, int, int, datetime, str, int, datetime, str]:
+    def key(c: Candidate) -> tuple[bool, date, int, int, datetime, str, int, datetime, str]:
         # Les etapes d'une meme tache restent ensemble et dans leur ordre (decoupage, PR 50) :
         # entre elles, ni la plus courte ni la plus ancienne d'abord, mais leur rang.
         parent = by_id.get(c.task.parent_id) if c.task.parent_id is not None else None
         group = parent if parent is not None else c.task
         size = (parent.estimate_minutes or 0) if parent is not None else c.minutes
         return (
+            day is None or c.due_on != day,  # a rendre ce jour-la : devant les retards
             c.due_on or date.max,  # sans echeance : a la fin
             group.priority,  # une etape a la priorite de sa tache
             size,
@@ -291,7 +295,7 @@ def plan_day(
     tasks: Sequence[TaskView],
 ) -> DayPlan:
     """Le plan propose pour le jour du cadre `frame`, vu a l'instant `now`."""
-    every = tuple(candidates(tasks))
+    every = tuple(candidates(tasks, None if frame is None else frame.day))
     window = work_window(now, frame)
     if frame is None or window is None:
         everything = tuple(Leftover(c.task.id, c.minutes) for c in every)

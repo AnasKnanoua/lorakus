@@ -3,13 +3,18 @@
 Deux rapports, calcules a partir de la vue du jour du Core (planning/today.py), donc du
 meme plan que la page « Ma journee » :
 
-- `day_plan` : la journee en cours. Le cadre donne par l'utilisateur, ou celui que Lorakus
-  propose ; le plan heure par heure, les cours, les retards, les durees supposees.
-- `deadlines` : les retards et les echeances des sept prochains jours.
+- `day_plan` : la journee en cours. **Ce qui est a rendre aujourd'hui, toujours en premier** ;
+  ce qui ne tient plus ; les echeances de la semaine ; puis le cadre (donne, ou propose par
+  Lorakus), le plan heure par heure, les cours, les retards, les durees supposees.
+- `deadlines` : a rendre aujourd'hui, puis les devoirs et examens a venir, meme lointains, les
+  retards et les autres echeances de la semaine.
+
+Le 2027-01-02, un devoir du soir manquait a « j'ai quoi a faire » : il n'etait qu'un creneau
+parmi d'autres, coupe quand le rapport debordait. Le resume, jamais coupe, le nomme donc aussi.
 
 Chaque fait dit d'ou il vient (« Agenda », « Tâche », « Cours » pour une tache du module
 academic, « Plan calculé par Lorakus ») et s'il est mesure (une echeance, un creneau de
-l'agenda) ou estime (un creneau propose, une duree). Le rapport tient en 1 500 caracteres
+l'agenda) ou estime (un creneau propose, une duree). Le rapport tient en 2 000 caracteres
 (contrat, ADR 0026) : les faits sont ajoutes par ordre d'importance tant qu'il y a la place,
 et le rapport devient « partiel » s'il en manque.
 
@@ -19,6 +24,7 @@ dit. L'utilisateur corrige s'il le veut, au lieu de devoir choisir d'abord.
 
 import re
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
@@ -30,7 +36,7 @@ from lorakus.core.agents.contract import Confidence, Fact, SpecialistReport, Sug
 from lorakus.core.planning.planner import BREAK_MINUTES, Block
 from lorakus.core.planning.proposal import ADVICE
 from lorakus.core.planning.service import AgendaView, TaskView
-from lorakus.core.planning.today import TodayView
+from lorakus.core.planning.today import UPCOMING_DAYS, TodayView, due_between, last_day_due
 
 PLAN_SOURCE: Final = "Plan calculé par Lorakus (règles)"
 # Outil du chat qui affiche la carte du cadre du jour.
@@ -40,6 +46,10 @@ CONFIDENCE: Final = Confidence(
     level=1.0,
     reason="Calculé par des règles à partir de tes tâches, de ton agenda et de ta journée.",
 )
+# Le module des devoirs et des examens : dits en premier, et meme plusieurs semaines avant.
+STUDIES: Final = "academic"
+STUDIES_DAYS: Final = 14  # dans le rapport du jour ; celui des echeances n'a pas de limite
+TASKS_SOURCE: Final = "Tes devoirs, tes examens et tes tâches"
 _TITLE: Final = 70  # un titre trop long est coupe : le rapport doit tenir
 
 
@@ -66,22 +76,91 @@ def _due(task: TaskView, today: date) -> str:
     return f"pour le {french_date(task.due_on)} ({relative_day(task.due_on, today)})"
 
 
+def _when(task: TaskView, today: date) -> str:
+    """« vendredi 20 novembre, dans 2 jours » : court, mais avec la date."""
+    if task.due_on is None:
+        return "sans échéance"
+    return f"{french_date(task.due_on).rsplit(' ', 1)[0]}, {relative_day(task.due_on, today)}"
+
+
+def _studies_first(tasks: Sequence[TaskView]) -> list[TaskView]:
+    """Devoirs et examens avant le reste ; l'ordre est garde dans chaque groupe."""
+    return sorted(tasks, key=lambda task: task.owner_module != STUDIES)
+
+
+@dataclass(frozen=True)
+class _Line:
+    """Un fait, et le nombre de choses dont il parle : s'il est coupe, elles sont comptees."""
+
+    fact: Fact
+    items: int = 1
+
+
+def _grouped(
+    label: str, tasks: Sequence[TaskView], write: Callable[[TaskView], str], most: int
+) -> list[_Line]:
+    """Les taches, plusieurs par fait, dans `most` faits au plus. Le dernier compte la suite."""
+    lines: list[_Line] = []
+    waiting = list(tasks)
+    while waiting and len(lines) < most:
+        last = len(lines) == most - 1
+        value, taken = "", 0
+        for number, task in enumerate(waiting, start=1):
+            longer = f"{value} ; {write(task)}" if value else write(task)
+            rest = len(waiting) - number
+            room = 200 - (len(f" ; et {rest} autres") if last and rest else 0)
+            if value and len(longer) > room:
+                break
+            value, taken = _short(longer, room), number
+        named, waiting = waiting[:taken], waiting[taken:]
+        if last and waiting:
+            value += f" ; et {len(waiting)} autre{'s' if len(waiting) > 1 else ''}"
+        source = task_source(named[0]) if len(named) == 1 else TASKS_SOURCE
+        fact = Fact(label=label, value=value, data_class="personal", source=source, measured=True)
+        lines.append(_Line(fact, len(named) + (len(waiting) if last else 0)))
+    return lines
+
+
+def _today_lines(view: TodayView) -> tuple[list[TaskView], list[_Line]]:
+    """Ce qui est a rendre ce jour-la, devoirs et examens d'abord, et les faits qui le nomment."""
+    until = last_day_due(view)
+    tasks = _studies_first(due_between(view, view.day, until))
+    if until > view.day:  # apres minuit, pendant une nuit de travail : chacun avec sa date
+
+        def dated(task: TaskView) -> str:
+            day = task.due_on or until
+            return f"{_short(task.title, 60)} ({french_date(day).rsplit(' ', 1)[0]})"
+
+        return tasks, _grouped("Pour aujourd'hui", tasks, dated, most=2)
+    label = f"Pour aujourd'hui, {french_date(view.day)}"
+    return tasks, _grouped(label, tasks, lambda task: _short(task.title), most=2)
+
+
+def _today_sentence(tasks: Sequence[TaskView]) -> str:
+    """« Pour aujourd'hui : « Maths : DM 3 » et 2 autres. » ; vide s'il n'y a rien."""
+    if not tasks:
+        return ""
+    more = len(tasks) - 1
+    others = f" et {more} autre{'s' if more > 1 else ''}" if more else ""
+    return _quoted_as_one(f"Pour aujourd'hui : « {_short(tasks[0].title, 50)} »{others}.")
+
+
 def _fit(
     summary: Callable[[int], str],
-    facts: Sequence[Fact],
+    lines: Sequence[_Line],
     freshness: datetime,
     actions: Sequence[SuggestedAction] = (),
 ) -> SpecialistReport:
     """Le rapport le plus complet qui respecte le contrat : les faits sont pris dans l'ordre
     (le plus important d'abord) tant que le rapport tient ; il est partiel s'il en manque.
-    `summary(n)` ecrit le resume quand `n` faits n'ont pas trouve de place."""
-    for kept in range(min(len(facts), 10), -1, -1):
-        dropped = len(facts) - kept
+    `summary(n)` ecrit le resume quand `n` elements n'ont pas trouve de place."""
+    for kept in range(min(len(lines), 10), -1, -1):
+        dropped = sum(line.items for line in lines[kept:])
         try:
             return SpecialistReport(
                 status="ok" if dropped == 0 else "partial",
                 summary=summary(dropped),
-                facts=list(facts[:kept]),
+                facts=[line.fact for line in lines[:kept]],
                 confidence=CONFIDENCE,
                 freshness=freshness,
                 suggested_actions=list(actions),
@@ -94,6 +173,13 @@ def _fit(
 def _quoted_as_one(note: str) -> str:
     """Le titre cite ne finit aucune phrase (« Lire chap. 4 ») : le contrat les compte."""
     return re.sub(r"«.*»", lambda m: re.sub(r"[.!?]+(?=\s)", "", m[0]), note, flags=re.DOTALL)
+
+
+def _one_sentence(note: str) -> str:
+    """« Il est trop tard ; demain, commence à 10 h. » : le contrat compte trois phrases."""
+    first, *others = re.split(r"(?<=\.)\s+", _quoted_as_one(note).strip())
+    parts = [first.rstrip("."), *(p[:1].lower() + p[1:].rstrip(".") for p in others)]
+    return " ; ".join(parts) + "."
 
 
 def _more(dropped: int) -> str:
@@ -128,9 +214,35 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
     tz = ZoneInfo(view.timezone)
     plan, day = view.plan, view.day
     frame = plan.frame
+    # 1. A rendre aujourd'hui : avant tout, jamais derriere un plan qui deborde.
+    due_today, lines = _today_lines(view)
+
+    # 2. Ce qui est a rendre tres vite et ne tient plus : avant le plan, pour ne jamais etre coupe.
+    if view.warning is not None:
+        lacking = _short(view.warning.removesuffix(ADVICE).rstrip(), 200)
+        for label, value in (("Attention", lacking), ("Quoi faire", ADVICE)):
+            alert = Fact(
+                label=label,
+                value=value,
+                data_class="personal",
+                source=PLAN_SOURCE,
+                measured=False,
+            )
+            lines.append(_Line(alert))
+
+    # 3. Les echeances proches, en un fait : un devoir ou un examen se prepare de plus loin.
+    tomorrow = last_day_due(view) + timedelta(days=1)
+    ahead = due_between(view, tomorrow, day + timedelta(days=STUDIES_DAYS))
+    week = day + timedelta(days=UPCOMING_DAYS)
+    soon = [t for t in ahead if t.owner_module == STUDIES or (t.due_on and t.due_on <= week)]
+
+    def dated(task: TaskView) -> str:
+        return f"{_short(task.title, 50)} ({_when(task, day)})"
+
+    lines += _grouped("Bientôt", _studies_first(soon), dated, most=1)
     facts: list[Fact] = []
 
-    # 1. Le cadre : ce que l'utilisateur a dit de sa journee, ou ce que Lorakus propose.
+    # 4. Le cadre : ce que l'utilisateur a dit de sa journee, ou ce que Lorakus propose.
     if frame is not None:
         if frame.off or frame.start is None or frame.end is None:
             text = "pas de travail aujourd'hui"
@@ -167,23 +279,10 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
             )
         )
 
-    # Ce qui est a rendre tres vite et ne tient plus : avant le plan, pour ne jamais etre coupe.
-    if view.warning is not None:
-        lacking = _short(view.warning.removesuffix(ADVICE).rstrip(), 200)
-        for label, value in (("Attention", lacking), ("Quoi faire", ADVICE)):
-            facts.append(
-                Fact(
-                    label=label,
-                    value=value,
-                    data_class="personal",
-                    source=PLAN_SOURCE,
-                    measured=False,
-                )
-            )
-
-    # 2. Le plan et l'agenda horaire, dans l'ordre du temps : si le rapport deborde, les heures
-    # a annoncer restent.
+    # 5. Le plan et l'agenda horaire, dans l'ordre du temps : si le rapport deborde, les heures
+    # a annoncer restent. Un cours deja fini ne prend pas leur place : il passe a la fin.
     moments: list[tuple[datetime, Fact]] = []
+    finished: list[Fact] = []
     for start, end, block in _sittings(plan.blocks):
         task = view.tasks[str(block.task_id)]
         rested = ", pauses comprises" if end != block.end else ""
@@ -202,13 +301,15 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
     for entry in view.agenda:
         if entry.starts_at is None or entry.ends_at is None:
             continue
-        moments.append(
-            (entry.starts_at, _agenda_fact(entry, entry.starts_at, entry.ends_at, tz, day))
-        )
+        shown = _agenda_fact(entry, entry.starts_at, entry.ends_at, tz, day)
+        if entry.ends_at <= view.now:
+            finished.append(shown)
+        else:
+            moments.append((entry.starts_at, shown))
     moments.sort(key=lambda pair: pair[0])
     facts.extend(fact for _, fact in moments)
 
-    # 3. Les retards (le plan commence deja par eux, en general).
+    # 6. Les retards.
     for task in view.overdue[:3]:
         facts.append(
             Fact(
@@ -220,7 +321,7 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
             )
         )
 
-    # 4. Les durees supposees.
+    # 7. Les durees supposees.
     for candidate in plan.unestimated[:2]:
         facts.append(
             Fact(
@@ -232,17 +333,21 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
             )
         )
 
+    facts.extend(finished)
     left = sum(item.minutes for item in plan.leftovers)
 
     def summary(dropped: int) -> str:
         if view.note is not None:  # Lorakus propose, ou dit pourquoi il ne propose rien
-            opening = _short(_quoted_as_one(view.note), 300)
+            opening = _short(_quoted_as_one(view.note), 220)
         elif frame is None or frame.off:
             opening = "Jour sans travail : rien n'est proposé."
         elif plan.blocks:
             opening = f"Plan proposé : {duration(plan.planned_minutes)} de travail."
         else:
             opening = "Rien à placer dans ta plage de travail."
+        if due_today:
+            # Une seule phrase : il en reste une pour les comptes.
+            opening = f"{_today_sentence(due_today)} {_one_sentence(opening)}"
         counts: list[str] = []
         if view.overdue:
             counts.append(f"{len(view.overdue)} en retard")
@@ -259,7 +364,7 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
 
     why = "Le cadre que Lorakus propose, à confirmer."
     actions = [] if card is None else [SuggestedAction(tool=DAY_TOOL, arguments=card, why=why)]
-    return _fit(summary, facts, view.now, actions)
+    return _fit(summary, [*lines, *(_Line(fact) for fact in facts)], view.now, actions)
 
 
 def _agenda_fact(
@@ -277,42 +382,45 @@ def _agenda_fact(
 
 # -------------------------------------------------------------- echeances
 def deadlines_report(view: TodayView) -> SpecialistReport:
-    """Retards et echeances des sept prochains jours."""
+    """A rendre aujourd'hui, les devoirs et examens a venir (sans limite de date), les retards,
+    puis les autres echeances des sept prochains jours."""
     day = view.day
-    facts = [
-        Fact(
-            label="En retard",
-            value=_short(f"{task.title}, {_due(task, day)}", 200),
-            data_class="personal",
-            source=task_source(task),
-            measured=True,
-        )
-        for task in view.overdue
+    due_today, lines = _today_lines(view)
+    tomorrow = last_day_due(view) + timedelta(days=1)
+    later = due_between(view, tomorrow)
+    studies = [task for task in later if task.owner_module == STUDIES]
+    last = day + timedelta(days=UPCOMING_DAYS)
+    others = [
+        task
+        for task in later
+        if task.owner_module != STUDIES and task.due_on is not None and task.due_on <= last
     ]
-    for task in view.upcoming:
-        size = (
-            f", durée estimée {duration(task.estimate_minutes)}"
-            if task.estimate_minutes is not None
-            else ", durée inconnue"
-        )
-        facts.append(
-            Fact(
-                label="Échéance",
-                value=_short(f"{task.title}, {_due(task, day)}{size}", 200),
-                data_class="personal",
-                source=task_source(task),
-                measured=True,
-            )
-        )
+
+    def dated(task: TaskView) -> str:
+        size = task.estimate_minutes
+        work = "" if size is None else f", {duration(size)} de travail"
+        return f"{_short(task.title, 60)} ({_when(task, day)}{work})"
+
+    lines = [
+        *lines,
+        *_grouped("Devoirs et examens", studies, dated, most=3),
+        *_grouped("En retard", view.overdue, dated, most=2),
+        *_grouped("Autres échéances de la semaine", others, dated, most=2),
+    ]
+    week = len(due_today) + len(due_between(view, tomorrow, last))
+    beyond = sum(1 for task in studies if task.due_on is not None and task.due_on > last)
 
     def summary(dropped: int) -> str:
-        if not view.overdue and not view.upcoming:
-            text = "Aucune échéance d'ici une semaine, et rien en retard."
-        else:
-            text = (
-                f"{len(view.upcoming)} échéance{'s' if len(view.upcoming) > 1 else ''} "
-                f"d'ici une semaine, {len(view.overdue)} en retard."
-            )
-        return text + _more(dropped)
+        parts = [
+            f"{week} échéance{'s' if week > 1 else ''} d'ici une semaine"
+            if week
+            else "Aucune échéance d'ici une semaine"
+        ]
+        if beyond:
+            plural = "s" if beyond > 1 else ""
+            parts.append(f"{beyond} devoir{plural} ou examen{plural} plus tard")
+        parts.append(f"{len(view.overdue)} en retard" if view.overdue else "rien en retard")
+        opening = _today_sentence(due_today)
+        return f"{opening} {', '.join(parts)}.{_more(dropped)}".strip()
 
-    return _fit(summary, facts, view.now)
+    return _fit(summary, lines, view.now)

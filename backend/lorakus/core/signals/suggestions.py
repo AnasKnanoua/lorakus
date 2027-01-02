@@ -8,11 +8,12 @@ suite est ecrite (« Prevu a 15 h 45, apres ... »).
 Puis ce qui n'a pas de place dans le plan. L'urgence est celle des rappels (urgency.assess,
 memes entrees que postpone.task_urgency). Des regles pures, dans l'ordre :
 
-1. les retards, le plus ancien d'abord ;
-2. l'urgence : critique, haute, normale ;
-3. l'echeance la plus proche ;
-4. les taches sans date, a la fin (etapes de projet comprises) ;
-5. a egalite, l'ordre du planificateur (planner.candidates : priorite, duree, anciennete).
+1. ce qui est a rendre aujourd'hui, comme dans le plan : il est encore temps ;
+2. les retards, le plus ancien d'abord ;
+3. l'urgence : critique, haute, normale ;
+4. l'echeance la plus proche ;
+5. les taches sans date, a la fin (etapes de projet comprises) ;
+6. a egalite, l'ordre du planificateur (planner.candidates : priorite, duree, anciennete).
 
 Une seule proposition par tache : d'une tache decoupee, sa prochaine etape, sinon « Autre
 chose » montrerait cinq fois le meme travail. Son urgence reste celle de la tache entiere,
@@ -96,7 +97,7 @@ def rank(
     by_id = {task.id: task for task in tasks}
     # Par tache entiere : sa premiere etape a faire, ou elle-meme si elle n'en a plus.
     chosen: dict[uuid.UUID, TaskView] = {}
-    for candidate in candidates(tasks):
+    for candidate in candidates(tasks, today):
         chosen.setdefault(_group(candidate.task), candidate.task)
     for task in tasks:
         if task.status == "open" and task.parent_id is None:
@@ -111,8 +112,10 @@ def rank(
             else assess(now, day_bounds(due, tz)[1], whole.estimate_minutes, agenda)
         )
         found.append(Suggestion(task, whole, due, urgency, _reason(task, due, today, urgency)))
-    # Un retard est critique et son jour est passe : il vient donc avant tout le reste.
-    return sorted(found, key=lambda s: (_RANK[s.urgency.level], s.due_on or date.max))
+    # Un retard est critique et son jour est passe : il vient donc juste apres ce jour-ci.
+    return sorted(
+        found, key=lambda s: (s.due_on != today, _RANK[s.urgency.level], s.due_on or date.max)
+    )
 
 
 def _planned(

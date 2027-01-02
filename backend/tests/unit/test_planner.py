@@ -245,6 +245,24 @@ def test_tasks_are_ordered_by_due_date_then_priority_then_length_then_age() -> N
         ]
 
 
+def test_what_is_due_that_day_goes_before_late_work() -> None:
+    late = task("en retard", due=date(2026, 11, 10), priority=1)
+    tonight = task("ce soir", due=DAY, priority=3, minutes=180)
+    tomorrow = task("demain", due=DAY + timedelta(days=1))
+    for tasks in ([late, tonight, tomorrow], [tomorrow, tonight, late]):
+        plan = plan_day(at(9, 0), FULL, [], tasks)
+        assert [c.task.title for c in plan.candidates] == ["ce soir", "en retard", "demain"]
+        assert plan.blocks[0].task_id == tonight.id
+    # Le jour du plan decide, pas celui de la lecture : le lendemain, une autre passe devant.
+    later = frame(day=DAY + timedelta(days=1))
+    following = plan_day(at(9, 0), later, [], [late, tonight, tomorrow])
+    assert [c.task.title for c in following.candidates] == ["demain", "en retard", "ce soir"]
+    # Les etapes d'une tache a rendre ce soir passent devant comme elle.
+    whole = dataclasses.replace(tonight, open_subtasks=1, subtasks=1)
+    step = task("etape", parent=whole.id)
+    assert plan_day(at(9, 0), FULL, [], [late, whole, step]).blocks[0].task_id == step.id
+
+
 def test_equal_tasks_keep_a_stable_order() -> None:
     twins = [task("b", number=2), task("a", number=1), task("c", number=3)]
     assert [c.task.title for c in candidates(twins)] == ["a", "b", "c"]
