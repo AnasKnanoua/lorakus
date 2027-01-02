@@ -460,7 +460,7 @@ Corpus, position 6 : aussi deux devoirs sans date au titre piégé, nommés au m
 
 ### Au clic
 
-- Un contrôle à part, `ToolSpec.check`, tourne dans la transaction du clic, **après les verrous** et pour ces quatre outils seulement. Il peut refuser, jamais changer l'effet. `summary` (les refus d'avant la carte, puis le texte) n'est pas rejoué : il refuserait des cartes valables (« SaaS » après « SaaS vidéo »), avec des phrases écrites pour le modèle.
+- Un contrôle à part, `Lasting.check` (champ de `ToolSpec.lasting`), tourne dans la transaction du clic, **après les verrous** et pour ces quatre outils seulement. Il peut refuser, jamais changer l'effet. `summary` (les refus d'avant la carte, puis le texte) n'est pas rejoué : il refuserait des cartes valables (« SaaS » après « SaaS vidéo »), avec des phrases écrites pour le modèle.
 - Il refuse ce qui rendrait l'action fausse : rappel dont l'heure est passée, doublon exact, limite atteinte, devoir visé qui a changé.
 - **Un rappel dont l'heure est passée n'est jamais créé** : la carte le dit et propose une autre heure. La nouvelle carte remplace l'ancienne.
 - **Un devoir ou une tâche dont la date est passée reste confirmable** : dicté lundi pour mercredi, ouvert jeudi, le refuser serait justement le perdre. La ligne dit « déjà passée ».
