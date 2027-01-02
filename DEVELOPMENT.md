@@ -95,6 +95,8 @@ Le message de livraison de chaque PR dit si l'étape 3 est nécessaire.
 | Frontend | Vitest, axe-core | Composants et accessibilité |
 | Évaluation | pytest (`backend/tests/evals/`) | Qualité de la recherche dans la mémoire (recall@5, MRR) sur un jeu étiqueté fictif. Faux modèle dans `make check` ; vrai modèle dans la CI (étape « Évaluation de la recherche »). En local : `infra/models/fetch-embedding-model.sh /tmp/model && LORAKUS_EMBEDDING_MODEL_DIR=/tmp/model uv --directory backend run pytest -s tests/evals` |
 
+En CI, `make check` est coupé en deux travaux lancés en même temps : `static` (`make check-rest` : style, types, rôles, sondes, puis migrations, vrai modèle de recherche et contrat OpenAPI) et `tests`, la suite complète répartie sur trois machines. `checks`, obligatoire pour fusionner, n'est vert que si tous ont réussi. Rejouer une part en local : `make test-all SHARD=2/3`. Chaque test va dans une part et une seule (`tests/sharding.py`, vérifié par un test) : un nouveau test n'a rien à déclarer. Si une part approche sa limite de 15 minutes, ajouter une part dans `ci.yml`.
+
 ## 8. Migrations
 
 1. Modifier les modèles SQLAlchemy du module.
