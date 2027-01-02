@@ -11,6 +11,9 @@ l'empecher : apres la reponse, le service
   cartes : ni texte, ni lecture, ni action directe ;
 - sinon, ecrit qu'aucune carte n'est affichee.
 
+L'inverse arrive aussi : une carte de devoir part « à préciser » et la reponse n'en demande pas la
+date. Le service ajoute alors la question (`date_question`), sans rappeler le modele.
+
 Une carte deja annoncee n'est pas annoncee deux fois : au tour suivant, un texte qui n'est QU'UNE
 annonce (`BARE`) n'est pas affiche. Tout autre texte l'est en entier.
 
@@ -85,6 +88,11 @@ BARE: Final = (
 # « Ne confirme pas encore la carte ci-dessous » : le feu vert qui suit doit s'afficher.
 _NOT_YET: Final = re.compile(r"\b(ne|pas|attends?|avant|sauf)\b|\bn'|\?")
 _AGREED: Final = re.compile(r"\bca te (va|convient) ?\?")
+
+# La date d'un devoir, demandee par le modele (`asks_when`).
+_WHEN: Final = re.compile(r"\b(quand|quels? jours?|dates?|echeances?)\b")
+_TELL: Final = re.compile(r"\b(dis|donne|precise|indique)(-(moi|les|la))+\b")
+UNDATED_NAMED: Final = 4  # au-dela, « et 2 autres » : les cartes les montrent tous
 
 # Ce que l'utilisateur ecrit : une question ne demande rien, meme avec « organiser » dedans.
 _QUESTION: Final = re.compile(
@@ -215,6 +223,22 @@ def plan_of_reports(message: str, consultations: Sequence[Consultation]) -> dict
         return None
     actions = [a for c in consultations if readable(c) for a in c.report.suggested_actions]
     return next((dict(a.arguments) for a in actions if a.tool == DAY_TOOL), None)
+
+
+def asks_when(text: str) -> bool:
+    """Le texte demande deja une date : « C'est pour quand ? », « Dis-moi les dates »."""
+    return any(_WHEN.search(s) and ("?" in s or _TELL.search(s)) for s in _sentences(text))
+
+
+def date_question(reply: str, undated: Sequence[str]) -> str | None:
+    """La question que le modele a oubliee : des cartes partent sans date (`ToolSpec.undated`) et
+    la reponse ne la demande pas. Jamais deux fois, et sans supposer qu'il la connait."""
+    names = list(dict.fromkeys(undated))
+    if not names or asks_when(reply):
+        return None
+    shown, more = ", ".join(names[:UNDATED_NAMED]), len(names) - UNDATED_NAMED
+    others = f" et {more} autre{'s' if more > 1 else ''}" if more > 0 else ""
+    return f"Sans date pour l'instant : {shown}{others}. C'est pour quand, si tu le sais ?"
 
 
 def announces_card(text: str) -> bool:

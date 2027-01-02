@@ -125,6 +125,7 @@ class ToolCall:
 ToolHandler = Callable[[ToolCall, Any], Awaitable[dict[str, Any]]]
 ToolSummary = Callable[[ToolCall, Any], Awaitable[str]]
 ToolFreeze = Callable[[ToolCall, Any], Awaitable[BaseModel]]
+ToolUndated = Callable[[Any], str | None]
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,8 @@ class ToolSpec:
     confirmer dix minutes plus tard, ou apres minuit, donne ce que la carte affichait.
     alone : action `write` qui retire quelque chose (annuler un rappel) : elle garde sa carte,
     hors d'une liste validee d'un clic (PR 64c). Voir `groupable`.
+    undated : ce que la carte laisse sans date alors qu'il en faut une (« maths : 2 devoirs »), lu
+    dans ses arguments ; None : rien. Le chat demande cette date lui-meme si le modele l'oublie.
     """
 
     name: str
@@ -152,6 +155,7 @@ class ToolSpec:
     proof_exempt: bool = False
     freeze: ToolFreeze | None = None
     alone: bool = False
+    undated: ToolUndated | None = None
 
     @property
     def groupable(self) -> bool:
@@ -174,6 +178,8 @@ class ToolSpec:
             raise ValueError(f"outil {self.name} : freeze ne sert qu'a une action avec carte")
         if self.alone and self.risk != "write":
             raise ValueError(f"outil {self.name} : alone ne sert qu'a une action write")
+        if self.undated is not None and self.risk in DIRECT:
+            raise ValueError(f"outil {self.name} : undated ne sert qu'a une action avec carte")
 
 
 class ToolError(Exception):

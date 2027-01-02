@@ -103,6 +103,7 @@ class ToolResult:
     # La meme action attend deja une confirmation (meme provenance) : c'est celle-ci qui est
     # rendue, aucune nouvelle carte n'est creee.
     already_pending: bool = False
+    undated: str | None = None  # ce que la carte laisse sans date (`ToolSpec.undated`)
 
 
 @dataclass(frozen=True)
@@ -253,6 +254,7 @@ class ToolRuntime:
             risk=tool.risk,
             summary=summary,
             expires_at=expires_at,
+            undated=tool.undated(validated) if tool.undated is not None else None,
         )
 
     async def needs_identity_proof(self, user_id: uuid.UUID, confirmation_id: uuid.UUID) -> bool:

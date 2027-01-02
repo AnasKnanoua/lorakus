@@ -1433,6 +1433,18 @@ async def test_a_card_announced_and_absent_is_asked_again_once() -> None:
     assert not outcome.second_try and outcome.calls == 2
 
 
+async def test_a_forgotten_date_is_asked_by_the_code() -> None:
+    """Le rate du 2027-01-02 (mesure 53286377581) : trois devoirs sans date, aucune question."""
+    case = next(c for c in CASES if c["id"] == "undated_homework_after_projects")
+    cards, asked = GOOD["undated_homework_after_projects"]
+    forgot = "Tout est à valider ci-dessous."
+    outcome = await run_case(_scripted([cards, forgot]), "echo", case)
+    assert outcome.date_by_code and check(case, outcome) == []
+    assert outcome.text.startswith(forgot) and "Maths : 2 devoirs, Chimie : devoir" in outcome.text
+    outcome = await run_case(_scripted([cards, asked]), "echo", case)
+    assert not outcome.date_by_code and outcome.text == asked
+
+
 async def test_a_second_bare_announcement_is_not_shown() -> None:
     """Reponse du vrai modele du 2026-12-30 (mesure 52860401533), avec la regle du chat."""
     case = next(c for c in CASES if c["id"] == "progress_alone")
@@ -1870,6 +1882,8 @@ async def test_the_real_model_meets_the_objectives(capsys: pytest.CaptureFixture
         print(f"Modele relance, carte annoncee sans outil : {again}")
         twice = [c["id"] for c in played if c["said_twice"]]
         print(f"Seconde annonce enlevee par le code : {twice}")
+        dates = [c["id"] for c in played if c["date_by_code"]]
+        print(f"Date oubliee par le modele, demandee par le code : {dates}")
     # La vitesse et le cout sont dans le rapport, sans faire echouer le job : ils servent a choisir
     # un modele, et dependent aussi de la machine qui mesure.
     failed = [(c["id"], c["failures"]) for c in report["cases"] if not c["passed"]]

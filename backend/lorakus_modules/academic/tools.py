@@ -161,6 +161,14 @@ def _named(titles: Sequence[str]) -> str:
     return shown if more <= 0 else f"{shown} et {more} autre{'s' if more > 1 else ''}"
 
 
+def undated_label(args: AddAssessmentIn) -> str | None:
+    """Ce que la carte note « à préciser » : « maths : 2 devoirs », « TP 2 » ; None : datee."""
+    if args.due_on is not None:
+        return None
+    what = f"{args.count} {args.kind}s" if args.count > 1 else args.title or args.kind
+    return inert(what if args.course is None else f"{args.course} : {what}")
+
+
 async def _course(call: ToolCall, args: AddAssessmentIn) -> tuple[str | None, CourseView | None]:
     """Le nom dit (None : aucun), et le cours s'il existe deja."""
     if args.course is None:
@@ -406,5 +414,6 @@ TOOLS: Final = [
         _add,
         summary=_add_summary,
         freeze=_freeze,
+        undated=undated_label,
     ),
 ]

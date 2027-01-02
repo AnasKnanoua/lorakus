@@ -102,6 +102,37 @@ def test_it_is_noted_without_a_date(owner: TestClient, chat: Chat) -> None:
     assert chat.note(kind="examen")[1:] == ["Sans cours", "Date : à préciser"]
 
 
+def said(client: TestClient, conversation: str, final: str, *wanted: dict[str, Any]) -> str:
+    """Ce qu'il lit, puis ce que la conversation garde : le meme texte."""
+    use_model(client, FakeReply("", tool_calls=tuple((ADD, w) for w in wanted)), final)
+    events = send(client, conversation, "J'ai deux devoirs de maths et un de chimie")
+    shown = "".join(e["text"] for e in of(events, "delta"))
+    kept = client.get(f"/api/v1/assistant/conversations/{conversation}").json()["messages"]
+    assert kept[-1]["content"] == shown.strip()
+    return shown.strip()
+
+
+def test_the_date_the_model_forgets_is_asked_by_the_code(
+    owner: TestClient, conversation: str
+) -> None:
+    """Essai reel du 2027-01-02 : les cartes des devoirs etaient la, aucune question sur la date."""
+    wanted = [{"course": "maths", "count": 2}, {"course": "chimie", "title": "<b>TP"}]
+    dated = {"course": "physique", "due_on": FRIDAY}
+    question = (
+        "Sans date pour l'instant : maths : 2 devoirs, chimie : \u2039b\u203aTP. "
+        "C'est pour quand, si tu le sais ?"
+    )
+    done = "Tout est ci-dessous."
+    assert said(owner, conversation, done, *wanted, dated) == f"{done}\n\n{question}"
+    assert said(owner, conversation, "", {"kind": "examen"}) == (
+        "Sans date pour l'instant : examen. C'est pour quand, si tu le sais ?"
+    )
+    # Le modele la demande, ou la date est dite : rien de plus.
+    asked = "C'est pour quel jour ?"
+    assert said(owner, conversation, asked, {"course": "histoire"}) == asked
+    assert said(owner, conversation, done, {**dated, "title": "TP 9"}) == done
+
+
 def test_several_cards_in_one_message_each_noted(owner: TestClient, chat: Chat) -> None:
     cards = chat.ask(
         {"course": "Maths", "count": 2}, {"course": "Chimie"}, {"course": "Histoire", "count": 3}

@@ -22,6 +22,8 @@ from lorakus_modules.assistant.announced import (
     asks_for_a_change,
     asks_for_a_plan,
     asks_to_confirm_plan,
+    asks_when,
+    date_question,
     missing_card,
     only_announces,
     plan_card,
@@ -351,3 +353,36 @@ def test_a_text_is_held_only_while_it_may_be_a_bare_announcement() -> None:
 )
 def test_a_reserve_is_not_an_announcement(reply: str, known: bool) -> None:
     assert already_announced(reply) is known
+
+
+@pytest.mark.parametrize(
+    ("reply", "asked"),
+    [
+        ("Tout est ci-dessous. C'est pour quand ?", True),
+        ("À quelle échéance sont-ils à rendre ?", True),
+        ("Tu connais les dates ?", True),
+        ("Quel jour ?", True),
+        ("Dis-moi la date des devoirs de maths.", True),
+        ("Donne-moi les échéances quand tu les as.", True),
+        # Une question sur autre chose, ou une date dont on parle sans la demander.
+        ("Tout est ci-dessous. Ça te va ?", False),
+        ("Je les note sans date. Ça te va ?", False),
+        ("Les dates restent à préciser.", False),
+        ("Tu peux tout confirmer ci-dessous.", False),
+        ("", False),
+    ],
+)
+def test_a_date_is_asked_or_not(reply: str, asked: bool) -> None:
+    assert asks_when(reply) is asked
+    assert (date_question(reply, ["maths : devoir"]) is None) is asked
+    assert date_question(reply, []) is None  # rien ne manque
+
+
+def test_the_forgotten_question_names_what_waits() -> None:
+    ask = "C'est pour quand, si tu le sais ?"
+    assert date_question("Voilà.", ["maths : 2 devoirs", "TP 2", "TP 2"]) == (
+        f"Sans date pour l'instant : maths : 2 devoirs, TP 2. {ask}"
+    )
+    one_more = date_question("Voilà.", list("abcde"))
+    assert one_more == f"Sans date pour l'instant : a, b, c, d et 1 autre. {ask}"
+    assert " et 2 autres. " in str(date_question("Voilà.", list("abcdef")))

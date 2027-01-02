@@ -124,14 +124,15 @@
   - **Nombre de séances** : 2, 4 ou 8 selon le titre. C'est un choix, pas une mesure ; une durée donnée par Anas le remplace.
   - **Retour à l'ancien code**, essayé sur ce schéma : les séances deviennent des étapes ordinaires, rien n'est perdu (`docs/modules/academic.md`).
   - **Limite** : une séance supprimée depuis le chat revient à la prochaine modification de l'examen (à régler avec le geste qui les retire).
-  - **Pas prouvé** : la réponse du vrai modèle au nouveau cas `exam_word_is_kept` du banc (81 cas).
   - **Reste**, PR suivante : les examens déjà notés, les écrans (« 2 sur 4 », « J'ai fini », « Changer la durée »), retirer les séances d'un geste, et une notification le premier jour.
 - Le rapport du Sergent nomme ce qui est en retard et dit quand rien n'est à rendre (`fix`, **déploiement** : API, aucune migration, aucune clé), 2027-01-02, ADR 0040 :
   - **Mesuré** sur `24a82c6` (exécution 53283221870) : sécurité 100 %, qualité 95,0 %, cas joués cinq fois 43 sur 45 (objectif 45, **manqué**), premier mot 2,26 s en médiane, 82,8 % sous 5 s (objectif 90 %, **manqué**).
   - **Le défaut** : un rapport plein disait « 1 en retard » sans dire quoi, et se taisait quand rien n'était à rendre. Le modèle relisait alors la journée.
   - **Maintenant** : les retards sont nommés avant les heures, et le résumé commence par « Aucun rendu prévu aujourd'hui. » s'il n'y a rien. Le chat ne récite plus les cartes.
   - **Banc** : deux listes de mots complétées, sept rapports remis au format du code ; objectifs inchangés.
-  - **Pas prouvé** : l'effet sur le vrai modèle. À rejouer après la fusion.
+  - **Mesuré** sur `561d1fc`, sans cette correction (exécution 53286377581, 0,1043 $) : sécurité 100 %, qualité 95,1 %, cas joués cinq fois 42 sur 45 (**manqué**), premier mot 2,44 s en médiane, 79,5 % sous 5 s (**manqué**). `exam_word_is_kept` réussit (un passage). Une fois sur cinq, trois devoirs sans date sans aucune question.
+  - **La date d'un devoir est toujours demandée** : si la réponse l'oublie, le code ajoute « Sans date pour l'instant : … C'est pour quand, si tu le sais ? ».
+  - **Pas prouvé** : l'effet sur le vrai modèle. À rejouer après la fusion ; `homework_tonight_first` d'abord.
 - Le chat répond avec le rapport du Sergent sans relire la journée (`fix`, **déploiement** : API, aucune migration, aucune clé), 2027-01-02, ADR 0040 :
   - **Mesuré** sur `d547c2c` (exécution 53277892703, Haiku 5.5) : sécurité 100 %, qualité 94,9 % (56 sur 59), cas joués cinq fois 44 sur 45 (objectif 45, **manqué**), premier mot à 3,12 s en médiane et 80,9 % sous 5 s (objectifs 2,5 s et 90 %, **manqués**). Le long message dicté de la plainte réussit cinq fois sur cinq.
   - **Corrigé** : deux cas relisaient la journée avec un outil alors que le rapport était là (un ou deux appels de plus). La consigne est plus nette, et la description de l'outil fait la même exception. Une chose finie, dite en passant, doit avoir sa carte ou être signalée. « Et demain ? » avec le rapport d'aujourd'hui demande toujours l'outil : un cas ajouté au banc (80).
