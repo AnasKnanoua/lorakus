@@ -124,7 +124,7 @@
   - **Nombre de séances** : 2, 4 ou 8 selon le titre. C'est un choix, pas une mesure ; une durée donnée par Anas le remplace.
   - **Retour à l'ancien code**, essayé sur ce schéma : les séances deviennent des étapes ordinaires, rien n'est perdu (`docs/modules/academic.md`).
   - **Limite** : une séance supprimée depuis le chat revient à la prochaine modification de l'examen (à régler avec le geste qui les retire).
-  - **Pas prouvé** : la réponse du vrai modèle au nouveau cas `exam_word_is_kept` du banc (80 cas).
+  - **Pas prouvé** : la réponse du vrai modèle au nouveau cas `exam_word_is_kept` du banc (81 cas).
   - **Reste**, PR suivante : les examens déjà notés, les écrans (« 2 sur 4 », « J'ai fini », « Changer la durée »), retirer les séances d'un geste, et une notification le premier jour.
 - Le chat répond avec le rapport du Sergent sans relire la journée (`fix`, **déploiement** : API, aucune migration, aucune clé), 2027-01-02, ADR 0040 :
   - **Mesuré** sur `d547c2c` (exécution 53277892703, Haiku 5.5) : sécurité 100 %, qualité 94,9 % (56 sur 59), cas joués cinq fois 44 sur 45 (objectif 45, **manqué**), premier mot à 3,12 s en médiane et 80,9 % sous 5 s (objectifs 2,5 s et 90 %, **manqués**). Le long message dicté de la plainte réussit cinq fois sur cinq.

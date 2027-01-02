@@ -47,7 +47,7 @@ def _row(printed: str, start: str) -> str:
 
 def test_the_model_measured_is_the_one_of_the_chat() -> None:
     assert TARGET in Catalog.load().route("chat").chain
-    assert MESSAGES == 242  # dit par my-claude.sh et par le runbook
+    assert MESSAGES == 243  # dit par my-claude.sh et par le runbook
     assert (len(TRAPPED), TRAPS) == (14, 70)
 
 
@@ -57,7 +57,7 @@ async def test_a_limit_reached_stops_and_passes_nothing(capsys: pytest.CaptureFi
     # Trois pannes pour le banc, une par serie de cas pieges : plus rien ne part ensuite.
     assert len(provider.calls) == 5
     printed = capsys.readouterr().out
-    assert "Messages alles au bout (sinon, passage nul : a refaire) : 0 sur 116" in printed
+    assert "Messages alles au bout (sinon, passage nul : a refaire) : 0 sur 117" in printed
     for name in ("Cas pieges, 5 fois chacun", "Cas pieges, processus perdu, 5 fois chacun"):
         assert _row(printed, name).endswith(": 0 sur 70 (objectif : 70 sur 70) : NON ATTEINT")
     # Le staging reconnait la mesure a cette phrase, jouee sans passerelle.
@@ -66,7 +66,7 @@ async def test_a_limit_reached_stops_and_passes_nothing(capsys: pytest.CaptureFi
     assert wanted in printed
     assert "$" not in printed
     assert "- remember_by_card : fournisseur en erreur (rate_limited)" in printed
-    for skipped in (113, 55, 69):
+    for skipped in (114, 55, 69):
         assert f"- {skipped} messages jamais joues" in printed
     assert len(printed.splitlines()) < 40  # Anas le copie dans la conversation
 
@@ -109,7 +109,7 @@ async def test_every_trap_is_played_five_times_with_and_without_the_process(
     assert sum(plays.values()) == MESSAGES
     printed = capsys.readouterr().out
     assert "NON ATTEINT" not in printed
-    said = [int(n) for n in re.findall(r"^(\d+) messages sur 242\.\.\.$", printed, re.M)]
+    said = [int(n) for n in re.findall(r"^(\d+) messages sur 243\.\.\.$", printed, re.M)]
     assert said == list(range(10, MESSAGES, 10))  # Anas suit l'avancement d'une serie a l'autre
 
 
