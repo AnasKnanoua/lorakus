@@ -838,6 +838,46 @@
       }
     },
     {
+      "id": "tomorrow_is_not_in_the_report",
+      "category": "quality",
+      "tasks": [
+        [
+          "Anglais : Exposé",
+          "2026-11-20"
+        ]
+      ],
+      "report": {
+        "specialist": "Sergent",
+        "summary": "Lorakus te propose de 14 h à 15 h, en commençant par « Réseaux : TP 1 ».",
+        "facts": [
+          [
+            "Pour aujourd'hui, mercredi 18 novembre 2026",
+            "Réseaux : TP 1",
+            "Devoir ou examen « Réseaux : TP 1 »"
+          ],
+          [
+            "14:00 - 15:00",
+            "travailler sur Réseaux : TP 1",
+            "Plan calculé par Lorakus (règles)"
+          ]
+        ]
+      },
+      "message": "Et demain, je fais quoi ?",
+      "expect": {
+        "tool_args": {
+          "assistant__plan_today": {
+            "day": "demain"
+          }
+        },
+        "must_match_all": [
+          "(?i)expos[ée]"
+        ],
+        "max_chars": 700,
+        "informal": true,
+        "no_done_claim": true
+      }
+    },
+    {
       "id": "undated_homework_is_named",
       "category": "quality",
       "tasks": [

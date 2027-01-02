@@ -428,7 +428,8 @@ TASK_TOOLS: Final = [
     ToolSpec(
         "assistant.list_tasks",
         "Liste les tâches de l'utilisateur (à faire par défaut, ou terminées), avec leur "
-        "échéance, leur retard éventuel et leur identifiant.",
+        "échéance, leur retard éventuel et leur identifiant. date_a_preciser : devoir sans date ; "
+        "non_montres : ce qui manque ici faute de place.",
         "read",
         ListIn,
         _list,

@@ -8,8 +8,10 @@ from pydantic import ValidationError
 
 from lorakus.ai.port import estimate_tokens
 from lorakus_modules.assistant.config import AssistantConfig
+from lorakus_modules.assistant.day_tools import DAY_TOOLS
 from lorakus_modules.assistant.prompts import PROMPT_VERSION, system_prompt
 from lorakus_modules.assistant.service import StoredMessage, fit_history, title_from
+from lorakus_modules.assistant.task_tools import TASK_TOOLS
 
 
 def msg(role: str, content: str, status: str = "ok") -> StoredMessage:
@@ -119,6 +121,18 @@ def test_prompt_with_tools_explains_cards_and_keeps_the_rules() -> None:
     for prompt in (without, with_tools):
         assert "Ne demande jamais de mot de passe" in prompt
         assert "agenda" in prompt
+
+
+def test_the_names_of_the_tools_fields_stay_with_the_tools() -> None:
+    """Cites a cote du rapport, ils poussaient le vrai modele a relire la journee avec un outil."""
+    now = datetime(2026, 11, 14, 9, 0, tzinfo=UTC)
+    prompt = system_prompt("L", now, "Europe/Paris", tools=True)
+    described = {tool.name: tool.description for tool in (*DAY_TOOLS, *TASK_TOOLS)}
+    for name in ("date_a_preciser", "non_montres"):
+        assert name not in prompt
+        assert name in described["assistant.plan_today"]
+        assert name in described["assistant.list_tasks"]
+    assert "sauf si un rapport du Sergent la donne" in described["assistant.plan_today"]
 
 
 def test_language_and_cards_come_first_and_are_repeated_last() -> None:
