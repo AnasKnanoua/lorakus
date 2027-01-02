@@ -190,7 +190,9 @@ Le jour est celui du **plan**, pas celui de la lecture : dans le plan de demain,
 - **Le jour même** : une au plus, pour relire. Après l'examen : plus rien.
 - **Nouvelle date ou nouvelle durée** : le premier jour est recalculé, ce qui est fait le reste.
 - **Les heures** restent celles du planificateur, dans le temps libre. Ce qui est à rendre ce jour-là passe devant ; de vieux retards ne prennent pas la place des séances du jour.
-- « C'est l'heure » et « Quoi faire ? » ne parlent que des séances du jour. Le rappel des trois jours reste tant qu'il en manque une.
+- L'urgence compte les séances qui restent, pas la durée entière de l'examen. Le jour de l'examen, ce qui est à rendre ce jour-là passe avant une séance qui reste.
+- La limite de 200 tâches lues ne coupe jamais les étapes d'une tâche lue : il en manquerait dans le plan sans que rien ne le dise.
+- « C'est l'heure » et « Quoi faire ? » ne parlent que des séances du jour ; le soir, du plan de demain. Le rappel des trois jours reste tant qu'il en manque une.
 
 **Combien** (`academic/sessions.py`) : la durée qu'Anas donne, en séances d'1 h ; sinon, d'après le titre, 2 pour un quiz ou une interro, 8 pour un partiel ou un final, 4 pour le reste. **C'est un choix, pas une mesure** : aucune donnée ne le justifie encore, et donner une durée à l'examen le corrige. Le coefficient ne sert pas : son échelle change d'un cours à l'autre.
 

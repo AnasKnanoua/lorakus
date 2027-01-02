@@ -373,12 +373,13 @@ async def _estimate_summary(call: ToolCall, args: EstimateIn) -> str:
         raise ToolError(f"C'est déjà sa durée : {duration(args.minutes)}.")
     by = " (estimation de Lorakus)" if args.estimate_by == "lorakus" else ""
     before = "aucune" if task.estimate_minutes is None else duration(task.estimate_minutes)
-    return "\n".join(
-        [
-            f"Durée de « {task.title} » : {duration(args.minutes)}{by}",
-            f"Actuellement : {before}",
-        ]
-    )
+    lines = [
+        f"Durée de « {task.title} » : {duration(args.minutes)}{by}",
+        f"Actuellement : {before}",
+    ]
+    if task.spread_from is not None:
+        lines.append("Révisions : les séances posées par Lorakus suivent cette durée")
+    return "\n".join(lines)
 
 
 async def _estimate(call: ToolCall, args: EstimateIn) -> dict[str, Any]:

@@ -177,6 +177,23 @@ def test_old_tasks_never_take_the_whole_day_from_the_sessions() -> None:
     assert {names[b.task_id] for b in plan.blocks} == {"E 1", "Retard"}
 
 
+def test_the_session_of_the_day_is_placed_whole() -> None:
+    """Un retard qui laisse un quart d'heure ne reduit pas la seance a ce quart d'heure."""
+    late = task("Retard", due=DAY - timedelta(days=3), minutes=120)
+    tasks = [*exam("E", DAY + timedelta(days=7)), late]
+    now = datetime(2026, 11, 18, 6, 0, tzinfo=UTC)
+    plan = plan_day(now, frame((14, 0), (17, 0)), (), tasks)
+    names = {t.id: t.title for t in tasks}
+    placed = sum((b.end - b.start).seconds // 60 for b in plan.blocks if names[b.task_id] == "E 1")
+    assert placed == 60
+
+
+def test_a_step_without_a_rank_comes_last() -> None:
+    whole, first, *others = exam("E", DAY + timedelta(days=7))
+    loose = replace(task("Sans rang", parent=whole.id), step_number=None)
+    assert steps_for(whole, [loose, *others, first], DAY) == [first]
+
+
 # ------------------------------------------------------- combien de seances
 @pytest.mark.parametrize(
     ("title", "count"),

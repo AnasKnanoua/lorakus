@@ -24,7 +24,7 @@ Lecture seule : rien n'est ecrit, et proposer une tache ne repond pas a son rapp
 """
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Final
@@ -63,6 +63,7 @@ class Suggestion:
     reason: str
     starts_at: datetime | None = None  # son premier bloc du plan ; None : pas dans le plan
     planned: str | None = None  # quand, en une phrase ; None : maintenant, ou pas de place
+    early: bool = False  # un examen dont la prochaine seance n'est pas pour aujourd'hui
 
     @property
     def group(self) -> uuid.UUID:
@@ -90,20 +91,31 @@ def _reason(task: TaskView, due: date | None, today: date, urgency: Urgency) -> 
 
 
 def rank(
-    now: datetime, tasks: Sequence[TaskView], agenda: Sequence[AgendaView], tz: ZoneInfo
+    now: datetime,
+    tasks: Sequence[TaskView],
+    agenda: Sequence[AgendaView],
+    tz: ZoneInfo,
+    planned: Collection[uuid.UUID] = (),
 ) -> list[Suggestion]:
-    """Les taches ouvertes a proposer, la premiere d'abord ; l'agenda va jusqu'aux echeances."""
+    """Les taches ouvertes a proposer, la premiere d'abord ; l'agenda va jusqu'aux echeances.
+    `planned` : celles du plan montre, qui peut etre celui de demain."""
     today = local_today(now, tz)
     by_id = {task.id: task for task in tasks}
     # Par tache entiere : sa premiere etape a faire, ou elle-meme si elle n'en a plus.
     chosen: dict[uuid.UUID, TaskView] = {}
+    early: set[uuid.UUID] = set()
     for candidate in candidates(tasks, today):
         chosen.setdefault(_group(candidate.task), candidate.task)
     for task in tasks:
-        # Un examen dont aucune seance n'est pour aujourd'hui : rien a commencer avant son jour.
+        # Un examen dont aucune seance n'est pour aujourd'hui : rien a commencer avant son jour,
+        # sauf si le plan montre la donne deja.
         waits = task.spread_from is not None and task.due_on is not None and today < task.due_on
-        if task.status == "open" and task.parent_id is None and not waits:
-            chosen.setdefault(task.id, task)
+        if task.status != "open" or task.parent_id is not None or task.id in chosen:
+            continue
+        if not waits or task.id in planned:
+            chosen[task.id] = task
+            if waits:
+                early.add(task.id)
     found: list[Suggestion] = []
     for ident, task in chosen.items():
         whole = by_id.get(ident, task)
@@ -111,12 +123,19 @@ def rank(
         urgency = (
             NORMAL
             if due is None
-            else assess(now, day_bounds(due, tz)[1], whole.estimate_minutes, agenda)
+            else assess(now, day_bounds(due, tz)[1], whole.minutes_left, agenda)
         )
-        found.append(Suggestion(task, whole, due, urgency, _reason(task, due, today, urgency)))
+        reason = _reason(task, due, today, urgency)
+        found.append(Suggestion(task, whole, due, urgency, reason, early=ident in early))
     # Un retard est critique et son jour est passe : il vient donc juste apres ce jour-ci.
     return sorted(
-        found, key=lambda s: (s.due_on != today, _RANK[s.urgency.level], s.due_on or date.max)
+        found,
+        key=lambda s: (
+            s.due_on != today,
+            s.due_on == today and s.whole.spread_from is not None,  # un devoir se rend d'abord
+            _RANK[s.urgency.level],
+            s.due_on or date.max,
+        ),
     )
 
 
@@ -195,7 +214,8 @@ async def ranked(session: AsyncSession, now: datetime) -> list[Suggestion]:
     last = max((t.due_on for t in tasks if t.due_on is not None), default=today)
     agenda = await agenda_for_days(session, today, max(1, (last - today).days + 1), tz)
     blocks = view.plan.blocks or (view.following.blocks if view.following is not None else ())
-    return follow(now, rank(now, tasks, agenda, tz), blocks, view.tasks, agenda, tz)
+    groups = {_group(view.tasks[str(block.task_id)]) for block in blocks}
+    return follow(now, rank(now, tasks, agenda, tz, groups), blocks, view.tasks, agenda, tz)
 
 
 async def suggest(

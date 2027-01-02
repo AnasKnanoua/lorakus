@@ -8,7 +8,7 @@ import json
 import uuid
 from collections.abc import Callable
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import test_homework_without_date
@@ -25,11 +25,12 @@ from test_today import DAY, at
 from lorakus.ai.testing import FakeReply
 from lorakus.core.planning import service as planning
 from lorakus.core.planning.models import Task
-from lorakus.core.planning.service import NewTask, add_task, complete_task, get_task
+from lorakus.core.planning.service import NewTask, add_task, complete_task, get_task, set_estimate
 from lorakus.core.signals.starts import work_left
 from lorakus_modules.academic.models import Assessment
 from lorakus_modules.academic.service import (
     TASKS,
+    AcademicError,
     NewAssessment,
     complete_assessment,
     reopen_assessment,
@@ -73,6 +74,32 @@ def steps() -> list[tuple[str, str]]:
     return list(seed(read))
 
 
+def minutes() -> list[int | None]:
+    async def read(session: Any, user: uuid.UUID) -> list[int | None]:
+        rows = await session.scalars(
+            select(Task).where(Task.parent_id.is_not(None)).order_by(Task.step_number)
+        )
+        return [row.estimate_minutes for row in rows]
+
+    return list(seed(read))
+
+
+def whole_id() -> str:
+    async def read(session: Any, user: uuid.UUID) -> uuid.UUID | None:
+        found: uuid.UUID | None = await session.scalar(
+            select(Task.id).where(Task.owner_module == "academic")
+        )
+        return found
+
+    return str(seed(read))
+
+
+def card_of(client: TestClient, conversation: str, tool: str, **arguments: Any) -> dict[str, Any]:
+    use_model(client, FakeReply("", tool_calls=((tool, arguments),)), "Voilà.")
+    [card] = of(send(client, conversation, "Change-le"), "card")
+    return cast(dict[str, Any], card)
+
+
 def first_day_of_the_task() -> tuple[date | None, int | None]:
     async def read(session: Any, user: uuid.UUID) -> tuple[date | None, int | None]:
         row = await session.scalar(select(Task).where(Task.owner_module == "academic"))
@@ -82,8 +109,8 @@ def first_day_of_the_task() -> tuple[date | None, int | None]:
     return found
 
 
-def change(**more: Any) -> None:
-    """Corrige la seule evaluation, comme la page, le 18 novembre."""
+def change(today: date = DAY, **more: Any) -> None:
+    """Corrige la seule evaluation, comme la page."""
 
     async def write(session: Any, user: uuid.UUID) -> None:
         row = await session.scalar(select(Assessment))
@@ -95,7 +122,7 @@ def change(**more: Any) -> None:
             "estimate_minutes": row.estimate_minutes,
         }
         new = NewAssessment(**(fields | more))
-        await update_assessment(session, user, row.id, new, today=DAY)
+        await update_assessment(session, user, row.id, new, today=today)
 
     seed(write)
 
@@ -109,7 +136,7 @@ def test_the_card_says_how_many_and_from_when(owner: TestClient, chat: Chat) -> 
         "Révisions : 4 séances, à partir du vendredi 20 novembre",
     ]
     assert steps() == [(f"Réviser Maths : Contrôle ({n} sur 4)", "open") for n in range(1, 5)]
-    assert first_day_of_the_task() == (DAY + timedelta(days=1), 240)
+    assert first_day_of_the_task() == (DAY + timedelta(days=1), None)
     # La page Cours ne dit pas une duree qu'il n'a pas donnee.
     assert opened(owner)[0]["estimate_minutes"] is None
 
@@ -186,7 +213,8 @@ def test_a_new_date_keeps_what_is_done(owner: TestClient, chat: Chat) -> None:
     chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
     finish("Réviser Maths : Contrôle (1 sur 4)")
     before, _ = first_day_of_the_task()
-    change(title="Contrôle 2")  # ni la date ni la duree : rien ne se redecale
+    # Ni la date ni la duree : rien ne se redecale, meme quatre jours plus tard.
+    change(DAY + timedelta(days=4), title="Contrôle 2")
     assert first_day_of_the_task()[0] == before
     assert steps()[0] == ("Réviser Maths : Contrôle 2 (1 sur 4)", "done")
     change(due_on=DAY + timedelta(days=20))
@@ -202,22 +230,136 @@ def test_a_new_date_keeps_what_is_done(owner: TestClient, chat: Chat) -> None:
 def test_a_date_moved_from_the_chat_moves_the_sessions(owner: TestClient, chat: Chat) -> None:
     """L'evenement arrive apres que la tache a change de date."""
     chat.note(course="Maths", kind="examen", title="Contrôle", due_on="2031-10-20")
-
-    async def ident(session: Any, user: uuid.UUID) -> uuid.UUID | None:
-        found: uuid.UUID | None = await session.scalar(
-            select(Task.id).where(Task.owner_module == "academic")
-        )
-        return found
-
-    arguments = {"task_id": str(seed(ident)), "due_on": "2031-10-30"}
-    provider = FakeReply("", tool_calls=(("assistant__move_task", arguments),))
-    use_model(owner, provider, "Voilà.")
-    [card] = of(send(owner, chat.conversation, "Décale-le"), "card")
+    card = card_of(
+        owner, chat.conversation, "assistant__move_task", task_id=whole_id(), due_on="2031-10-30"
+    )
+    assert "Révisions : réparties de nouveau, jusqu'à la veille" in card["summary"]
     assert confirm(owner, card) == 200
     assert first_day_of_the_task()[0] == date(2031, 10, 12)
     assert deliver_events() == (1, 0)
     assert first_day_of_the_task()[0] == date(2031, 10, 22)
     assert opened(owner)[0]["due_on"] == "2031-10-30"
+
+
+@pytest.mark.parametrize("first", ["date", "duration"])
+@pytest.mark.parametrize("kind", ["examen", "devoir"])
+def test_a_date_and_a_duration_said_together_are_both_kept(
+    owner: TestClient, chat: Chat, kind: str, first: str
+) -> None:
+    """Deux cartes confirmees avant que Cours n'en entende parler : chaque evenement ne change que
+    ce qu'il annonce, dans les deux ordres."""
+    chat.note(course="Maths", kind=kind, title="Contrôle", due_on="2031-10-20")
+    whole = whole_id()
+    wanted: dict[str, tuple[str, dict[str, Any]]] = {
+        "date": ("assistant__move_task", {"due_on": "2031-10-30"}),
+        "duration": ("assistant__set_estimate", {"minutes": 600, "estimate_by": "utilisateur"}),
+    }
+    for name in (first, *(wanted.keys() - {first})):
+        tool, arguments = wanted[name]
+        card = card_of(owner, chat.conversation, tool, task_id=whole, **arguments)
+        assert confirm(owner, card) == 200
+    assert deliver_events() == (2, 0)
+    [mine] = opened(owner)
+    assert (mine["due_on"], mine["estimate_minutes"]) == ("2031-10-30", 600)
+    [task] = tasks(owner, whole=True)
+    assert (str(task["due_on"]), task["estimate"]) == ("2031-10-30", 600)
+    assert len(steps()) == (10 if kind == "examen" else 0)
+    if kind == "examen":
+        assert first_day_of_the_task()[0] == date(2031, 10, 10)
+
+
+def test_without_room_the_new_date_still_counts(
+    owner: TestClient, chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Trop de taches ouvertes pour de nouvelles seances : la date changee dans le chat reste."""
+    chat.note(course="Maths", kind="examen", title="Partiel")
+    card = card_of(
+        owner, chat.conversation, "assistant__move_task", task_id=whole_id(), due_on="2031-10-30"
+    )
+    assert "Si c'est un examen : des séances de révision, jusqu'à la veille" in card["summary"]
+    assert confirm(owner, card) == 200
+    monkeypatch.setattr(planning, "MAX_OPEN_TASKS", 3)
+    assert deliver_events() == (1, 0)
+    assert opened(owner)[0]["due_on"] == "2031-10-30"
+    assert steps() == []
+    monkeypatch.undo()
+    change(title="Partiel 1")  # la prochaine modification les pose
+    assert len(steps()) == 8
+
+
+def test_a_duration_given_to_one_session_is_kept(owner: TestClient, chat: Chat) -> None:
+    chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
+
+    async def give(session: Any, user: uuid.UUID) -> None:
+        ident = await session.scalar(select(Task.id).where(Task.step_number == 1))
+        await set_estimate(session, user, ident, 90, "user")
+
+    seed(give)
+    change(title="Contrôle 2")
+    assert minutes() == [90, 60, 60, 60]
+
+
+def test_the_evening_shows_the_session_of_tomorrow(owner: TestClient, chat: Chat) -> None:
+    """« Quoi faire ? » le soir suit le plan de demain, avec une seance absente d'aujourd'hui."""
+    chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
+    eve = DAY + timedelta(days=1)
+    set_now(owner, at(9, 0, eve))
+    asked = owner.get("/api/v1/planning/next")
+    assert asked.status_code == 200, asked.text
+    evening = at(23, 30, eve)
+    set_now(owner, evening)
+    later = owner.get("/api/v1/planning/next")
+    assert later.status_code == 200, later.text
+    assert [s["title"] for s in later.json()] == ["Réviser Maths : Contrôle (1 sur 4)"]
+    assert "demain" in later.json()[0]["planned"]
+
+
+def test_nothing_to_start_before_its_day(owner: TestClient, chat: Chat) -> None:
+    """L'examen d'apres-demain en huit n'est pas une chose a commencer maintenant."""
+    chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(20))
+    set_now(owner, at(9))
+    assert owner.get("/api/v1/planning/next").json() == []
+
+
+def test_two_exams_one_already_cut(owner: TestClient, chat: Chat) -> None:
+    """La carte nomme celui qui recoit des seances."""
+    chat.note(course="Maths", kind="examen", title="Partiel", count=2)
+
+    async def cut(session: Any, user: uuid.UUID) -> None:
+        whole = await session.scalar(select(Task.id).where(Task.title == "Maths : Partiel 1"))
+        await add_task(
+            session, user, NewTask("Chapitre 1", None, 45, parent_id=whole, step_number=1)
+        )
+
+    seed(cut)
+    lines = chat.note(course="Maths", kind="examen", title="Partiel", count=2, due_on=on(20))
+    assert "Révisions pour « Partiel 2 » : 8 séances, à partir du lundi 23 novembre" in lines
+    assert sum("Réviser" in t["title"] for t in tasks(owner)) == 8
+
+
+def test_a_card_whose_sessions_changed_is_refused(owner: TestClient, chat: Chat) -> None:
+    """Ce que la carte annonce est ce qui est fait, sinon rien."""
+    chat.note(course="Maths", kind="examen", title="Contrôle")
+    card = chat.card(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
+    assert "4 séances" in card["summary"]
+    change(estimate_minutes=600)
+    assert confirm(owner, card) != 200
+    assert opened(owner)[0]["due_on"] is None and steps() == []
+
+
+def test_every_session_is_read_beyond_the_limit(
+    owner: TestClient, chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La liste est coupee : ni les seances ni les taches sans date n'en disparaissent."""
+    chat.note(course="Maths", kind="examen", title="Partiel", due_on=on(20))
+
+    async def more(session: Any, user: uuid.UUID) -> list[str]:
+        await add_task(session, user, NewTask("Ranger"))
+        monkeypatch.setattr(planning, "MAX_LIST", 2)
+        return [t.title for t in await planning.list_tasks(session, "open", 2)]
+
+    found = seed(more)
+    assert found[:2] == ["Maths : Partiel", "Ranger"] and len(found) == 10
 
 
 def test_another_duration_changes_the_number(owner: TestClient, chat: Chat) -> None:
@@ -232,18 +374,24 @@ def test_another_duration_changes_the_number(owner: TestClient, chat: Chat) -> N
     assert first_day_of_the_task() == (DAY + timedelta(days=14), 150)
     change(estimate_minutes=360)
     assert [state for _, state in steps()] == ["done", *["open"] * 5]
-    change(estimate_minutes=30)  # moins que ce qui est fait : le fait reste
-    assert [state for _, state in steps()] == ["done"]
+    finish("Réviser Maths : Contrôle (2 sur 6)")
+    change(estimate_minutes=30)  # moins que ce qui est fait : le fait reste, sa duree aussi
+    assert [state for _, state in steps()] == ["done", "done"]
+    assert minutes() == [60, 60]
 
 
 def test_no_longer_an_exam_has_no_sessions(owner: TestClient, chat: Chat) -> None:
     chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
-    finish("Réviser Maths : Contrôle (1 sur 4)")
     change(kind="assignment")
     assert steps() == [] and first_day_of_the_task() == (None, None)
     assert plan(owner, DAY) == ["Maths : Contrôle"]  # de nouveau une tache ordinaire
     change(kind="exam")
     assert len(steps()) == 4
+    # Une seance faite : un choix touche par erreur n'efface pas ce travail.
+    finish("Réviser Maths : Contrôle (1 sur 4)")
+    with pytest.raises(AcademicError, match="déjà révisé"):
+        change(kind="assignment")
+    assert [state for _, state in steps()] == ["done", "open", "open", "open"]
 
 
 def test_the_date_said_later_places_them(owner: TestClient, chat: Chat) -> None:
@@ -325,3 +473,27 @@ def test_the_open_task_limit_still_holds(
     card = chat.card(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
     assert confirm(owner, card) != 200
     assert opened(owner) == [] and tasks(owner) == []  # tout ou rien
+
+
+def test_on_the_day_homework_comes_before_the_exam(owner: TestClient, chat: Chat) -> None:
+    """Une seance qui reste le jour de l'examen passe apres ce qui est a rendre ce jour-la, meme
+    plus long."""
+    chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
+    chat.note(course="Anglais", title="DM", estimate_minutes=180, due_on=on(9))
+    day = DAY + timedelta(days=9)
+    assert plan(owner, day) == ["Anglais : DM", "Réviser Maths : Contrôle (1 sur 4)"]
+    titles = [s["title"] for s in owner.get("/api/v1/planning/next").json()]
+    assert titles == ["Anglais : DM", "Réviser Maths : Contrôle (1 sur 4)"]
+
+
+def test_the_urgency_counts_what_is_left(owner: TestClient, chat: Chat) -> None:
+    """Sept seances faites sur huit : une heure reste, pas huit."""
+    chat.note(course="Maths", kind="examen", title="Partiel", estimate_minutes=480, due_on=on(20))
+    for n in range(1, 8):
+        finish(f"Réviser Maths : Partiel ({n} sur 8)")
+
+    async def read(session: Any, user: uuid.UUID) -> int | None:
+        whole = await session.scalar(select(Task.id).where(Task.owner_module == "academic"))
+        return (await get_task(session, whole)).minutes_left
+
+    assert seed(read) == 60

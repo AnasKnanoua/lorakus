@@ -113,7 +113,7 @@ def _facts(context: TaskUrgency, now: datetime) -> dict[str, Any]:
         )
     if urgency.free_minutes is not None and not urgency.overdue:
         line["temps libre avant l'échéance"] = duration(max(urgency.free_minutes, 0))
-    latest = latest_start(now, context.due_end, task.estimate_minutes, context.agenda)
+    latest = latest_start(now, context.due_end, task.minutes_left, context.agenda)
     if latest is not None:
         line["commencer au plus tard"] = _clock(latest, tz, context.today)
     return line

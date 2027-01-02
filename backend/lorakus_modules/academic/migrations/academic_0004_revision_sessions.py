@@ -7,8 +7,7 @@ Create Date: 2027-01-02
 `acad_assessments.sessions` dit d'ou viennent les seances d'un examen :
 - nul : aucune (un devoir, un examen sans date, passe, ou note avant cette version) ;
 - auto : posees par Lorakus, il les tient a jour ;
-- own : l'utilisateur avait deja decoupe sa tache ; ses etapes sont gardees, seulement reparties ;
-- off : il les a retirees ; elles ne reviennent pas.
+- own : l'utilisateur avait deja decoupe sa tache ; ses etapes sont gardees, seulement reparties.
 
 Les seances sont des etapes de la tache, dans le planning. Aucune donnee ne change ici.
 """
@@ -32,7 +31,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         "sessions",
         "acad_assessments",
-        "sessions IS NULL OR sessions IN ('auto', 'own', 'off')",
+        "sessions IS NULL OR sessions IN ('auto', 'own')",
         schema="lorakus",
     )
 

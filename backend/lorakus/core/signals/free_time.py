@@ -259,6 +259,8 @@ async def choose(
     order = await ranked(session, now)
     if not order:
         return "nothing"
+    # La seance d'un autre jour n'est pas proposee en avance (D-AQ).
+    order = [s for s in order if not s.early]
     found = next((s for s in order if s.group not in past.known | begun.keys()), None)
     if found is None:
         return "nothing"

@@ -333,6 +333,16 @@ async def _move_summary(call: ToolCall, args: MoveIn) -> str:
     if reminder is not None:
         lines.append(reminder)
     lines += await _steps_lines(call, task, args.due_on)
+    if args.due_on > today and task.spread_from is not None:
+        lines.append("Révisions : réparties de nouveau, jusqu'à la veille")
+    elif (
+        args.due_on > today
+        and task.owner_module == STUDIES
+        and task.subtasks == 0
+        and (task.due_on is None or task.due_on <= today)
+    ):
+        # Le chat ne sait pas si c'est un examen : la tache ne le dit pas.
+        lines.append("Si c'est un examen : des séances de révision, jusqu'à la veille")
     return "\n".join(lines)
 
 
