@@ -95,7 +95,7 @@ def test_scenario_1_what_to_do_today_goes_through_the_sergent(
     assert len(requests(provider)) == 1
     system = requests(provider)[0].system
     assert "<rapports>" in system
-    said = "Rien de daté pour aujourd'hui. Plan proposé : 4 h de travail. Tâches : 1 en retard."
+    said = "Aucun rendu prévu aujourd'hui. Plan proposé : 4 h de travail. Tâches : 1 en retard."
     assert f"- [Sergent] {said}" in system
     for line in (
         "Ta journée : travail de 14:00 à 22:00, pauses : 19:00 - 19:45 "
