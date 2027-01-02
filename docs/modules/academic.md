@@ -100,7 +100,7 @@ Les tâches sont dans `core_tasks` (Core, `owner_module = 'academic'`). Export �
 ## Migration `academic_0004` (D-AQ), avec `0025_core_task_spread`
 
 - Une colonne facultative dans chaque table. Aucune donnée ne change : un examen déjà noté reçoit ses séances à sa prochaine modification.
-- **Retour de l'ancien code sur ce schéma** (`make rollback`) : @@ROLLBACK@@
+- **Retour de l'ancien code sur ce schéma** (`make rollback`) : essayé avec le code de la PR 208 sur ce schéma. Lire, modifier, terminer et rouvrir un examen marchent. Les séances deviennent des étapes ordinaires : Ma journée peut alors les proposer toutes le même jour. Rien n'est perdu.
 - **Descente** (jamais lancée par un déploiement) : les colonnes partent, les séances restent des étapes ordinaires.
 
 ## Page `/academic`

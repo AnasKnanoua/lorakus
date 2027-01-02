@@ -209,6 +209,25 @@ async def emit(session: AsyncSession, user_id: uuid.UUID, module: str, draft: Si
     return inserted is not None
 
 
+async def reword(session: AsyncSession, module: str, draft: SignalDraft) -> bool:
+    """Met a jour le texte d'un signal encore vivant, quand ce qu'il compte a change (D-AQ). Rien
+    d'autre ne bouge : ni la decision, ni l'heure, ni une carte fermee. True s'il a change."""
+    values = _checked(module, draft)
+    words = {name: values[name] for name in ("title", "body", "firm_body", "facts")}
+    result = await session.execute(
+        update(SignalRow)
+        .where(
+            SignalRow.module == module,
+            SignalRow.dedup_key == values["dedup_key"],
+            SignalRow.status.in_(("active", "done")),
+            or_(SignalRow.title != words["title"], SignalRow.body != words["body"]),
+        )
+        .values(**words)
+        .returning(SignalRow.id)
+    )
+    return result.first() is not None
+
+
 async def withdraw(session: AsyncSession, module: str, dedup_key: str, reason: str) -> bool:
     """Retire une cause qui n'en est plus une (tache commencee, terminee...) : plus de
     decision, et sa carte disparait. True si un signal encore vivant a ete retire."""
