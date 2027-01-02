@@ -95,11 +95,12 @@ def test_scenario_1_what_to_do_today_goes_through_the_sergent(
     assert len(requests(provider)) == 1
     system = requests(provider)[0].system
     assert "<rapports>" in system
-    assert "- [Sergent] Plan proposé : 4 h de travail. Tâches : 1 en retard." in system
+    said = "Rien de daté pour aujourd'hui. Plan proposé : 4 h de travail. Tâches : 1 en retard."
+    assert f"- [Sergent] {said}" in system
     for line in (
         "Ta journée : travail de 14:00 à 22:00, pauses : 19:00 - 19:45 "
         "(mesuré, source : Ta journée, telle que tu l'as dite)",
-        "En retard : Rapport de stage, pour le lundi 16 novembre 2026 (il y a 2 jours) "
+        "En retard : Rapport de stage (lundi 16 novembre, il y a 2 jours) "
         "(mesuré, source : Tâche « Rapport de stage »)",
         "14:00 - 15:00 : travailler sur Rapport de stage "
         "(estimé, source : Plan calculé par Lorakus (règles))",

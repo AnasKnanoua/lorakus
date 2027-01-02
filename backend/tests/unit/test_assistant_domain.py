@@ -128,6 +128,7 @@ def test_the_names_of_the_tools_fields_stay_with_the_tools() -> None:
     now = datetime(2026, 11, 14, 9, 0, tzinfo=UTC)
     prompt = system_prompt("L", now, "Europe/Paris", tools=True)
     described = {tool.name: tool.description for tool in (*DAY_TOOLS, *TASK_TOOLS)}
+    assert "sans réciter les cartes" in prompt
     for name in ("date_a_preciser", "non_montres"):
         assert name not in prompt
         assert name in described["assistant.plan_today"]

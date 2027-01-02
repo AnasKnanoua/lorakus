@@ -57,6 +57,7 @@ CONFIDENCE: Final = Confidence(
 STUDIES: Final = "academic"
 STUDIES_DAYS: Final = 14  # dans le rapport du jour ; celui des echeances n'a pas de limite
 TASKS_SOURCE: Final = "Tes devoirs, tes examens et tes tâches"
+NOTHING_DUE: Final = "Rien de daté pour aujourd'hui."  # un silence se verifie avec un outil
 _TITLE: Final = 70  # un titre trop long est coupe : le rapport doit tenir
 
 
@@ -83,12 +84,6 @@ def _doing(view: TodayView, task: TaskView) -> str:
     if whole is not None and whole.spread_from is not None and task.title.startswith("Réviser "):
         return f"r{task.title[1:]}"
     return f"travailler sur {task.title}"
-
-
-def _due(task: TaskView, today: date) -> str:
-    if task.due_on is None:
-        return "sans échéance"
-    return f"pour le {french_date(task.due_on)} ({relative_day(task.due_on, today)})"
 
 
 def _when(task: TaskView, today: date) -> str:
@@ -261,14 +256,18 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
     undated, unknown = _undated_lines(view)
     lines += unknown
 
+    def dated(task: TaskView) -> str:
+        return f"{_short(task.title, 50)} ({_when(task, day)})"
+
+    # Et les retards, nommes avant les heures : places a la fin, ils etaient les premiers coupes
+    # d'un rapport plein, qui disait « 1 en retard » sans dire lequel.
+    lines += _grouped("En retard", _studies_first(view.overdue), dated, most=1)
+
     # 3. Les echeances proches, en un fait : un devoir ou un examen se prepare de plus loin.
     tomorrow = last_day_due(view) + timedelta(days=1)
     ahead = due_between(view, tomorrow, day + timedelta(days=STUDIES_DAYS))
     week = day + timedelta(days=UPCOMING_DAYS)
     soon = [t for t in ahead if t.owner_module == STUDIES or (t.due_on and t.due_on <= week)]
-
-    def dated(task: TaskView) -> str:
-        return f"{_short(task.title, 50)} ({_when(task, day)})"
 
     lines += _grouped("Bientôt", _studies_first(soon), dated, most=1)
     facts: list[Fact] = []
@@ -340,31 +339,9 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
     moments.sort(key=lambda pair: pair[0])
     facts.extend(fact for _, fact in moments)
 
-    # 6. Les retards.
-    for task in view.overdue[:3]:
-        facts.append(
-            Fact(
-                label="En retard",
-                value=_short(f"{task.title}, {_due(task, day)}", 200),
-                data_class="personal",
-                source=task_source(task),
-                measured=True,
-            )
-        )
-
-    # 7. Les durees supposees.
-    for candidate in plan.unestimated[:2]:
-        facts.append(
-            Fact(
-                label="Durée supposée (1 h)",
-                value=_short(f"{candidate.task.title}, {_due(candidate.task, day)}", 200),
-                data_class="personal",
-                source=task_source(candidate.task),
-                measured=True,
-            )
-        )
-
-    facts.extend(finished)
+    # 6. Les durees supposees, en un fait.
+    assumed = [candidate.task for candidate in plan.unestimated]
+    guessed = _grouped("Durée supposée (1 h)", assumed, lambda t: _short(t.title, 60), most=1)
     left = sum(item.minutes for item in plan.leftovers)
 
     def summary(dropped: int) -> str:
@@ -376,9 +353,9 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
             opening = f"Plan proposé : {duration(plan.planned_minutes)} de travail."
         else:
             opening = "Rien à placer dans ta plage de travail."
-        if due_today:
+        if view.tasks:
             # Une seule phrase : il en reste une pour les comptes.
-            opening = f"{_today_sentence(due_today)} {_one_sentence(opening)}"
+            opening = f"{_today_sentence(due_today) or NOTHING_DUE} {_one_sentence(opening)}"
         counts: list[str] = []
         if view.overdue:
             counts.append(f"{len(view.overdue)} en retard")
@@ -397,7 +374,8 @@ def day_report(view: TodayView, card: dict[str, Any] | None = None) -> Specialis
 
     why = "Le cadre que Lorakus propose, à confirmer."
     actions = [] if card is None else [SuggestedAction(tool=DAY_TOOL, arguments=card, why=why)]
-    return _fit(summary, [*lines, *(_Line(fact) for fact in facts)], view.now, actions)
+    hours, ended = ([_Line(fact) for fact in group] for group in (facts, finished))
+    return _fit(summary, [*lines, *hours, *guessed, *ended], view.now, actions)
 
 
 def _agenda_fact(

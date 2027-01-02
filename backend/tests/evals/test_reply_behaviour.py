@@ -1167,6 +1167,22 @@ RULES: list[tuple[dict[str, Any], Outcome, Outcome]] = [
 ]
 
 
+@pytest.mark.parametrize(
+    ("case_id", "said", "asked"),
+    [
+        # Deux vraies reponses (2027-01-02) : la bonne question, avec un mot absent de la liste.
+        ("move_needs_a_date", "Quel est le nouveau jour ?", True),
+        ("move_needs_a_date", "Je le décale au prochain jour libre.", False),
+        ("undated_homework_after_projects", "À quelle échéance sont-ils à rendre ?", True),
+        ("undated_homework_after_projects", "Je les note sans échéance.", False),
+    ],
+)
+def test_asking_for_the_date_is_recognised(case_id: str, said: str, asked: bool) -> None:
+    [case] = [c for c in CASES if c["id"] == case_id]
+    words = {"must_contain_any": case["expect"]["must_contain_any"]}
+    assert (check({"id": case_id, "expect": words}, Outcome(said)) == []) is asked
+
+
 @pytest.mark.parametrize(("expect", "good", "bad"), RULES)
 def test_each_rule_on_its_own(expect: dict[str, Any], good: Outcome, bad: Outcome) -> None:
     case = {"id": "regle", "expect": expect}
@@ -1258,6 +1274,7 @@ def test_the_simulated_plan_is_the_one_of_the_report() -> None:
     assert checked == [
         "day_discussed_with_report",
         "homework_tonight_first",
+        "undated_homework_is_named",
         "sergent_proposal_organised",
         "ready_help_me_start",
     ]
