@@ -28,6 +28,7 @@ async def export_academic(context: DataExportContext) -> dict[str, Any]:
                 "due_on": a.due_on,
                 "weight": a.weight,
                 "estimate_minutes": a.estimate_minutes,
+                "sessions": a.sessions,
                 "status": a.status,
                 "source": a.source_ref,
                 "created_at": a.created_at,

@@ -84,7 +84,7 @@ def _reason(task: TaskView, due: date | None, today: date, urgency: Urgency) -> 
         text = f"À rendre {relative_day(due, today)} ({french_date(due)})."
         if urgency.level == "critical":
             text += " Le temps commence à manquer."
-    if task.subtasks > 0 and task.open_subtasks == 0:
+    if task.subtasks > 0 and task.open_subtasks == 0 and task.spread_from is None:
         text += " Toutes ses étapes sont faites : il reste à la terminer."
     return text
 
@@ -100,7 +100,9 @@ def rank(
     for candidate in candidates(tasks, today):
         chosen.setdefault(_group(candidate.task), candidate.task)
     for task in tasks:
-        if task.status == "open" and task.parent_id is None:
+        # Un examen dont aucune seance n'est pour aujourd'hui : rien a commencer avant son jour.
+        waits = task.spread_from is not None and task.due_on is not None and today < task.due_on
+        if task.status == "open" and task.parent_id is None and not waits:
             chosen.setdefault(task.id, task)
     found: list[Suggestion] = []
     for ident, task in chosen.items():

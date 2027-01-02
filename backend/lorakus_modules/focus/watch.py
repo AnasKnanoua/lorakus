@@ -60,7 +60,10 @@ SOURCES: Final = {"academic": "Cours", "projects": "Projets"}
 
 
 def started(task: TaskView) -> bool:
-    """Une etape au moins est terminee : la tache est commencee."""
+    """Une etape au moins est terminee : la tache est commencee. Des seances de revision, non :
+    l'examen approche toujours, il se rappelle tant qu'il en reste."""
+    if task.spread_from is not None and task.open_subtasks:
+        return False
     return task.subtasks > task.open_subtasks
 
 

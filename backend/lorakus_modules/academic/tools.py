@@ -31,6 +31,7 @@ from lorakus.core.account.clock import local_today
 from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.service import MAX_ESTIMATE_MINUTES
+from lorakus.core.planning.spread import first_day, slots
 from lorakus.core.tools.inert import inert
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
 from lorakus_modules.academic.models import Course
@@ -54,11 +55,13 @@ from lorakus_modules.academic.service import (
     find_course,
     find_open_duplicate,
     give_date,
+    is_cut,
     numbered_titles,
     same_name,
     task_title,
     undated,
 )
+from lorakus_modules.academic.sessions import minutes_of
 
 KindFr = Literal["devoir", "examen"]
 KIND: Final[dict[str, Literal["assignment", "exam"]]] = {"devoir": "assignment", "examen": "exam"}
@@ -100,7 +103,7 @@ class AddAssessmentIn(BaseModel):
         default=None,
         min_length=1,
         max_length=MAX_TITLE_CHARS,
-        description="Intitulé court, sans le nom du cours (ex. « TP 2 », « Partiel ») ; "
+        description="Intitulé court, sans le nom du cours (ex. « TP 2 », « Quiz », « Partiel ») ; "
         "absent si l'utilisateur n'en donne pas. S'il en a déjà un du même nom et que c'en est un "
         "autre : ce qui les distingue.",
     )
@@ -213,6 +216,28 @@ async def _receiving(
     return [found[wanted] for wanted in sorted(shown)]
 
 
+async def _sessions_line(
+    call: ToolCall,
+    args: AddAssessmentIn,
+    receiving: Sequence[AssessmentView],
+    today: date,
+    due_on: date,
+) -> list[str]:
+    """Ce que le clic ajoute au plan (D-AQ) : combien de seances, et des quand."""
+    if due_on <= today or any([await is_cut(call.session, view) for view in receiving]):
+        return []
+    known = [args.estimate_minutes or view.estimate_minutes for view in receiving]
+    given = known or [args.estimate_minutes] * len(args.titles)
+    counts = [len(minutes_of(t, m)) for t, m in zip(args.titles, given, strict=True)]
+    first = min(slots(first_day(due_on, n, 0, today), due_on, n)[0] for n in counts)
+    near = {0: "d'aujourd'hui", 1: "de demain"}.get((first - today).days)
+    when = near or f"du {french_date(first).rsplit(' ', 1)[0]}"
+    size = "séance" if max(counts) == 1 else "séances"
+    many = str(min(counts)) if len(set(counts)) == 1 else f"{min(counts)} à {max(counts)}"
+    each = " chacun" if len(counts) > 1 else ""
+    return [f"Révisions : {many} {size}{each}, à partir {when}"]
+
+
 async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
     today = local_today(call.ports.clock(), await user_timezone(call.session))
     others: list[AssessmentView] = []
@@ -278,6 +303,8 @@ async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
         by = " (estimation de Lorakus)" if args.estimate_by == "lorakus" else ""
         each = " chacun" if many else ""
         lines.append(f"Durée estimée : {duration(args.estimate_minutes)}{each}{by}")
+    if exam and args.due_on is not None:
+        lines += await _sessions_line(call, args, receiving, today, args.due_on)
     if weight is not None:
         lines.append(f"Coefficient : {format_weight(weight)}")
     if others:
@@ -290,6 +317,7 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
     """Apres le clic : la date des devoirs qui l'attendaient ; sinon le cours s'il manque, puis les
     evaluations et leurs taches."""
     source = "assistant" if args.estimate_by == "lorakus" else "user"
+    today = local_today(call.ports.clock(), await user_timezone(call.session))
     try:
         if not args.titles:  # une carte d'avant cette version
             raise AcademicError("Cette carte n'est plus valable : redemande-la.")
@@ -305,6 +333,7 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
                     weight=_weight(args.weight),
                     estimate_minutes=args.estimate_minutes,
                     estimate_source=source,
+                    today=today,
                 )
             return {"message": "Date enregistrée.", "id": str(receiving[0].id)}
         if name is not None and course is None:
@@ -317,6 +346,7 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
                 _new(args, title),
                 source_ref=call.origin,
                 estimate_source=source,
+                today=today,
             )
             for title in args.titles
         ]

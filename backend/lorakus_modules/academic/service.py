@@ -31,6 +31,8 @@ from typing import Final, Literal
 from sqlalchemy import Text, cast, delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lorakus.core.account.clock import local_today
+from lorakus.core.account.service import user_timezone
 from lorakus.core.identity.service import audit
 from lorakus.core.planning.groups import TaskGroup
 from lorakus.core.planning.service import (
@@ -42,7 +44,9 @@ from lorakus.core.planning.service import (
     TaskLimitError,
     clean_line,
 )
+from lorakus.core.planning.spread import first_day
 from lorakus_modules.academic.models import Assessment, Course
+from lorakus_modules.academic.sessions import minutes_of, titles_of
 
 MODULE_ID: Final = "academic"
 TASKS: Final = ModuleTasks(MODULE_ID)
@@ -125,6 +129,7 @@ class AssessmentView:
     status: str
     created_at: datetime
     completed_at: datetime | None
+    sessions: str | None = None  # d'ou viennent ses seances de revision (academic_0004)
 
     def overdue(self, today: date) -> bool:
         """En retard : ouverte, et son jour d'echeance est passe (pas « aujourd'hui »)."""
@@ -241,6 +246,7 @@ def _view(row: Assessment, course_name: str | None) -> AssessmentView:
         status=row.status,
         created_at=row.created_at,
         completed_at=row.completed_at,
+        sessions=row.sessions,
     )
 
 
@@ -411,22 +417,74 @@ async def _sync_task(
     session: AsyncSession,
     row: Assessment,
     course_name: str | None,
+    today: date | None = None,
     estimate_source: EstimateSource = "user",
+    *,
+    moved: bool = False,
 ) -> None:
+    """La tache de l'evaluation dit la meme chose qu'elle, seances de revision comprises. `today` :
+    le jour local ; absent, celui de l'horloge. `moved` : sa tache a deja change de date."""
+    if today is None:
+        today = local_today(datetime.now(UTC), await user_timezone(session))
+    ref = str(row.id)
+    before = await TASKS.get(session, ref)
+    steps = await TASKS.steps(session, ref)
+    was = row.sessions
+    row.sessions = _sessions(row, bool(steps), today)
+    planned = minutes_of(row.title, row.estimate_minutes) if row.sessions == "auto" else []
+    title = task_title(course_name, row.title)
+    minutes, source = row.estimate_minutes, estimate_source
+    if minutes is None and planned:
+        minutes, source = sum(planned), "assistant"
     try:
         await TASKS.upsert(
             session,
             row.user_id,
-            str(row.id),
-            task_title(course_name, row.title),
+            ref,
+            title,
             due_on=row.due_on,
-            estimate_minutes=row.estimate_minutes,
-            estimate_source=estimate_source,
+            estimate_minutes=minutes,
+            estimate_source=source,
         )
+        if planned or was == "auto":
+            names = titles_of(title, len(planned))
+            await TASKS.set_steps(session, row.user_id, ref, list(zip(names, planned, strict=True)))
     except TaskLimitError:
         raise AcademicError(
             "Tu as trop de tâches ouvertes : termines-en avant d'ajouter une évaluation."
         ) from None
+    if row.sessions not in ("auto", "own"):
+        if was is not None:
+            await TASKS.spread(session, ref, None)
+        return
+    now = await TASKS.steps(session, ref)
+    settled = (
+        not moved
+        and before is not None
+        and before.spread_from is not None
+        and before.due_on == row.due_on
+        and len(now) == len(steps)
+    )
+    if row.due_on is not None and not settled:
+        done = sum(step.status == "done" for step in now)
+        await TASKS.spread(session, ref, first_day(row.due_on, len(now), done, today))
+
+
+async def is_cut(session: AsyncSession, view: AssessmentView) -> bool:
+    """Lorakus n'y posera pas de seances : l'utilisateur a decoupe sa tache, ou les a retirees."""
+    if view.sessions is not None:
+        return view.sessions != "auto"
+    return bool(await TASKS.steps(session, str(view.id)))
+
+
+def _sessions(row: Assessment, cut: bool, today: date) -> str | None:
+    """D'ou viennent les seances de cette evaluation (voir academic_0004). `cut` : sa tache a deja
+    des etapes. Un examen du jour meme ou passe n'en recoit pas ; celles qu'il a restent."""
+    if row.kind != "exam":
+        return None
+    if row.sessions is not None or row.due_on is None or row.due_on <= today:
+        return row.sessions
+    return "own" if cut else "auto"
 
 
 async def _check_room(session: AsyncSession) -> None:
@@ -463,6 +521,7 @@ async def add_assessment(
     source_ref: str | None = None,
     ip: str | None = None,
     estimate_source: EstimateSource = "user",
+    today: date | None = None,
 ) -> AssessmentView:
     """Cree une evaluation, avec ou sans cours, et sa tache. Jamais deux ouvertes identiques.
 
@@ -489,7 +548,7 @@ async def add_assessment(
     session.add(row)
     await session.flush()
     await session.refresh(row)
-    await _sync_task(session, row, course_name, estimate_source)
+    await _sync_task(session, row, course_name, today, estimate_source)
     await audit(
         session, user_id, "academic.assessment_add", "success", ip, {"assessment_id": str(row.id)}
     )
@@ -500,8 +559,11 @@ async def _locked(session: AsyncSession, assessment_id: uuid.UUID) -> tuple[Asse
     row = await session.get(Assessment, assessment_id, with_for_update=True)
     if row is None:
         raise AssessmentNotFoundError(assessment_id)
-    name = await session.scalar(select(Course.name).where(Course.id == row.course_id))
-    return row, name
+    return row, await _course_name(session, row)
+
+
+async def _course_name(session: AsyncSession, row: Assessment) -> str | None:
+    return await session.scalar(select(Course.name).where(Course.id == row.course_id))
 
 
 async def update_assessment(
@@ -513,6 +575,7 @@ async def update_assessment(
     *,
     course: InCourse | None = None,
     estimate_source: EstimateSource = "user",
+    today: date | None = None,
 ) -> AssessmentView:
     """Corrige une evaluation ouverte ; sa tache suit (titre, echeance, duree).
 
@@ -545,7 +608,7 @@ async def update_assessment(
     row.updated_at = datetime.now(UTC)
     await session.flush()
     await session.refresh(row)
-    await _sync_task(session, row, course_name, estimate_source)
+    await _sync_task(session, row, course_name, today, estimate_source)
     await audit(
         session,
         user_id,
@@ -566,6 +629,7 @@ async def give_date(
     weight: Decimal | None = None,
     estimate_minutes: int | None = None,
     estimate_source: EstimateSource = "user",
+    today: date | None = None,
 ) -> AssessmentView:
     """Donne sa date a une evaluation notee sans ; sa duree et son coefficient aussi, s'ils sont
     dits en meme temps. Refuse si elle en a deja une : ce n'est plus ce que la carte montrait."""
@@ -580,7 +644,7 @@ async def give_date(
         estimate_minutes=estimate_minutes or row.estimate_minutes,
     )
     return await update_assessment(
-        session, user_id, assessment_id, new, estimate_source=estimate_source
+        session, user_id, assessment_id, new, estimate_source=estimate_source, today=today
     )
 
 
@@ -728,6 +792,7 @@ async def on_task_moved(session: AsyncSession, owner_ref: str) -> bool:
     row.due_on = task.due_on
     row.updated_at = datetime.now(UTC)
     await session.flush()
+    await _sync_task(session, row, await _course_name(session, row), moved=True)
     return True
 
 
@@ -748,4 +813,5 @@ async def on_task_estimated(session: AsyncSession, owner_ref: str) -> bool:
     row.estimate_minutes = task.estimate_minutes
     row.updated_at = datetime.now(UTC)
     await session.flush()
+    await _sync_task(session, row, await _course_name(session, row))
     return True
