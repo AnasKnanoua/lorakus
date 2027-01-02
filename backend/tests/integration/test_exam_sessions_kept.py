@@ -40,6 +40,8 @@ from lorakus.core.planning.models import Task
 from lorakus.core.planning.service import NewTask, add_task
 from lorakus.core.signals.dispatch import dispatch_due
 from lorakus.core.signals.models import PLANNED_START, SignalRow
+from lorakus.core.signals.policy import REVISION_START
+from lorakus.core.signals.starts import planned_until
 from lorakus_modules.academic.models import Assessment
 from lorakus_modules.academic.service import TASKS, list_assessments, plan_sessions, revisions
 from lorakus_modules.academic.watch import announce_all, equip_all
@@ -553,6 +555,23 @@ def test_an_hour_that_falls_gives_the_first_day_back(
         if minute == 0 and how == "effacée":
             assert owner.delete(f"/api/v1/planning/days/{FIRST}").status_code == 204
     assert sent == told
+
+
+def test_an_hour_passed_without_a_word_does_not_count(
+    owner: TestClient, chat: Chat, vapid: Any
+) -> None:
+    """Worker arrete a 15 h 30 : examine avant l'annonce en retard, le premier jour ne la croit
+    plus a venir."""
+    chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
+    noted_before()
+    accept(owner, at(8, 30, FIRST), "15:30", "18:30")
+    announce(at(9, 0, FIRST))
+
+    async def looks(session: Any, _: uuid.UUID) -> list[datetime | None]:
+        row = await session.scalar(select(SignalRow).where(SignalRow.name == REVISION_START))
+        return [await planned_until(session, row, at(15, minute, FIRST)) for minute in (39, 40)]
+
+    assert seed(looks) == [at(15, 40, FIRST), None]
 
 
 def test_six_exams_the_same_day_are_still_announced(
