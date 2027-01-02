@@ -104,7 +104,10 @@ check_share_fallback() {
 
 # Acces public par Caddy, avec le certificat de la CA locale (LORAKUS_TLS=internal).
 check_public_access() {
-  local https=https://$STAGING_HOST headers code
+  local https=https://$STAGING_HOST headers code published
+  # Sans quoi le staging echouerait seulement sur les machines de GitHub qui occupent 127.0.0.2:443.
+  published=$(docker port lorakus-web-1 8443/tcp) || fail "Caddy ne publie pas son port HTTPS"
+  [ "$published" = "127.0.0.1:443" ] || fail "Caddy publie sur $published, attendu 127.0.0.1:443 (compose.staging.yml)"
   curl -fsSk --max-time 10 "$https/api/health/ready" >/dev/null || fail "API injoignable par Caddy en HTTPS"
   headers=$(curl -fsSk -D - -o /dev/null "$https/")
   grep -qiF "content-security-policy: default-src 'self'" <<<"$headers" || fail "CSP absente"

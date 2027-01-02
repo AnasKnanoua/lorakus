@@ -204,7 +204,7 @@ Problèmes réellement rencontrés sur Lorakus, avec leur correction. À complé
 
 ## Port 443 déjà pris sur une machine de GitHub
 
-- **Symptôme** : le staging (`deploy.yml`, `claude.yml`, `zap.yml`) échoue au premier démarrage de Caddy : `failed to bind host port for 0.0.0.0:443 … address already in use`. Une relance passe si elle tombe sur une autre machine.
+- **Symptôme** : le staging échoue au premier démarrage de Caddy (vu dans `claude.yml` et `zap.yml` ; `deploy.yml` lance le même script) : `failed to bind host port for 0.0.0.0:443 … address already in use`. Une relance passe si elle tombe sur une autre machine.
 - **Cause** (prouvée le 2027-01-02) : certaines machines de GitHub ont leur propre mandataire de sortie, `outbound-proxy`, à l'écoute sur `127.0.0.2:443` ([actions/runner-images#15496](https://github.com/actions/runner-images/issues/15496)). Linux refuse alors d'ouvrir ce port sur toutes les adresses. Vu sur 5 machines `ubuntu-24.04` et `ubuntu-24.04-arm` sur 24 essayées. Aucun de nos conteneurs n'est en cause.
 - **Correction** : dans `infra/staging/compose.staging.yml`, le réseau `edge` publie sur `127.0.0.1` seulement. La production n'est pas concernée et ne change pas. Ne pas arrêter ce mandataire : il appartient à GitHub.
 - **Diagnostic** : en cas d'échec, `staging-test.sh` affiche les conteneurs et les programmes qui tiennent les ports 80, 443 et 8001.
