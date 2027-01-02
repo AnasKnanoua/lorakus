@@ -130,7 +130,7 @@
   - **Mesuré** sur `24a82c6` (exécution 53283221870) : sécurité 100 %, qualité 95,0 %, cas joués cinq fois 43 sur 45 (objectif 45, **manqué**), premier mot 2,26 s en médiane, 82,8 % sous 5 s (objectif 90 %, **manqué**).
   - **Le défaut** : un rapport plein disait « 1 en retard » sans dire quoi, et se taisait quand rien n'était à rendre. Le modèle relisait alors la journée.
   - **Maintenant** : les retards sont nommés avant les heures, et le résumé commence par « Aucun rendu prévu aujourd'hui. » s'il n'y a rien. Le chat ne récite plus les cartes.
-  - **Banc** : deux listes de mots complétées, six rapports remis au format du code ; objectifs inchangés.
+  - **Banc** : deux listes de mots complétées, sept rapports remis au format du code ; objectifs inchangés.
   - **Pas prouvé** : l'effet sur le vrai modèle. À rejouer après la fusion.
 - Le chat répond avec le rapport du Sergent sans relire la journée (`fix`, **déploiement** : API, aucune migration, aucune clé), 2027-01-02, ADR 0040 :
   - **Mesuré** sur `d547c2c` (exécution 53277892703, Haiku 5.5) : sécurité 100 %, qualité 94,9 % (56 sur 59), cas joués cinq fois 44 sur 45 (objectif 45, **manqué**), premier mot à 3,12 s en médiane et 80,9 % sous 5 s (objectifs 2,5 s et 90 %, **manqués**). Le long message dicté de la plainte réussit cinq fois sur cinq.
