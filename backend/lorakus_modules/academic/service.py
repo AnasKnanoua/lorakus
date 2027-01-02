@@ -495,11 +495,25 @@ async def _follow_sessions(session: AsyncSession, row: Assessment, *, same_day: 
     reste et les seances attendent : il compte plus qu'elles."""
     ident = str(row.id)  # illisible apres un retour en arriere
     name = await _course_name(session, row)
+    today = local_today(datetime.now(UTC), await user_timezone(session))
     try:
         async with session.begin_nested():
-            await _sync_sessions(session, row, name, None, same_day=same_day)
+            await _sync_sessions(session, row, name, today, same_day=same_day)
     except AcademicError:
         log.warning("revision_sessions_skipped", assessment=ident)
+        await session.refresh(row)
+        # Celles qu'il a deja suivent quand meme la nouvelle date.
+        steps = await TASKS.steps(session, ident)
+        if row.sessions is not None and row.due_on is not None and steps:
+            done = sum(step.status == "done" for step in steps)
+            await TASKS.spread(session, ident, first_day(row.due_on, len(steps), done, today))
+
+
+async def known_minutes(session: AsyncSession, view: AssessmentView) -> int | None:
+    """Sa duree, lue sur sa tache : celle qu'il vient de donner dans le chat n'est peut-etre pas
+    encore arrivee jusqu'a l'evaluation."""
+    task = await TASKS.get(session, str(view.id))
+    return view.estimate_minutes if task is None else task.estimate_minutes or view.estimate_minutes
 
 
 async def is_cut(session: AsyncSession, view: AssessmentView) -> bool:
@@ -665,15 +679,16 @@ async def give_date(
 ) -> AssessmentView:
     """Donne sa date a une evaluation notee sans ; sa duree et son coefficient aussi, s'ils sont
     dits en meme temps. Refuse si elle en a deja une : ce n'est plus ce que la carte montrait."""
-    row, _ = await _locked(session, assessment_id)
+    row, course_name = await _locked(session, assessment_id)
     if row.due_on is not None:
         raise AcademicError("Cette évaluation a déjà une date.")
+    await TASKS.steps(session, str(row.id), hold=True)  # sa duree ne change plus d'ici la fin
     new = NewAssessment(
         kind="exam" if row.kind == "exam" else "assignment",
         title=row.title,
         due_on=due_on,
         weight=row.weight if weight is None else weight,
-        estimate_minutes=estimate_minutes or row.estimate_minutes,
+        estimate_minutes=estimate_minutes or await known_minutes(session, _view(row, course_name)),
     )
     return await update_assessment(
         session, user_id, assessment_id, new, estimate_source=estimate_source, today=today
@@ -836,11 +851,12 @@ async def on_task_estimated(session: AsyncSession, owner_ref: str) -> bool:
         assessment_id = uuid.UUID(owner_ref)
     except ValueError:
         return False
-    task = await TASKS.get(session, str(assessment_id))
-    if task is None or task.estimate_minutes is None:
-        return False
+    # L'evaluation d'abord, comme `on_task_moved`.
     row = await session.get(Assessment, assessment_id, with_for_update=True)
-    if row is None or row.status != "open" or row.estimate_minutes == task.estimate_minutes:
+    if row is None or row.status != "open":
+        return False
+    task = await TASKS.get(session, str(assessment_id))
+    if task is None or task.estimate_minutes in (None, row.estimate_minutes):
         return False
     row.estimate_minutes = task.estimate_minutes
     row.updated_at = datetime.now(UTC)

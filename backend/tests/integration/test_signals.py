@@ -784,6 +784,38 @@ def test_an_exam_reminder_counts_the_sessions_left(owner: TestClient, vapid: Vap
     assert cards(owner, at(11, 15, TUESDAY)) == []
 
 
+def test_an_exam_corrected_to_homework_changes_its_reminder(
+    owner: TestClient, vapid: VapidKeys
+) -> None:
+    """Plus de seances : le rappel deja la ne parle plus de revisions."""
+    whole = task("Maths : Contrôle", THURSDAY, 180)
+
+    async def cut(session: Any, user: uuid.UUID) -> uuid.UUID:
+        row = await session.get(Task, whole)
+        row.spread_from = MONDAY
+        new = NewTask("Séance 1", None, 60, parent_id=whole, step_number=1)
+        return (await add_task(session, user, new)).id
+
+    step = seed(cut)
+    add_device(owner)
+    assert watch(at(8))["emitted"] == 1
+    dispatch(at(8, 11), FakePusher())
+    assert cards(owner, at(8, 15))[0]["title"] == "Examen dans 3 jours"
+
+    async def homework(session: Any, user: uuid.UUID) -> None:
+        await session.delete(await session.get(Task, step))
+        (await session.get(Task, whole)).spread_from = None
+
+    seed(homework)
+    assert watch(at(9))["emitted"] == 0
+    [card] = cards(owner, at(9, 15))
+    assert card["title"] == "À rendre dans 3 jours"
+    assert card["body"].endswith("Pas encore commencé.")
+    # Un rappel ordinaire garde son texte d'un jour a l'autre, comme avant.
+    watch(at(9, 0, TUESDAY))
+    assert cards(owner, at(9, 15, TUESDAY))[0]["title"] == "À rendre dans 3 jours"
+
+
 def test_the_text_of_a_withdrawn_reminder_never_changes(owner: TestClient) -> None:
     """Ce qui a ete dit reste ce qui a ete dit."""
     first = SignalDraft(

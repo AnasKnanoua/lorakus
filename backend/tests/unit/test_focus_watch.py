@@ -102,3 +102,13 @@ def test_a_task_is_started_once_a_step_is_done() -> None:
     assert not started(task())
     assert not started(task(subtasks=3, open_subtasks=3))
     assert started(task(subtasks=3, open_subtasks=2))
+
+
+def test_an_exam_whose_sessions_are_all_gone_keeps_its_duration() -> None:
+    """Seances toutes supprimees dans le chat : jamais « environ 0 min »."""
+    bare = task(spread_from=TODAY, estimate_minutes=240)
+    signal = draft(bare, date(2026, 11, 26), TODAY, NOW, END)
+    assert bare.minutes_left == 240
+    assert signal.title == "À rendre dans 3 jours"
+    assert (signal.firm_body or "").endswith("Il te faut environ 4 h.")
+    assert (signal.facts[-1].label, signal.facts[-1].value) == ("Durée estimée", "4 h")

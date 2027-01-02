@@ -174,7 +174,9 @@ class TaskView:
     def minutes_left(self) -> int | None:
         """Ce qui reste a faire avant l'echeance, pour juger l'urgence : d'une tache repartie,
         les seances qui restent, pas sa duree entiere (D-AQ)."""
-        return self.estimate_minutes if self.spread_from is None else self.open_minutes
+        if self.spread_from is None or self.subtasks == 0:
+            return self.estimate_minutes
+        return self.open_minutes
 
     def overdue(self, today: date) -> bool:
         """En retard : ouverte, et son jour d'echeance est passe (pas « aujourd'hui »)."""

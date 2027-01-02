@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.json_schema import SkipJsonSchema
 
+from lorakus.core.account.clock import local_today
 from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.day_card import KIND, day_card, next_day_card
@@ -63,6 +64,7 @@ from lorakus_modules.assistant.announced import NO_CARD_YET
 from lorakus_modules.assistant.prompts import inert
 
 STUDIES: Final = "academic"  # devoirs et examens : sans date, on la demande (D-AP)
+EXAM_SESSIONS: Final = "Si c'est un examen : des séances de révision, jusqu'à la veille"
 ONE_DAY: Final = timedelta(days=1)
 TITLE_CHARS: Final = 90  # un titre tres long ne prend pas la place des autres taches
 TOMORROW_SHOWN: Final = 6
@@ -362,6 +364,11 @@ def _task_error(error: Exception) -> ToolError:
     raise error
 
 
+def may_be_an_exam(task: TaskView) -> bool:
+    """Un devoir ou un examen sans seance : le chat ne sait pas lequel, la tache ne le dit pas."""
+    return task.owner_module == STUDIES and task.subtasks == 0
+
+
 async def _estimate_summary(call: ToolCall, args: EstimateIn) -> str:
     try:
         task = await get_task(call.session, args.task_id)
@@ -377,8 +384,12 @@ async def _estimate_summary(call: ToolCall, args: EstimateIn) -> str:
         f"Durée de « {task.title} » : {duration(args.minutes)}{by}",
         f"Actuellement : {before}",
     ]
+    today = local_today(call.ports.clock(), await user_timezone(call.session))
     if task.spread_from is not None:
-        lines.append("Révisions : les séances posées par Lorakus suivent cette durée")
+        # Le chat ne sait pas qui a decoupe la tache : celles de l'utilisateur ne changent pas.
+        lines.append("Révisions : si Lorakus a posé les séances, leur nombre suit cette durée")
+    elif task.due_on is not None and task.due_on > today and may_be_an_exam(task):
+        lines.append(EXAM_SESSIONS)
     return "\n".join(lines)
 
 

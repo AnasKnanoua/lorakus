@@ -44,6 +44,7 @@ from lorakus.db.database import Database
 log = structlog.get_logger("lorakus.focus")
 
 SIGNAL: Final = "focus.deadline_soon"
+EXAM: Final = "Examen"  # debut du titre quand des seances de revision sont posees
 OVERDUE: Final = "focus.overdue"
 WATCH_DAYS: Final = 3
 # 5 jours : la fonction core_users_with_tasks_due voit les echeances de now.date() - 6 a
@@ -87,11 +88,11 @@ def draft(
     if task.estimate_minutes is not None:
         firm += f" Il te faut environ {estimate}."
     title, body = f"À rendre {when}", f"{task.title} · {absolute}. Pas encore commencé."
-    progress = "aucune étape terminée"
+    progress, sessions = "aucune étape terminée", ""
     if task.spread_from is not None and task.subtasks:
         left = f"{task.open_subtasks} séance{'s' if task.open_subtasks > 1 else ''}"
         sessions = f"Il reste {left} de révision sur {task.subtasks}."
-        title, body = f"Examen {when}", f"{task.title} · {absolute}. {sessions}"
+        title, body = f"{EXAM} {when}", f"{task.title} · {absolute}. {sessions}"
         firm = f"« {task.title} » : {when} ({absolute}). {sessions}"
         done = task.subtasks - task.open_subtasks
         progress = f"{done} séance{'s' if done > 1 else ''} faite{'s' if done > 1 else ''}"
@@ -116,10 +117,10 @@ def draft(
             Fact("Échéance", f"{absolute} ({when})", source),
             Fact("Avancement", progress, "Planning"),
             Fact(
-                "Durée estimée" if task.spread_from is None else "Travail restant",
+                "Travail restant" if sessions else "Durée estimée",
                 estimate,
                 "Planning",
-                measured=task.estimate_source != "assistant" and task.spread_from is None,
+                measured=task.estimate_source != "assistant" and not sessions,
             ),
         ),
     )
@@ -188,6 +189,8 @@ async def reconcile(session: AsyncSession, user_id: uuid.UUID, now: datetime) ->
             counts["emitted"] += 1
         elif task.spread_from is not None:
             await reword(session, "focus", signal)
+        else:  # un examen corrige en devoir ne parle plus de revisions
+            await reword(session, "focus", signal, titled=EXAM)
     for task, due in late.values():
         if due_now.get(task.id) != due:
             continue

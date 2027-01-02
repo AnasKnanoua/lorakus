@@ -50,7 +50,7 @@ from lorakus.core.planning.spread import steps_for
 from lorakus.core.signals.deadline import shown_task_reminders
 from lorakus.core.signals.postpone import standing
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec, fit
-from lorakus_modules.assistant.day_tools import STUDIES
+from lorakus_modules.assistant.day_tools import EXAM_SESSIONS, STUDIES, may_be_an_exam
 from lorakus_modules.assistant.prompts import inert
 
 # Une echeance plus lointaine est presque toujours une erreur de date du modele.
@@ -335,14 +335,8 @@ async def _move_summary(call: ToolCall, args: MoveIn) -> str:
     lines += await _steps_lines(call, task, args.due_on)
     if args.due_on > today and task.spread_from is not None:
         lines.append("Révisions : réparties de nouveau, jusqu'à la veille")
-    elif (
-        args.due_on > today
-        and task.owner_module == STUDIES
-        and task.subtasks == 0
-        and (task.due_on is None or task.due_on <= today)
-    ):
-        # Le chat ne sait pas si c'est un examen : la tache ne le dit pas.
-        lines.append("Si c'est un examen : des séances de révision, jusqu'à la veille")
+    elif args.due_on > today and may_be_an_exam(task):
+        lines.append(EXAM_SESSIONS)
     return "\n".join(lines)
 
 
