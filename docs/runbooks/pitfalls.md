@@ -201,3 +201,10 @@ Problèmes réellement rencontrés sur Lorakus, avec leur correction. À complé
 - **Symptôme** (2026-11-21) : `{service_name="lorakus-api"}` filtré sur `ai_call` ou `assistant_reply_failed` ne renvoie aucune ligne sur 24 h, alors que `deploy.sh compose logs --since 24h api | grep -c ai_call` en compte 10.
 - **Cause** : le nom de l'événement (`event`) est **dans le texte JSON** de la ligne, pas une étiquette de Loki. Seuls `service_name` et quelques attributs de la ressource OpenTelemetry sont des étiquettes ; un sélecteur `{…, event="ai_call"}` ne correspond donc à rien.
 - **Correction** : filtrer le texte, `{service_name="lorakus-api"} |= "ai_call"`, ou lire le JSON, `{service_name="lorakus-api"} | json | event="ai_call"`. Vérifier que les flux existent : `deploy.sh compose exec -T grafana wget -qO- http://loki:3100/loki/api/v1/label/service_name/values` doit lister `lorakus-api` et `lorakus-worker`.
+
+## Port 443 déjà pris sur une machine de GitHub
+
+- **Symptôme** : le staging échoue au premier démarrage de Caddy (vu dans `claude.yml` et `zap.yml` ; `deploy.yml` lance le même script) : `failed to bind host port for 0.0.0.0:443 … address already in use`. Une relance passe si elle tombe sur une autre machine.
+- **Cause** (prouvée le 2027-01-02) : certaines machines de GitHub ont leur propre mandataire de sortie, `outbound-proxy`, à l'écoute sur `127.0.0.2:443` ([actions/runner-images#15496](https://github.com/actions/runner-images/issues/15496)). Linux refuse alors d'ouvrir ce port sur toutes les adresses. Vu sur 5 machines `ubuntu-24.04` et `ubuntu-24.04-arm` sur 24 essayées. Aucun de nos conteneurs n'est en cause.
+- **Correction** : dans `infra/staging/compose.staging.yml`, le réseau `edge` publie sur `127.0.0.1` seulement. La production n'est pas concernée et ne change pas. Ne pas arrêter ce mandataire : il appartient à GitHub.
+- **Diagnostic** : en cas d'échec, `staging-test.sh` affiche les conteneurs et les programmes qui tiennent les ports 80, 443 et 8001.

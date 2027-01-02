@@ -104,7 +104,10 @@ check_share_fallback() {
 
 # Acces public par Caddy, avec le certificat de la CA locale (LORAKUS_TLS=internal).
 check_public_access() {
-  local https=https://$STAGING_HOST headers code
+  local https=https://$STAGING_HOST headers code published
+  # Sans quoi le staging echouerait seulement sur les machines de GitHub qui occupent 127.0.0.2:443.
+  published=$(docker port lorakus-web-1 8443/tcp) || fail "Caddy ne publie pas son port HTTPS"
+  [ "$published" = "127.0.0.1:443" ] || fail "Caddy publie sur $published, attendu 127.0.0.1:443 (compose.staging.yml)"
   curl -fsSk --max-time 10 "$https/api/health/ready" >/dev/null || fail "API injoignable par Caddy en HTTPS"
   headers=$(curl -fsSk -D - -o /dev/null "$https/")
   grep -qiF "content-security-policy: default-src 'self'" <<<"$headers" || fail "CSP absente"
@@ -252,8 +255,20 @@ marker() {
     -c "select note from lorakus.staging_marker order by id" </dev/null
 }
 
+# Qui tient les ports du staging, conteneurs ou programmes de la machine : un port deja pris fait
+# echouer le tout premier deploiement, avant qu'une version soit en service.
+show_ports() {
+  echo "---- conteneurs et ports publies"
+  docker ps --all --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' || true
+  echo "---- programmes a l'ecoute sur les ports 80, 443 et 8001"
+  sudo -n ss -ltnp '( sport = :80 or sport = :443 or sport = :8001 )' || true
+}
+
 on_exit() {
   local status=$?
+  if [ "$status" -ne 0 ]; then
+    show_ports
+  fi
   if [ "$status" -ne 0 ] && [ -f "$LORAKUS_ROOT/release.env" ]; then
     echo "---- etat des services"
     dc ps -a || true

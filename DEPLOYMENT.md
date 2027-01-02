@@ -108,6 +108,7 @@ Avant chaque `deploy`, le job `staging` (runner ARM, même architecture que la p
 
 - « Version en production » = commit du dernier run « Deploy (deploy) » réussi.
 - B2 est remplacé par un dossier local grâce à `compose.host.yml` (copie de `infra/staging/compose.staging.yml`). Ce fichier n'existe pas en production.
+- Par ce même fichier, Caddy n'écoute que sur `127.0.0.1` dans le staging (en production : toutes les adresses) : voir « Port 443 déjà pris » dans [pièges](docs/runbooks/pitfalls.md).
 - Le même scénario tourne avant la fusion sur les PR qui touchent « Mon Claude » ou le déploiement (`claude.yml`, job `deployment`), avec des images construites sur place.
 - Urgence absolue seulement : `make deploy-skip-staging`, à consigner dans une note d'incident.
 
