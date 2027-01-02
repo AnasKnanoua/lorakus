@@ -77,6 +77,12 @@ class Reminder:
     text: str
     at: datetime  # UTC : quand il partira ou reviendra (« Plus tard » compris)
     silent: str | None = None  # repousse sans notification : pourquoi
+    # Repousse par l'utilisateur : l'heure demandee. None sinon, meme si le plafond du jour l'a
+    # retenu (ce n'est pas lui qui l'a repousse).
+    postponed_from: datetime | None = None
+    # Repousse un jour ou le plafond est atteint : sa carte revient a l'heure choisie, avant la
+    # notification (`at`).
+    card_at: datetime | None = None
 
 
 def clean_text(text: str) -> str:
@@ -215,7 +221,10 @@ async def last_from_telegram(session: AsyncSession, now: datetime) -> Reminder |
 def _view(row: SignalRow) -> Reminder:
     at = max(m for m in (row.not_before, row.next_check_at, row.snoozed_until) if m is not None)
     silent = why_silent(row.outcome) if row.status == "done" else None
-    return Reminder(row.id, row.title, at, silent)
+    if not row.postponements:
+        return Reminder(row.id, row.title, at, silent)
+    card_at = row.snoozed_until if row.snoozed_until != at else None
+    return Reminder(row.id, row.title, at, silent, row.not_before, card_at)
 
 
 async def _row(
