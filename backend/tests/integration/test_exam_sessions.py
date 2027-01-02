@@ -494,10 +494,12 @@ def test_on_the_day_homework_comes_before_the_exam(owner: TestClient, chat: Chat
     plus long."""
     chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
     chat.note(course="Anglais", title="DM", estimate_minutes=180, due_on=on(9))
+    for n in (1, 2, 3):
+        finish(f"Réviser Maths : Contrôle ({n} sur 4)")
     day = DAY + timedelta(days=9)
-    assert plan(owner, day) == ["Anglais : DM", "Réviser Maths : Contrôle (1 sur 4)"]
+    assert plan(owner, day) == ["Anglais : DM", "Réviser Maths : Contrôle (4 sur 4)"]
     titles = [s["title"] for s in owner.get("/api/v1/planning/next").json()]
-    assert titles == ["Anglais : DM", "Réviser Maths : Contrôle (1 sur 4)"]
+    assert titles == ["Anglais : DM", "Réviser Maths : Contrôle (4 sur 4)"]
 
 
 def test_the_urgency_counts_what_is_left(owner: TestClient, chat: Chat) -> None:

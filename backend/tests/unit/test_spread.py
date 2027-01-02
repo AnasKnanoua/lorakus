@@ -208,6 +208,8 @@ def test_a_step_without_a_rank_comes_last() -> None:
         ("Examen final", 8),
         ("Finance", 4),
         ("Impartial", 4),
+        ("Impartielle", 4),
+        ("Finalités", 4),
     ],
 )
 def test_the_usual_number(title: str, count: int) -> None:

@@ -11,6 +11,7 @@ import asyncio
 import os
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, cast
 from zoneinfo import ZoneInfo
@@ -36,7 +37,7 @@ from lorakus.core.signals import dispatch as dispatch_module
 from lorakus.core.signals.dispatch import dispatch_due
 from lorakus.core.signals.models import PushSubscriptionRow
 from lorakus.core.signals.policy import DAILY_PUSH_BUDGET
-from lorakus.core.signals.service import SignalDraft, emit
+from lorakus.core.signals.service import SignalDraft, emit, reword, withdraw
 from lorakus.core.signals.webpush import VapidKeys, b64url
 from lorakus.db.database import Database
 from lorakus.settings import get_settings
@@ -781,3 +782,30 @@ def test_an_exam_reminder_counts_the_sessions_left(owner: TestClient, vapid: Vap
     finish(third, at(11, 0, TUESDAY))
     assert watch(at(11, 10, TUESDAY))["withdrawn"] == 1
     assert cards(owner, at(11, 15, TUESDAY)) == []
+
+
+def test_the_text_of_a_withdrawn_reminder_never_changes(owner: TestClient) -> None:
+    """Ce qui a ete dit reste ce qui a ete dit."""
+    first = SignalDraft(
+        name="focus.deadline_soon",
+        kind="scheduled",
+        strength=0.5,
+        data_class="personal",
+        dedup_key="focus.deadline_soon:essai",
+        title="Examen dans 3 jours",
+        body="Il reste 3 séances.",
+        rule="Essai.",
+        url="/today",
+        not_before=at(8),
+        expires_at=at(20),
+    )
+    second = replace(first, body="Il reste 2 séances.")
+
+    async def write(session: Any, user: uuid.UUID) -> list[bool]:
+        await emit(session, user, "focus", first)
+        same = await reword(session, "focus", first)
+        changed = await reword(session, "focus", second)
+        await withdraw(session, "focus", first.dedup_key, "no_longer_due")
+        return [same, changed, await reword(session, "focus", first)]
+
+    assert seed(write) == [False, True, False]
