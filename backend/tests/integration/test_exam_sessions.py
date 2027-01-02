@@ -454,6 +454,20 @@ def test_an_exam_already_passed_gets_none(owner: TestClient) -> None:
     assert steps() == []
 
 
+def test_a_finished_exam_receives_no_session(owner: TestClient, chat: Chat) -> None:
+    """Termine dans le chat, Cours pas encore prevenu : rien ne s'ouvre sous une tache finie."""
+    chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
+
+    async def write(session: Any, user: uuid.UUID) -> None:
+        ref = str(await session.scalar(select(Assessment.id)))
+        await complete_task(session, user, uuid.UUID(whole), at(12))
+        await TASKS.set_steps(session, user, ref, [(f"Séance {n}", 60) for n in range(1, 7)])
+
+    whole = whole_id()
+    seed(write)
+    assert [state for _, state in steps()] == ["done"] * 4
+
+
 def test_syncing_twice_changes_nothing(owner: TestClient, chat: Chat) -> None:
     chat.note(course="Maths", kind="examen", title="Contrôle", due_on=on(9))
 
