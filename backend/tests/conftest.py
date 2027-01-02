@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from sharding import mine, parse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -26,6 +27,22 @@ os.environ.setdefault("LORAKUS_CONNECTOR_ENCRYPTION_KEY", secrets.token_hex(32))
 OWNER_EMAIL = "anas@example.com"
 OWNER_PASSWORD = "un mot de passe assez long"
 BASE_URL = "https://testserver"  # cookie Secure : il n'est renvoye qu'en HTTPS
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--shard", default="1/1", help="Une part de la suite : 2/3 (CI)")
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Ne garde que la part demandee (`sharding`) ; sans `--shard`, tout."""
+    try:
+        part, parts = parse(str(config.getoption("--shard")))
+    except ValueError as error:
+        raise pytest.UsageError(str(error)) from None
+    kept = mine([item.nodeid for item in items], part, parts)
+    config.hook.pytest_deselected(items=[item for item in items if item.nodeid not in kept])
+    items[:] = [item for item in items if item.nodeid in kept]
 
 
 @pytest.fixture(autouse=True)
