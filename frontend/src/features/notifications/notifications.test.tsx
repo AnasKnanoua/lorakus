@@ -77,7 +77,7 @@ describe("notifications", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByRole("heading", { level: 1, name: "Notifications" })).toBeVisible();
-    expect(screen.getByText(/Trois par jour au plus/)).toBeVisible();
+    expect(await screen.findByText(/Trois par jour au plus/)).toBeVisible();
     // D-T et D-X : la nuit et les cours sont annoncés, et plus rien ne promet le silence.
     expect(screen.getByText(/à toute heure, même la nuit ou pendant un cours/)).toBeVisible();
     expect(screen.queryByText(/attend la fin/)).toBeNull();
