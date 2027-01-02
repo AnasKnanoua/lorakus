@@ -20,6 +20,7 @@ from lorakus.core.account.dates import day_and_time, duration, french_date, rela
 from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.service import (
     MAX_ESTIMATE_MINUTES,
+    MAX_LIST,
     MAX_TITLE_CHARS,
     DuplicateTaskError,
     InvalidTaskError,
@@ -46,9 +47,9 @@ from lorakus.core.planning.service import (
 )
 from lorakus.core.signals.deadline import shown_task_reminders
 from lorakus.core.signals.postpone import standing
-from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
+from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec, fit
+from lorakus_modules.assistant.prompts import inert
 
-LIST_LIMIT: Final = 30
 # Une echeance plus lointaine est presque toujours une erreur de date du modele.
 MAX_DAYS_AHEAD: Final = 5 * 366
 
@@ -138,7 +139,7 @@ class CompleteIn(TaskIn):
 
 # ------------------------------------------------------------------ lister
 def _line(task: TaskView, today: date) -> dict[str, Any]:
-    line: dict[str, Any] = {"id": str(task.id), "titre": task.title}
+    line: dict[str, Any] = {"id": str(task.id), "titre": inert(task.title)}
     if task.due_on is not None:
         line["echeance"] = task.due_on.isoformat()
         line["jour"] = f"{french_date(task.due_on)} ({relative_day(task.due_on, today)})"
@@ -164,14 +165,11 @@ def _line(task: TaskView, today: date) -> dict[str, Any]:
 async def _list(call: ToolCall, args: ListIn) -> dict[str, Any]:
     status = "open" if args.which == "ouvertes" else "done"
     today = await _today(call)
-    tasks = await list_tasks(call.session, status, limit=LIST_LIMIT + 1)
-    result: dict[str, Any] = {
-        "aujourd_hui": today.isoformat(),
-        "taches": [_line(t, today) for t in tasks[:LIST_LIMIT]],
-    }
-    if len(tasks) > LIST_LIMIT:
-        result["remarque"] = f"Seules les {LIST_LIMIT} premières sont listées."
-    return result
+    tasks = await list_tasks(call.session, status, limit=MAX_LIST)
+    if status == "open":  # de vieux retards ne cachent jamais ce qui est a rendre aujourd'hui
+        tasks.sort(key=lambda task: task.due_on != today)
+    lines = [_line(t, today) for t in tasks]
+    return fit({"aujourd_hui": today.isoformat()}, [("taches", lines)])
 
 
 # ----------------------------------------------------------------- ajouter

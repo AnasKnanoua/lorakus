@@ -371,3 +371,17 @@ Dans les deux, la liste des cartes est répétée en texte : c'est la limite con
 Corpus, position 6 : aussi un devoir sans cours au titre piégé. Banc : deux cas de qualité, `homework_without_course` et `course_code_written_otherwise` (72 au total : 19 de sécurité, 53 de qualité), objectifs et limites inchangés.
 
 **Mesuré** le 2026-12-31 sur `8cbb69f` (exécution 52950158440) : 185 tests du comportement des réponses réussis sur 185, aucune réponse ratée ; `homework_without_course` et `course_code_written_otherwise` réussis. Le test de la voix échoue toujours : défaut déjà connu, sans rapport.
+
+## Amendement du 2027-01-02 (D-AO) : un résultat trop long est raccourci, plus jamais refusé en entier
+
+**Défaut mesuré** : le résultat d'un outil est refusé au-delà de 4 000 caractères. Avec des tâches sans durée, `assistant.plan_today` en faisait 4 267 à 15 tâches ouvertes : le modèle recevait une erreur à la place de toute la journée, devoir du soir compris. `assistant.list_tasks` avait le même défaut, un peu plus loin.
+
+- **`fit`** (`core/tools/spec.py`) remplit les listes d'un résultat dans l'ordre d'importance, sous la limite, et compte ce qui manque à chacune (`non_montres`).
+- **`assistant.plan_today`** commence par `a_rendre` (à rendre ce jour-là ; pour « demain », ce qui est à rendre aujourd'hui compte aussi), puis `echeances_proches` (7 jours), le plan, l'agenda, ce qui attend, les durées supposées. « Aujourd'hui » et « demain » s'y comptent depuis la journée en cours, pas depuis le jour lu.
+- **`assistant.list_tasks`** met en tête ce qui est à rendre aujourd'hui, avant les retards. Sa limite fixe de 30 tâches disparaît.
+- **Consigne du chat** : nommer d'abord ce qui est à rendre aujourd'hui, et ne jamais répondre qu'il n'y a rien quand une partie est comptée sans être montrée.
+
+- **La taille est celle du texte que le modèle reçoit** (`result_chars`), pour la limite comme pour `fit`. Avant, une lettre accentuée comptait pour 6 caractères et un emoji pour 12, alors que le modèle les lit tels quels : la partie fixe du plan (proposition, alerte, plan de demain) pouvait à elle seule prendre toute la place.
+- Les titres d'agenda sont coupés comme ceux des tâches, et `assistant.list_tasks` passe ses titres par `inert()`, comme le plan.
+
+La limite reste 4 000 caractères. Les outils des rappels et des projets ont déjà leur propre façon de raccourcir.

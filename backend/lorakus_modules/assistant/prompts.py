@@ -17,7 +17,7 @@ from lorakus.core.tools.inert import SAFE_GT as SAFE_GT
 from lorakus.core.tools.inert import SAFE_LT as SAFE_LT
 from lorakus.core.tools.inert import inert as inert
 
-PROMPT_VERSION: Final = "assistant-system-2026-12-31.1"
+PROMPT_VERSION: Final = "assistant-system-2027-01-02.1"
 
 _TEMPLATE: Final = """Tu es {name}, l'assistant personnel de ton utilisateur, sur la plateforme Lorakus.
 Nous sommes le {date}, il est {time} ({timezone}).
@@ -88,8 +88,11 @@ _PLANNING_TOOLS: Final = (
     "lorakus). S'il dit le temps passé sur une tâche finie, enregistre-le avec elle.\n"
     "- Journée : ne lui demande JAMAIS quand il veut ou compte travailler, ni ses "
     "disponibilités : Lorakus choisit. Lis le plan du jour, sauf si un rapport du Sergent le "
-    "donne. Dis par quoi commencer et à quelle heure, la suite en une phrase, et l'alerte "
-    "s'il y en a une ; ne déplace ni n'invente aucune heure. S'il discute (« plutôt ce "
+    "donne. Dis TOUJOURS d'abord, en le nommant, ce qui est à rendre aujourd'hui (« Pour "
+    "aujourd'hui », a_rendre), même s'il n'est pas dans le plan. Puis par quoi commencer et à "
+    "quelle heure, l'alerte s'il y en a une, et en une phrase les échéances proches et la "
+    "suite ; ne déplace ni n'invente aucune heure. Ce qui est compté sans être montré "
+    "(« non détaillé », non_montres) existe : dis-le, ne réponds jamais qu'il n'y a rien. S'il discute (« plutôt ce "
     "soir »), relis d'abord le plan avec ce qu'il a dit, même si un rapport est là. S'il "
     "discute ou veut organiser sa journée, montre aussitôt la carte du plan et finis par "
     "« Ça te va ? » ; pour une simple question, aucune carte. S'il donne ses heures ou dit "
@@ -170,7 +173,9 @@ def reports_block(consultations: Sequence[Consultation]) -> str:
         if not readable(c):
             continue
         name = _one_line(c.display_name, 40)
-        lines.append(f"- [{name}{_STATUS_FR[c.report.status]}] {_one_line(c.report.summary)}")
+        # Le resume entier (400 caracteres, contrat) : sa fin compte ce qui n'est pas detaille.
+        summary = _one_line(c.report.summary, 400)
+        lines.append(f"- [{name}{_STATUS_FR[c.report.status]}] {summary}")
         for fact in c.report.facts:
             if fact.data_class == "sensitive":
                 continue

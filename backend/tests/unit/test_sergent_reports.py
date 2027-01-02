@@ -20,6 +20,7 @@ from lorakus.core.planning.today import TodayView, upcoming_tasks
 from lorakus_modules.focus.reports import (
     FRAME_SOURCE,
     PLAN_SOURCE,
+    TASKS_SOURCE,
     day_report,
     deadlines_report,
     task_source,
@@ -78,14 +79,20 @@ DM = task("DM d'algo", due=date(2026, 11, 19), minutes=None)  # sans duree
 # ------------------------------------------------------------ journee
 def test_without_a_frame_a_plan_is_proposed_and_nothing_is_asked() -> None:
     report = day_report(view([TP, LATE, DM], [event((15, 0), (17, 0), "CENG 499")]))
-    # Une journee longue ne tient pas en entier dans un rapport : les heures passent d'abord.
-    assert report.status == "partial"
+    assert report.status == "ok"
     assert report.summary == (
         "Lorakus te propose de 13 h 30 à 21 h 30, en commençant par « Rapport de stage ». "
-        "Tâches : 1 en retard, 1 de durée supposée ; 2 autres éléments non détaillés."
+        "Tâches : 1 en retard, 1 de durée supposée."
     )
     assert report.clarification is None
-    assert facts(report) == [
+    assert facts(report)[:7] == [
+        (
+            "Bientôt",
+            "Machine Learning : TP 2 (vendredi 20 novembre, dans 2 jours) ; "
+            "DM d'algo (jeudi 19 novembre, demain)",
+            TASKS_SOURCE,
+            True,
+        ),
         (
             "Ta journée",
             "proposé par Lorakus, pas encore confirmé : travail de 13:30 à 21:30, "
@@ -126,7 +133,7 @@ def test_late_at_night_the_report_gives_the_hours_of_tomorrow() -> None:
         "Il est trop tard pour commencer aujourd'hui. "
         "Demain, commence à 10 h par « Machine Learning : TP 2 »."
     )
-    assert facts(report) == [
+    assert facts(report)[1:] == [
         (
             "Demain",
             "proposé par Lorakus, pas encore confirmé : travail de 10:00 à 14:30",
@@ -139,7 +146,13 @@ def test_late_at_night_the_report_gives_the_hours_of_tomorrow() -> None:
 def test_work_that_cannot_be_ready_comes_before_the_plan_with_what_to_do() -> None:
     work = [task("DM", due=DAY, minutes=600), task("Exposé", due=date(2026, 11, 19), minutes=900)]
     report = day_report(view(work, now=at(20, 0)))
-    assert [f.label for f in report.facts[:3]] == ["Ta journée", "Attention", "Quoi faire"]
+    assert [f.label for f in report.facts[:5]] == [
+        "Pour aujourd'hui, mercredi 18 novembre 2026",
+        "Attention",
+        "Quoi faire",
+        "Bientôt",
+        "Ta journée",
+    ]
     assert report.facts[1].value == (
         "Le temps manque pour « DM », à rendre aujourd'hui (7 h de trop) ; "
         "« Exposé », à rendre demain (3 h 15 de trop)."
@@ -162,7 +175,7 @@ def test_the_plan_comes_with_hours_sources_and_what_is_estimated() -> None:
     assert report.status == "ok"
     assert report.summary == "Plan proposé : 4 h de travail. Tâches : 1 en retard."
     assert report.clarification is None  # tout a une duree : rien a demander
-    assert facts(report) == [
+    assert facts(report)[1:] == [
         ("Ta journée", "travail de 14:00 à 22:00, pauses : 19:00 - 19:45", FRAME_SOURCE, True),
         ("14:00 - 15:00", "travailler sur Rapport de stage", PLAN_SOURCE, False),
         ("15:00 - 16:00", "CENG 499", "Agenda (calendrier importé)", True),
@@ -194,8 +207,8 @@ def test_assumed_durations_are_said_not_asked() -> None:
 def test_a_night_frame_says_when_hours_are_the_next_day() -> None:
     night = frame((21, 0), (2, 0))
     report = day_report(view([TP], day_frame=night, now=at(21, 0)))
-    assert report.facts[0].value == "travail de 21:00 à 02:00 (le lendemain)"
-    assert [f.label for f in report.facts[1:]] == [
+    assert report.facts[1].value == "travail de 21:00 à 02:00 (le lendemain)"
+    assert [f.label for f in report.facts[2:]] == [
         "21:00 - 00:30 (le lendemain)",
     ]
 
@@ -203,7 +216,7 @@ def test_a_night_frame_says_when_hours_are_the_next_day() -> None:
 def test_a_day_off_and_a_finished_frame_ask_nothing() -> None:
     off = day_report(view([TP, DM], day_frame=day_off(DAY)))
     assert off.summary == "Jour sans travail : rien n'est proposé. Tâches : 1 de durée supposée."
-    assert facts(off)[0] == ("Ta journée", "pas de travail aujourd'hui", FRAME_SOURCE, True)
+    assert facts(off)[1] == ("Ta journée", "pas de travail aujourd'hui", FRAME_SOURCE, True)
     assert off.clarification is None
     over = day_report(view([TP, DM], day_frame=frame((8, 0), (12, 0))))  # il est 13 h
     assert over.summary == (
@@ -251,8 +264,8 @@ def test_a_two_sentence_proposal_still_fits_when_facts_are_dropped() -> None:
     agenda = [event((h, 0), (h, 30), f"Cours {h}") for h in range(8, 20)]
     report = day_report(view(tasks, agenda, now=at(20, 55)))
     assert report.status == "partial"
-    assert report.summary.startswith("Lorakus te propose de ")
-    assert "Une échéance est trop proche pour attendre. Tâches : 4 de durée" in report.summary
+    assert report.summary.startswith("Pour aujourd'hui : « T0 » et 3 autres. Lorakus te propose ")
+    assert " ; une échéance est trop proche pour attendre. Tâches : 4 de durée" in report.summary
     assert re.search(r" ; \d+ autres éléments non détaillés\.$", report.summary)
 
 
@@ -284,28 +297,27 @@ def test_long_titles_are_cut_and_module_tasks_say_where_they_come_from() -> None
 
 
 # ----------------------------------------------------------- echeances
-def test_deadlines_list_what_is_late_then_the_week() -> None:
+def test_deadlines_list_homework_then_what_is_late_then_the_week() -> None:
     far = task("Plus tard", due=DAY + timedelta(days=9), minutes=30)
     report = deadlines_report(view([far, DM, TP, LATE]))
     assert report.summary == "2 échéances d'ici une semaine, 1 en retard."
     assert facts(report) == [
         (
+            "Devoirs et examens",
+            "Machine Learning : TP 2 (vendredi 20 novembre, dans 2 jours, 3 h de travail)",
+            "Devoir ou examen « Machine Learning : TP 2 »",
+            True,
+        ),
+        (
             "En retard",
-            "Rapport de stage, pour le lundi 16 novembre 2026 (il y a 2 jours)",
+            "Rapport de stage (lundi 16 novembre, il y a 2 jours, 1 h de travail)",
             "Tâche « Rapport de stage »",
             True,
         ),
         (
-            "Échéance",
-            "DM d'algo, pour le jeudi 19 novembre 2026 (demain), durée inconnue",
+            "Autres échéances de la semaine",
+            "DM d'algo (jeudi 19 novembre, demain)",
             "Tâche « DM d'algo »",
-            True,
-        ),
-        (
-            "Échéance",
-            "Machine Learning : TP 2, pour le vendredi 20 novembre 2026 (dans 2 jours), "
-            "durée estimée 3 h",
-            "Devoir ou examen « Machine Learning : TP 2 »",
             True,
         ),
     ]
@@ -314,12 +326,12 @@ def test_deadlines_list_what_is_late_then_the_week() -> None:
 
 def test_no_deadline_is_said_plainly() -> None:
     report = deadlines_report(view([task("Sans date", due=None)]))
-    assert report.summary == "Aucune échéance d'ici une semaine, et rien en retard."
+    assert report.summary == "Aucune échéance d'ici une semaine, rien en retard."
     assert report.facts == []
     only_late = deadlines_report(view([LATE]))
-    assert only_late.summary == "0 échéance d'ici une semaine, 1 en retard."
+    assert only_late.summary == "Aucune échéance d'ici une semaine, 1 en retard."
     one = deadlines_report(view([DM]))
-    assert one.summary == "1 échéance d'ici une semaine, 0 en retard."
+    assert one.summary == "1 échéance d'ici une semaine, rien en retard."
 
 
 def test_many_deadlines_are_cut_to_fit() -> None:
@@ -328,9 +340,9 @@ def test_many_deadlines_are_cut_to_fit() -> None:
         for n in range(15)
     ]
     report = deadlines_report(view(tasks))
-    assert report.status == "partial"
-    assert report.summary.startswith("15 échéances d'ici une semaine, 0 en retard.")
-    assert report.summary.endswith("autres éléments non détaillés.")
+    assert report.summary.startswith("Pour aujourd'hui : « Devoir au titre plutôt long numéro 0 »")
+    assert "15 échéances d'ici une semaine, rien en retard." in report.summary
+    assert report.facts[-1].value.endswith(" ; et 8 autres")
     assert len(report.model_dump_json()) <= MAX_REPORT_CHARS
 
 
@@ -340,4 +352,4 @@ def test_reports_use_the_account_timezone() -> None:
     )
     report = day_report(paris)
     # 14:00 a Ankara = 12:00 a Paris
-    assert report.facts[0].value.startswith("travail de 12:00 à 20:00")
+    assert report.facts[1].value.startswith("travail de 12:00 à 20:00")

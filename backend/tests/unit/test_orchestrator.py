@@ -216,6 +216,8 @@ async def test_rules_can_select_several_specialists() -> None:
 
 async def test_rules_match_whole_words_without_accents() -> None:
     assert fold("Échéance du DEVOIR !") == "echeance du devoir"
+    # L'apostrophe courbe du telephone vaut la droite (2027-01-02).
+    assert fold("C\u2019est quoi, aujourd\u2019hui ?") == "c'est quoi aujourd'hui"
     router = IntentRouter()
     assert (await router.route("Une echeance ?", [DAY])).targets == (Target("focus", "deadlines"),)
     # « devoirs » contient « devoir » mais n'est pas le mot exact : pas de regle.

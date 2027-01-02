@@ -189,20 +189,19 @@ def test_the_day_shows_agenda_plan_overdue_and_upcoming(owner: TestClient) -> No
         "09:00",
         "12:00",
     )
-    # Plan : retard, puis aujourd'hui, puis vendredi, J+7, J+8.
+    # Plan : a rendre aujourd'hui, puis le retard, puis vendredi, J+7, J+8.
     assert [
         (b["task"]["id"], local(b["starts_at"]), local(b["ends_at"]), b["minutes"])
         for b in body["plan"]
     ] == [
-        (ids["late"], "08:00", "09:00", 60),
-        (ids["tonight"], "12:00", "12:30", 30),
-        (ids["homework"], "12:45", "13:30", 45),
+        (ids["tonight"], "08:00", "08:30", 30),
+        (ids["late"], "12:00", "13:00", 60),
         (ids["homework"], "15:00", "16:00", 60),
         (ids["homework"], "16:15", "17:15", 60),
-        (ids["homework"], "17:30", "17:45", 15),
-        (ids["week"], "18:00", "18:45", 45),
-        (ids["far"], "19:00", "19:45", 45),
-        (ids["errand"], "20:00", "21:00", 60),
+        (ids["homework"], "17:30", "18:30", 60),
+        (ids["week"], "18:45", "19:30", 45),
+        (ids["far"], "19:45", "20:30", 45),
+        (ids["errand"], "20:45", "21:45", 60),
     ]
     assert body["planned_minutes"] == 60 + 30 + 180 + 45 + 45 + 60 == 420
     assert body["unplanned"] == []
@@ -221,7 +220,7 @@ def test_the_day_shows_agenda_plan_overdue_and_upcoming(owner: TestClient) -> No
         "ends_at": at(22).isoformat().replace("+00:00", "Z"),
         "breaks": [],
     }
-    first = body["plan"][0]["task"]
+    first = body["plan"][1]["task"]
     assert first == {
         "id": ids["late"],
         "title": "Rapport",

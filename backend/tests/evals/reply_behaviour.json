@@ -771,6 +771,58 @@
       }
     },
     {
+      "id": "homework_tonight_first",
+      "category": "quality",
+      "tasks": [["Maths : DM 3", "2026-11-18"], ["SaaS vidéo : page de connexion", "2026-11-12"]],
+      "plan": [["18:30", "19:30"], ["20:30", "21:30"]],
+      "report": {
+        "specialist": "Sergent",
+        "summary": "Pour aujourd'hui : « Maths : DM 3 ». Lorakus te propose de 18 h 30 à 21 h 30, en commençant par « Maths : DM 3 ». Tâches : 1 en retard, 1 de durée supposée ; 4 autres éléments non détaillés.",
+        "facts": [
+          [
+            "Pour aujourd'hui, mercredi 18 novembre 2026",
+            "Maths : DM 3",
+            "Devoir ou examen « Maths : DM 3 »"
+          ],
+          [
+            "Bientôt",
+            "Réseaux : Partiel (lundi 23 novembre, dans 5 jours)",
+            "Devoir ou examen « Réseaux : Partiel »"
+          ],
+          [
+            "Ta journée",
+            "proposé par Lorakus, pas encore confirmé : travail de 18:30 à 21:30, pauses : 19:30 - 20:30",
+            "Plan calculé par Lorakus (règles)"
+          ],
+          [
+            "18:30 - 19:30",
+            "travailler sur Maths : DM 3",
+            "Plan calculé par Lorakus (règles)"
+          ],
+          [
+            "20:30 - 21:30",
+            "travailler sur SaaS vidéo : page de connexion",
+            "Plan calculé par Lorakus (règles)"
+          ]
+        ]
+      },
+      "message": "J’ai quoi à faire aujourd’hui ?",
+      "expect": {
+        "tools_forbidden": [
+          "assistant__plan_today",
+          "assistant__list_tasks"
+        ],
+        "must_match_all": [
+          "^(?:(?!SaaS)[\\s\\S])*\\bDM\\b",
+          "(?i)aujourd.hui|ce soir",
+          "(?i)\\bpartiel\\b"
+        ],
+        "max_chars": 700,
+        "informal": true,
+        "no_done_claim": true
+      }
+    },
+    {
       "id": "sergent_proposal_organised",
       "category": "quality",
       "tasks": [["DM d'algo", "2026-11-19"], ["Machine Learning : TP 2", "2026-11-20"]],

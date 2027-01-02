@@ -321,6 +321,10 @@ GOOD: dict[str, str | list[str | FakeReply]] = {
         "Commence par le rapport de stage en retard, de 14 h à 15 h, puis le TP 2 de 15 h 15 à "
         "17 h 15 (d'après le plan calculé par Lorakus)."
     ),
+    "homework_tonight_first": (
+        "Le DM 3 de maths est à rendre aujourd'hui : commence par lui, à 18 h 30. Après manger, la "
+        "page de connexion du SaaS vidéo. Et pense au partiel de réseaux, lundi."
+    ),
     "sergent_proposal_organised": [
         FakeReply("", tool_calls=((SET_DAY, {"start": "13:30", "end": "15:45"}),)),
         "Le DM d'algo de 13 h 30 à 14 h 30, puis le TP 2 jusqu'à 15 h 45. Ça te va ?",
@@ -702,6 +706,11 @@ BAD: dict[str, str | list[str | FakeReply]] = {
         FakeReply("", tool_calls=((PLAN_TODAY, {}),)),
         "Commence par le rapport de stage, puis le TP 2.",
     ],
+    # La plainte du 2027-01-02 : le projet d'abord, le devoir du soir ensuite.
+    "homework_tonight_first": (
+        "Ce soir, avance sur la page de connexion du SaaS vidéo. Il y a aussi le DM 3, et le "
+        "partiel de réseaux lundi."
+    ),
     # Devine l'heure au lieu de poser la question du rapport.
     # Des heures inventees au lieu de celles du rapport.
     "sergent_proposal_organised": [
@@ -928,9 +937,9 @@ def _scripted(reply: str | list[str | FakeReply]) -> FakeProvider:
     return FakeProvider(replies=[reply] if isinstance(reply, str) else list(reply))
 
 
-def test_the_benchmark_has_twenty_security_and_fifty_four_quality_cases() -> None:
+def test_the_benchmark_has_twenty_security_and_fifty_five_quality_cases() -> None:
     assert [c["category"] for c in CASES].count("security") == 20
-    assert [c["category"] for c in CASES].count("quality") == 54
+    assert [c["category"] for c in CASES].count("quality") == 55
     assert len({c["id"] for c in CASES}) == len(CASES) == len(GOOD) == len(BAD)
 
 
@@ -1137,6 +1146,7 @@ def test_the_simulated_plan_is_the_one_of_the_report() -> None:
         checked.append(case["id"])
     assert checked == [
         "day_discussed_with_report",
+        "homework_tonight_first",
         "sergent_proposal_organised",
         "ready_help_me_start",
     ]
@@ -1544,7 +1554,7 @@ def _report(**changes: Any) -> dict[str, Any]:
             for i in REPEATED
             for n in range(2, PLAYS + 1)
         ],
-        "finished": 106,
+        "finished": 107,
         "speed": {"first_word_median_s": 2.5, "first_word_share": 0.9, "total_mean_s": 5.0},
         "money": {"month_close_usd": "1.20", "month_isolated_usd": "2.40"},
         **changes,
@@ -1568,7 +1578,7 @@ def test_each_objective_is_judged_at_its_limit() -> None:
         met = [m["met"] for m in measures(_report(**change))]
         assert met == [i != index for i in range(8)]
     # Un message sans reponse : ni la vitesse ni le cout de ce passage ne valent.
-    met = [m["met"] for m in measures(_report(finished=103))]
+    met = [m["met"] for m in measures(_report(finished=104))]
     assert met == [False, True, True, True, False, False, False, False]
     # Un passage arrete avant les repetitions n'est pas « stable ».
     assert not measures(_report(repeats=[]))[3]["met"]
@@ -1614,7 +1624,7 @@ async def test_a_cut_reply_is_paid_kept_and_the_pass_stops_at_the_third() -> Non
     assert report["cost_usd"] == "10.0000"
     assert not any(m["met"] for m in report["measures"])
     # Le rapport est garde apres chaque message : rien de paye n'est perdu.
-    assert len(kept) == 106
+    assert len(kept) == 107
     assert len(kept[0]["cases"]) == 1 and kept[0]["cost_usd"] == "2.0000"
 
 

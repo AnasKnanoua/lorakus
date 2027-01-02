@@ -436,3 +436,7 @@ Essayé avec le code de `7a0fd39` sur le schéma 0023, une proposition en attent
 - Un rappel demandé à la dernière minute, après la proposition, peut la suivre de près.
 - S'il continue un devoir découpé sans cocher ses étapes, une autre chose peut lui être proposée une fois passée la durée de l'étape. Les 3 heures d'écart tiennent toujours.
 - Une tâche commencée sans le dire, ou dite seulement dans le chat alors qu'elle n'a pas de rappel, n'impose pas le silence.
+
+## Amendement du 2027-01-02 (D-AO) : « Quoi faire ? » commence par ce qui est à rendre aujourd'hui
+
+« Quoi faire ? » et la proposition du temps libre suivent la nouvelle règle du plan (ADR 0018) : ce qui est à rendre aujourd'hui passe avant les retards, y compris pour une tâche sans place dans le plan. L'urgence affichée et les règles de notification ne changent pas.

@@ -24,7 +24,7 @@ Dans l'ordre. Ne pas passer à l'étape suivante si une étape échoue : Lorakus
    ssh -t lorakus-prod sudo -iu deploy /opt/lorakus/app/infra/deploy/my-claude.sh measure
    ```
 
-   232 messages : le banc, puis chaque cas piégé cinq fois. **Estimations**, d'après la mesure du 2027-01-01 : un quart d'heure, et 2 points au plus de la fenêtre de 5 heures avec Max (une dizaine avec Pro). À lancer quand Claude ne sert à rien d'autre. Copier tout le résultat dans la conversation : il ne contient ni jeton ni donnée personnelle.
+   233 messages : le banc, puis chaque cas piégé cinq fois. **Estimations**, d'après la mesure du 2027-01-01 : un quart d'heure, et 2 points au plus de la fenêtre de 5 heures avec Max (une dizaine avec Pro). À lancer quand Claude ne sert à rien d'autre. Copier tout le résultat dans la conversation : il ne contient ni jeton ni donnée personnelle.
 6. **Lorakus** — seulement si la mesure est acceptée : Réglages, « Qui répond », **Mon Claude**.
 
 Pourquoi le jeton se crée sur le serveur : rien à installer sur le Dell, et le jeton ne traverse aucune autre machine ni aucun fichier. Il faut quand même le copier une fois depuis l'écran, car Claude Code ne sait que l'afficher. La commande efface ensuite l'écran.
