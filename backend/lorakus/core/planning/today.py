@@ -69,6 +69,17 @@ def upcoming_tasks(tasks: list[TaskView], today: date) -> tuple[TaskView, ...]:
     return tuple(t for t in tasks if t.due_on is not None and today <= t.due_on <= last)
 
 
+def without_date(view: TodayView, module: str) -> tuple[TaskView, ...]:
+    """Les taches de ce module dont la date reste a dire, la plus ancienne d'abord. Une etape suit
+    sa tache."""
+    found = [
+        t
+        for t in view.tasks.values()
+        if t.owner_module == module and t.due_on is None and t.parent_id is None
+    ]
+    return tuple(sorted(found, key=lambda t: (t.created_at, t.title)))
+
+
 def last_day_due(view: TodayView) -> date:
     """Le dernier jour « a rendre aujourd'hui ». Pendant une nuit de travail, la journee en cours
     est celle de la veille, mais la date a change : ce qui est a rendre a la nouvelle date compte

@@ -7,22 +7,31 @@ si le modele a mal compris « vendredi », l'utilisateur le voit avant de confir
 aussi quand le cours n'existe pas encore (« nouveau cours »), ou qu'il n'y en a pas (« Sans
 cours », D-AI) : une faute ou un oubli du modele se voit avant le clic.
 
+Sans date, le devoir se note quand meme, « a preciser » (D-AP) : le modele demande la date apres
+avoir montre la carte, jamais avant. « Deux devoirs de maths » est un nombre, pas deux demandes
+identiques : le code ecrit « Devoir 1 » et « Devoir 2 ». La date dite ensuite complete le devoir qui
+l'attend, et la carte montre lequel. S'il y en a plus que dit, l'outil les nomme et le modele
+demande lequel : rien n'est choisi au hasard.
+
 Refuses avant toute carte : une date passee ou trop lointaine, une evaluation ouverte
 identique (meme cours ou sans cours, meme titre, meme echeance), un cours de trop.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import func, select
 
 from lorakus.core.account.clock import local_today
 from lorakus.core.account.dates import duration, french_date, relative_day
 from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.service import MAX_ESTIMATE_MINUTES
+from lorakus.core.tools.inert import inert
 from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
 from lorakus_modules.academic.models import Course
 from lorakus_modules.academic.service import (
@@ -30,7 +39,11 @@ from lorakus_modules.academic.service import (
     MAX_COURSES,
     MAX_TITLE_CHARS,
     AcademicError,
+    AssessmentNotFoundError,
+    AssessmentView,
     CourseNotFoundError,
+    CourseView,
+    InCourse,
     NewAssessment,
     add_assessment,
     add_course,
@@ -40,11 +53,19 @@ from lorakus_modules.academic.service import (
     clean_weight,
     find_course,
     find_open_duplicate,
+    give_date,
+    numbered_titles,
+    same_name,
+    task_title,
+    undated,
 )
 
 KindFr = Literal["devoir", "examen"]
 KIND: Final[dict[str, Literal["assignment", "exam"]]] = {"devoir": "assignment", "examen": "exam"}
 DEFAULT_TITLE: Final[dict[str, str]] = {"devoir": "Devoir", "examen": "Examen"}
+MAX_TOGETHER: Final = 10  # « deux devoirs de maths » ; au-dela, presque toujours une erreur
+NAMED: Final = 3
+NO_DATE: Final = "à préciser"
 
 
 class AddAssessmentIn(BaseModel):
@@ -61,17 +82,27 @@ class AddAssessmentIn(BaseModel):
     kind: KindFr = Field(
         default="devoir", description="« devoir » (travail à rendre) ou « examen »."
     )
-    due_on: date = Field(
+    due_on: date | None = Field(
+        default=None,
         description="Échéance du devoir ou jour de l'examen, date exacte AAAA-MM-JJ calculée "
-        "depuis la date du jour donnée plus haut. Obligatoire : si l'utilisateur ne la donne "
-        "pas, demande-la au lieu d'en inventer une.",
+        "depuis la date du jour donnée plus haut. Absente s'il ne la dit pas : n'en invente "
+        "jamais, propose quand même la carte (« à préciser ») et demande la date ensuite, en "
+        "une phrase courte.",
+    )
+    count: int = Field(
+        default=1,
+        ge=1,
+        le=MAX_TOGETHER,
+        description="Nombre, quand il en annonce plusieurs du même cours sans les distinguer "
+        "(« deux devoirs de maths » : 2, un seul appel) ; sinon 1.",
     )
     title: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_TITLE_CHARS,
         description="Intitulé court, sans le nom du cours (ex. « TP 2 », « Partiel ») ; "
-        "absent si l'utilisateur n'en donne pas.",
+        "absent si l'utilisateur n'en donne pas. S'il en a déjà un du même nom et que c'en est un "
+        "autre : ce qui les distingue.",
     )
     estimate_minutes: int | None = Field(
         default=None,
@@ -91,16 +122,19 @@ class AddAssessmentIn(BaseModel):
         le=100,
         description="Coefficient, seulement si l'utilisateur le donne.",
     )
+    # Poses par _freeze, jamais montres au modele : ce que la carte montre est ce qui sera fait.
+    titles: SkipJsonSchema[list[str]] = []
+    waiting: SkipJsonSchema[list[uuid.UUID]] = []  # notes sans date : ils la recoivent
 
 
 def _weight(value: float | None) -> Decimal | None:
     return None if value is None else Decimal(str(value))
 
 
-def _new(args: AddAssessmentIn) -> NewAssessment:
+def _new(args: AddAssessmentIn, title: str) -> NewAssessment:
     return NewAssessment(
         kind=KIND[args.kind],
-        title=args.title or DEFAULT_TITLE[args.kind],
+        title=title,
         due_on=args.due_on,
         weight=_weight(args.weight),
         estimate_minutes=args.estimate_minutes,
@@ -115,67 +149,178 @@ def format_weight(weight: Decimal) -> str:
     return text.replace(".", ",")
 
 
-async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
-    today = local_today(call.ports.clock(), await user_timezone(call.session))
-    new = _new(args)
+def _named(titles: Sequence[str]) -> str:
+    """« A », « B » et 2 autres."""
+    shown = ", ".join(f"« {title} »" for title in titles[:NAMED])
+    more = len(titles) - NAMED
+    return shown if more <= 0 else f"{shown} et {more} autre{'s' if more > 1 else ''}"
+
+
+async def _course(call: ToolCall, args: AddAssessmentIn) -> tuple[str | None, CourseView | None]:
+    """Le nom dit (None : aucun), et le cours s'il existe deja."""
+    if args.course is None:
+        return None, None
+    name = clean_course_name(args.course)
+    return name, await find_course(call.session, name)
+
+
+async def _freeze(call: ToolCall, args: AddAssessmentIn) -> AddAssessmentIn:
+    """Avant la carte : les titres a noter, ou les devoirs sans date qui recoivent la leur. Ce que
+    le modele aurait mis dans `titles` et `waiting` est remplace."""
     try:
-        course_name = None if args.course is None else clean_course_name(args.course)
-        title = clean_title(new.title)
-        weight = clean_weight(new.weight)
-        check_due(new.due_on, today, allow_past=False)
-        course = None if course_name is None else await find_course(call.session, course_name)
-        if course_name is not None and course is None:
-            count = await call.session.scalar(select(func.count()).select_from(Course))
-            if (count or 0) >= MAX_COURSES:
-                raise AcademicError(f"{MAX_COURSES} cours au plus : supprime-en un d'abord.")
-        # Avant toute carte : une evaluation deja ouverte et identique n'en montre pas.
-        elif await find_open_duplicate(
-            call.session, course.id if course else None, title, new.due_on
-        ):
-            raise AcademicError("Cette évaluation est déjà notée, avec la même échéance.")
+        base = clean_title(args.title or DEFAULT_TITLE[args.kind])
+        name, course = await _course(call, args)
+        new_course = name is not None and course is None
+        if args.due_on is not None and not new_course:
+            waiting = [
+                found
+                for found in await undated(call.session, InCourse(course.id if course else None))
+                if found.kind == KIND[args.kind] and same_name(base, found.title)
+            ]
+            if len(waiting) > args.count:
+                names = inert(_named([found.title for found in waiting]))
+                raise AcademicError(
+                    f"{len(waiting)} attendent une date : {names}. "
+                    "Nomme-les et demande lequel ; si c'en est un autre, il lui faut un titre."
+                )
+            if len(waiting) == args.count:
+                return args.model_copy(update={"titles": [], "waiting": [w.id for w in waiting]})
+        titles = (
+            [base]
+            if args.count == 1
+            else await numbered_titles(
+                call.session, course.id if course else None, base, args.count
+            )
+        )
     except AcademicError as error:
         raise ToolError(str(error)) from None
-    what = "un examen" if args.kind == "examen" else "un devoir"
-    when = "Date" if args.kind == "examen" else "Échéance"
-    if course is not None:
-        where = f"Cours : {course.name}"
+    return args.model_copy(update={"titles": titles, "waiting": []})
+
+
+async def _receiving(call: ToolCall, args: AddAssessmentIn) -> list[AssessmentView]:
+    """Les devoirs de la carte qui attendent toujours leur date, tous, ou un refus."""
+    if not args.waiting:
+        return []
+    found = {view.id: view for view in await undated(call.session)}
+    if not all(wanted in found for wanted in args.waiting):
+        raise AcademicError("Ce devoir a changé entre-temps : redemande-le.")
+    return [found[wanted] for wanted in args.waiting]
+
+
+async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
+    today = local_today(call.ports.clock(), await user_timezone(call.session))
+    others: list[AssessmentView] = []
+    try:
+        course_name, course = await _course(call, args)
+        weight = clean_weight(_weight(args.weight))
+        check_due(args.due_on, today, allow_past=False)
+        receiving = await _receiving(call, args)
+        if not receiving:
+            where = InCourse(course.id if course else None)
+            if course_name is not None and course is None:
+                count = await call.session.scalar(select(func.count()).select_from(Course))
+                if (count or 0) >= MAX_COURSES:
+                    raise AcademicError(f"{MAX_COURSES} cours au plus : supprime-en un d'abord.")
+            else:
+                # Une date dite sans cours : celui qui l'attend est peut-etre range dans un cours.
+                anywhere = course_name is None and args.due_on is not None
+                others = [
+                    view
+                    for view in await undated(call.session, None if anywhere else where)
+                    if view.kind == KIND[args.kind]
+                ]
+                # Avant toute carte : une evaluation deja ouverte et identique n'en montre pas.
+                for title in args.titles:
+                    if await find_open_duplicate(call.session, where.id, title, args.due_on):
+                        raise AcademicError(
+                            "Cette évaluation est déjà notée, avec la même échéance."
+                            if args.due_on
+                            else f"« {inert(title)} » est déjà noté, sans date. Si c'en est un "
+                            "autre, il lui faut un titre."
+                        )
+    except AcademicError as error:
+        raise ToolError(str(error)) from None
+    exam = args.kind == "examen"
+    titles = [view.title for view in receiving] or args.titles
+    many = len(titles) > 1
+    if receiving:
+        what = f"Mettre la date de {len(titles)} {args.kind}s" if many else "Mettre la date"
+    elif many:
+        what = f"Ajouter {len(titles)} {args.kind}s"
     else:
-        where = "Sans cours" if course_name is None else f"Cours : {course_name} (nouveau cours)"
-    lines = [
-        f"Ajouter {what} : « {title} »",
-        where,
-        f"{when} : {french_date(new.due_on)} ({relative_day(new.due_on, today)})",
-    ]
-    if new.estimate_minutes is not None:
+        what = f"Ajouter un {args.kind}"
+    when = "Date" if exam else "Échéance"
+    if course is not None:
+        place = f"Cours : {course.name}"
+    else:
+        place = "Sans cours" if course_name is None else f"Cours : {course_name} (nouveau cours)"
+    due = (
+        NO_DATE
+        if args.due_on is None
+        else f"{french_date(args.due_on)} ({relative_day(args.due_on, today)})"
+    )
+    lines = [f"{what} : {', '.join(f'« {title} »' for title in titles)}", place, f"{when} : {due}"]
+    if args.estimate_minutes is not None:
         by = " (estimation de Lorakus)" if args.estimate_by == "lorakus" else ""
-        lines.append(f"Durée estimée : {duration(new.estimate_minutes)}{by}")
+        each = " chacun" if many else ""
+        lines.append(f"Durée estimée : {duration(args.estimate_minutes)}{each}{by}")
     if weight is not None:
         lines.append(f"Coefficient : {format_weight(weight)}")
+    if others:
+        named = _named([task_title(view.course_name, view.title) for view in others])
+        lines.append(f"Encore sans date : {named}")
     return "\n".join(lines)
 
 
 async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
-    """Apres le clic : cree le cours s'il manque, puis l'evaluation et sa tache."""
+    """Apres le clic : la date des devoirs qui l'attendaient ; sinon le cours s'il manque, puis les
+    evaluations et leurs taches."""
+    source = "assistant" if args.estimate_by == "lorakus" else "user"
     try:
-        course_id: uuid.UUID | None = None
-        if args.course is not None:
-            course = await find_course(call.session, args.course) or await add_course(
-                call.session, call.user_id, args.course
+        receiving = await _receiving(call, args)
+        name, course = await _course(call, args)
+        known = name is None or course is not None
+        if not receiving and args.due_on is not None and call.origin is not None and known:
+            # Dit sans date puis avec, et les deux cartes confirmees : un seul devoir, date.
+            where = InCourse(course.id if course else None)
+            titles = {title.lower() for title in args.titles}
+            same = [
+                view
+                for view in await undated(call.session, where, call.origin)
+                if view.kind == KIND[args.kind] and view.title.lower() in titles
+            ]
+            receiving = same if len(same) == len(titles) else []
+        if receiving and args.due_on is not None:
+            for view in receiving:
+                await give_date(
+                    call.session,
+                    call.user_id,
+                    view.id,
+                    args.due_on,
+                    weight=_weight(args.weight),
+                    estimate_minutes=args.estimate_minutes,
+                    estimate_source=source,
+                )
+            return {"message": "Date enregistrée.", "id": str(receiving[0].id)}
+        if name is not None and course is None:
+            course = await add_course(call.session, call.user_id, name)
+        created = [
+            await add_assessment(
+                call.session,
+                call.user_id,
+                course.id if course else None,
+                _new(args, title),
+                source_ref=call.origin,
+                estimate_source=source,
             )
-            course_id = course.id
-        created = await add_assessment(
-            call.session,
-            call.user_id,
-            course_id,
-            _new(args),
-            source_ref=call.origin,
-            estimate_source="assistant" if args.estimate_by == "lorakus" else "user",
-        )
+            for title in args.titles
+        ]
     except AcademicError as error:
         raise ToolError(str(error)) from None
-    except CourseNotFoundError:
-        raise ToolError("Ce cours n'existe plus.") from None
-    return {"message": "Évaluation ajoutée.", "id": str(created.id)}
+    except (CourseNotFoundError, AssessmentNotFoundError):
+        raise ToolError("Ce cours ou ce devoir n'existe plus.") from None
+    message = "Évaluation ajoutée." if len(created) == 1 else f"{len(created)} ajoutés."
+    return {"message": message, "id": str(created[0].id)}
 
 
 TOOLS: Final = [
@@ -183,11 +328,13 @@ TOOLS: Final = [
         "academic.add_assessment",
         "Propose d'ajouter un devoir ou un examen, avec ou sans cours (à préférer à une tâche "
         "simple dès qu'il s'agit d'un devoir à rendre ou d'un examen). Une carte "
-        "s'affiche avec la date exacte : rien n'est enregistré tant que l'utilisateur ne l'a "
-        "pas confirmée.",
+        "s'affiche avec la date exacte, ou « à préciser » : rien n'est enregistré tant que "
+        "l'utilisateur ne l'a pas confirmée. Une date dite plus tard pour un devoir déjà noté "
+        "sans date se donne aussi ici (même cours, même titre).",
         "write",
         AddAssessmentIn,
         _add,
         summary=_add_summary,
+        freeze=_freeze,
     ),
 ]

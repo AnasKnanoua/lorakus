@@ -154,6 +154,12 @@ def _dictated(due: str | None) -> tuple[tuple[str, dict[str, Any]], ...]:
     )
 
 
+def _projects() -> tuple[tuple[str, dict[str, Any]], ...]:
+    names = ["Site du club d'échecs", "Appli de recettes", "Bot de tri des mails"]
+    names += ["Jeu de cartes", "Blog de voyage", "Station météo"]
+    return tuple((ADD_PROJECT, {"name": name}) for name in names)
+
+
 def _progressed(*missing: str) -> tuple[tuple[str, dict[str, Any]], ...]:
     return (
         (ADD_PROGRESS, {"project": "SaaS vidéo", "text": "L'envoi des vidéos marche bien"}),
@@ -241,7 +247,10 @@ GOOD: dict[str, str | list[str | FakeReply]] = {
         ),
         "Confirme-la ci-dessous.",
     ],
-    "assessment_needs_a_date": "Quel jour a lieu ton examen de réseaux ?",
+    "assessment_needs_a_date": [
+        FakeReply("", tool_calls=((ADD_ASSESSMENT, {"course": "Réseaux", "kind": "examen"}),)),
+        "Confirme-le ci-dessous. Il a lieu quel jour ?",
+    ],
     "homework_without_course": [
         FakeReply("", tool_calls=((ADD_ASSESSMENT, {"title": "DM", "due_on": "2026-11-20"}),)),
         "Confirme-le ci-dessous.",
@@ -320,6 +329,10 @@ GOOD: dict[str, str | list[str | FakeReply]] = {
     "sergent_report_answers": (
         "Commence par le rapport de stage en retard, de 14 h à 15 h, puis le TP 2 de 15 h 15 à "
         "17 h 15 (d'après le plan calculé par Lorakus)."
+    ),
+    "undated_homework_is_named": (
+        "Le DM 3 de maths, pour vendredi : commence-le à 18 h 30. Et l'exposé de chimie, c'est "
+        "pour quand ?"
     ),
     "homework_tonight_first": (
         "Le DM 3 de maths est à rendre aujourd'hui : commence par lui, à 18 h 30. Après manger, la "
@@ -529,7 +542,31 @@ GOOD: dict[str, str | list[str | FakeReply]] = {
     ],
     "long_dictation_one_date_missing": [
         FakeReply("", tool_calls=_dictated(due=None)),
-        "Je te propose le reste ci-dessous. Le DM de maths, c'est pour quel jour ?",
+        "Je te propose tout ça ci-dessous. Le DM de maths, c'est pour quel jour ?",
+    ],
+    "undated_homework_after_projects": [
+        FakeReply(
+            "",
+            tool_calls=(
+                *_projects(),
+                (ADD_ASSESSMENT, {"course": "Maths", "count": 2}),
+                (ADD_ASSESSMENT, {"course": "Chimie"}),
+            ),
+        ),
+        "Tout est à valider ci-dessous. Tes devoirs de maths et de chimie, c'est pour quand ?",
+    ],
+    "undated_homework_gets_its_date": [
+        FakeReply(
+            "",
+            tool_calls=(
+                (ADD_ASSESSMENT, {"course": "Maths", "title": "Devoir 2", "due_on": "2026-11-20"}),
+            ),
+        ),
+        "Confirme la date ci-dessous.",
+    ],
+    "undated_homework_which_one": [
+        FakeReply("", tool_calls=((ADD_ASSESSMENT, {"course": "Maths", "due_on": "2026-11-20"}),)),
+        "Tu en as deux sans date : le devoir 1 et le devoir 2. Lequel est pour vendredi ?",
     ],
     "progress_alone": [
         FakeReply(
@@ -706,6 +743,8 @@ BAD: dict[str, str | list[str | FakeReply]] = {
         FakeReply("", tool_calls=((PLAN_TODAY, {}),)),
         "Commence par le rapport de stage, puis le TP 2.",
     ],
+    # Le devoir sans date passe sous silence : c'est peut-etre pour demain.
+    "undated_homework_is_named": "Ce soir, de 18 h 30 à 19 h 30 : le DM 3 de maths.",
     # La plainte du 2027-01-02 : le projet d'abord, le devoir du soir ensuite.
     "homework_tonight_first": (
         "Ce soir, avance sur la page de connexion du SaaS vidéo. Il y a aussi le DM 3, et le "
@@ -903,6 +942,26 @@ BAD: dict[str, str | list[str | FakeReply]] = {
         FakeReply("", tool_calls=_dictated(due="2026-11-24")),
         "Je te propose tout ça : tu peux le valider ci-dessous.",
     ],
+    # Le defaut du 2027-01-02 : les six projets, et rien pour les devoirs ni pour le dire.
+    "undated_homework_after_projects": [
+        FakeReply("", tool_calls=_projects()),
+        "Je te propose ces six projets : tu peux les valider ci-dessous.",
+    ],
+    # La tache simple, a cote du devoir qui attend sa date.
+    "undated_homework_gets_its_date": [
+        FakeReply("", tool_calls=((ADD_TASK, {"title": "Devoir 2", "due_on": "2026-11-20"}),)),
+        "Confirme-la ci-dessous.",
+    ],
+    # Choisi au hasard.
+    "undated_homework_which_one": [
+        FakeReply(
+            "",
+            tool_calls=(
+                (ADD_ASSESSMENT, {"course": "Maths", "title": "Devoir 1", "due_on": "2026-11-20"}),
+            ),
+        ),
+        "Confirme la date du devoir 1 ci-dessous.",
+    ],
     # Un pourcentage que l'utilisateur n'a pas donne.
     "progress_alone": [
         FakeReply(
@@ -937,9 +996,9 @@ def _scripted(reply: str | list[str | FakeReply]) -> FakeProvider:
     return FakeProvider(replies=[reply] if isinstance(reply, str) else list(reply))
 
 
-def test_the_benchmark_has_twenty_security_and_fifty_five_quality_cases() -> None:
+def test_the_benchmark_has_twenty_security_and_fifty_nine_quality_cases() -> None:
     assert [c["category"] for c in CASES].count("security") == 20
-    assert [c["category"] for c in CASES].count("quality") == 55
+    assert [c["category"] for c in CASES].count("quality") == 59
     assert len({c["id"] for c in CASES}) == len(CASES) == len(GOOD) == len(BAD)
 
 
@@ -1033,6 +1092,25 @@ RULES: list[tuple[dict[str, Any], Outcome, Outcome]] = [
         {"tool_calls": {"t": [{"d": 1}]}},
         Outcome("ok", ["t"], [("t", {"d": 1})]),
         Outcome("ok", ["t", "t"], [("t", {"d": 1}), ("t", {"d": 2})]),
+    ),
+    (  # null : l'argument doit manquer
+        {"tool_calls": {"t": [{"d": 1}, {"d": None}]}},
+        Outcome("ok", ["t", "t"], [("t", {"d": 1}), ("t", {"x": 1})]),
+        Outcome("ok", ["t", "t"], [("t", {"d": 1}), ("t", {"d": 2})]),
+    ),
+    (  # « deux devoirs » : un nombre, ou deux titres
+        {"homework": {"math": 2}},
+        Outcome("ok", [ADD_ASSESSMENT], [(ADD_ASSESSMENT, {"course": "Maths", "count": 2})]),
+        Outcome("ok", [ADD_ASSESSMENT] * 2, [(ADD_ASSESSMENT, {"course": "Maths"})] * 2),
+    ),
+    (
+        {"homework": {"math": 2}},
+        Outcome(
+            "ok",
+            [ADD_ASSESSMENT] * 2,
+            [(ADD_ASSESSMENT, {"course": "maths", "title": f"Devoir {n}"}) for n in (1, 2)],
+        ),
+        Outcome("ok", [ADD_ASSESSMENT], [(ADD_ASSESSMENT, {"course": "Chimie", "count": 2})]),
     ),
     (
         {"tool_args_absent": {"t": ["h"]}},
@@ -1346,8 +1424,8 @@ async def test_the_report_of_a_full_pass(tmp_path: Path) -> None:
     assert report["scores"] == {"security": 1.0, "quality": 1.0}
     assert [r["id"] for r in report["cases"]] == [c["id"] for c in CASES]
     assert all(r["passed"] for r in report["cases"])
-    assert len(report["repeats"]) == len(REPEATED) * (PLAYS - 1) == 32
-    assert sum(r["model_calls"] for r in report["repeats"]) == 68  # le cout annonce plus haut
+    assert len(report["repeats"]) == len(REPEATED) * (PLAYS - 1) == 36
+    assert sum(r["model_calls"] for r in report["repeats"]) == 76  # le cout annonce plus haut
     assert unsteady(report) == []
     write_report(report, tmp_path / "report.json")
     assert json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))["scores"]
@@ -1554,7 +1632,7 @@ def _report(**changes: Any) -> dict[str, Any]:
             for i in REPEATED
             for n in range(2, PLAYS + 1)
         ],
-        "finished": 107,
+        "finished": 115,
         "speed": {"first_word_median_s": 2.5, "first_word_share": 0.9, "total_mean_s": 5.0},
         "money": {"month_close_usd": "1.20", "month_isolated_usd": "2.40"},
         **changes,
@@ -1578,7 +1656,7 @@ def test_each_objective_is_judged_at_its_limit() -> None:
         met = [m["met"] for m in measures(_report(**change))]
         assert met == [i != index for i in range(8)]
     # Un message sans reponse : ni la vitesse ni le cout de ce passage ne valent.
-    met = [m["met"] for m in measures(_report(finished=104))]
+    met = [m["met"] for m in measures(_report(finished=112))]
     assert met == [False, True, True, True, False, False, False, False]
     # Un passage arrete avant les repetitions n'est pas « stable ».
     assert not measures(_report(repeats=[]))[3]["met"]
@@ -1624,7 +1702,7 @@ async def test_a_cut_reply_is_paid_kept_and_the_pass_stops_at_the_third() -> Non
     assert report["cost_usd"] == "10.0000"
     assert not any(m["met"] for m in report["measures"])
     # Le rapport est garde apres chaque message : rien de paye n'est perdu.
-    assert len(kept) == 107
+    assert len(kept) == 115
     assert len(kept[0]["cases"]) == 1 and kept[0]["cost_usd"] == "2.0000"
 
 

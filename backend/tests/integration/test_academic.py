@@ -761,7 +761,7 @@ async def test_a_moved_deadline_reaches_the_assessment(
         created = await add_assessment(session, user, course.id, _homework())
         task = await TASKS.get(session, str(created.id))
         assert task is not None and task.due_on == created.due_on
-        moved = created.due_on + timedelta(days=3)
+        moved = FRIDAY + timedelta(days=3)
         await move_task(session, user, task.id, moved)
     payload = {"task_id": str(task.id), "owner_module": "academic", "owner_ref": str(created.id)}
     assert await _events() == [(TASK_MOVED, payload, False)]
@@ -776,7 +776,7 @@ async def test_a_moved_deadline_reaches_the_assessment(
         assert await academic.on_task_moved(session, str(uuid.uuid4())) is False
         # Corriger autre chose dans la page garde la nouvelle date.
         await update_assessment(
-            session, user, created.id, _homework(due_on=updated.due_on, estimate_minutes=30)
+            session, user, created.id, _homework(due_on=moved, estimate_minutes=30)
         )
         again = await get_task(session, task.id)
         assert (again.due_on, again.estimate_minutes) == (moved, 30)

@@ -262,7 +262,7 @@ cmd_measure() {
   preflight
   require_key_chosen
   take_lock
-  say "233 messages inventes, l'un apres l'autre. Laisse cette fenetre ouverte."
+  say "241 messages inventes, l'un apres l'autre. Laisse cette fenetre ouverte."
   # Repart de zero : le pic de memoire sera celui de la mesure.
   start_gateway >/dev/null 2>&1 || fail "la passerelle ne demarre pas"
   # Les objectifs manques sont un resultat, pas une panne : le rapport le dit, on continue.

@@ -12,7 +12,7 @@ une notification chaque matin userait le budget de 3 par jour.
 
 Contenu, par des regles (aucun modele de langage, aucun cout) : l'agenda du jour, ta journee
 (ta plage ou celle que Lorakus propose, le plan, les durees supposees), les echeances des 3
-jours, les retards.
+jours, les devoirs sans date, les retards.
 """
 
 import uuid
@@ -30,7 +30,7 @@ from lorakus.core.account.service import user_timezone
 from lorakus.core.jobs.port import JobContext, periodic
 from lorakus.core.planning.days import current_day, get_frame
 from lorakus.core.planning.service import TaskView
-from lorakus.core.planning.today import TodayView, read_day
+from lorakus.core.planning.today import TodayView, read_day, without_date
 from lorakus.core.preparations.service import Section, prepare
 from lorakus.db.database import Database
 
@@ -119,6 +119,8 @@ def _deadlines(view: TodayView) -> Section:
         for t in view.upcoming
         if t.parent_id is None and t.due_on is not None and t.due_on <= last
     ]
+    # Un devoir note sans date (D-AP) : rien d'autre ne le rappellerait.
+    lines += [f"{_short(t.title)} · date à préciser" for t in without_date(view, "academic")]
     return Section(
         "Échéances", _capped(lines, "échéances") or ["Aucune échéance dans les 3 jours."]
     )
