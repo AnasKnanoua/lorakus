@@ -317,10 +317,10 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
     """Apres le clic : la date des devoirs qui l'attendaient ; sinon le cours s'il manque, puis les
     evaluations et leurs taches."""
     source = "assistant" if args.estimate_by == "lorakus" else "user"
-    today = local_today(call.ports.clock(), await user_timezone(call.session))
     try:
         if not args.titles:  # une carte d'avant cette version
             raise AcademicError("Cette carte n'est plus valable : redemande-la.")
+        today = local_today(call.ports.clock(), await user_timezone(call.session))
         name, course = await _course(call, args)
         receiving = await _receiving(call, args, course)
         if receiving and args.due_on is not None:

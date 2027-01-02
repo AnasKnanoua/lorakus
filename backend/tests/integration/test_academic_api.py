@@ -120,7 +120,7 @@ def test_courses_and_assessments_through_the_api(owner: TestClient) -> None:
     assert owner.get(f"{BASE}/courses").json() == [
         {"id": ml, "name": "Machine Learning", "open_assessments": 2}
     ]
-    assert [t["title"] for t in tasks(owner)] == [
+    assert [t["title"] for t in tasks(owner, whole=True)] == [
         "Machine Learning : En retard",
         "Machine Learning : Partiel",
     ]
@@ -131,8 +131,8 @@ def test_courses_and_assessments_through_the_api(owner: TestClient) -> None:
     assert changed.status_code == 200
     assert (changed.json()["title"], changed.json()["days_left"]) == ("Partiel final", 9)
     assert changed.json()["weight"] is None  # le formulaire envoie tout : absent = retire
-    assert tasks(owner)[1]["title"] == "Machine Learning : Partiel final"
-    assert tasks(owner)[1]["due_on"] == date.fromisoformat(moved)
+    assert tasks(owner, whole=True)[1]["title"] == "Machine Learning : Partiel final"
+    assert tasks(owner, whole=True)[1]["due_on"] == date.fromisoformat(moved)
 
     finished = owner.post(f"{BASE}/assessments/{late['id']}/complete")
     assert finished.status_code == 200
@@ -157,7 +157,7 @@ def test_an_assessment_without_a_course_through_the_api(owner: TestClient) -> No
     assert (mine["course_id"], mine["course_name"], mine["title"]) == (None, None, "DM")
     exam = assessment(owner, None, title="Partiel", kind="exam")
     assert [a["id"] for a in opened(owner)] == [mine["id"], exam["id"]]
-    assert [t["title"] for t in tasks(owner)] == ["DM", "Partiel"]
+    assert [t["title"] for t in tasks(owner, whole=True)] == ["DM", "Partiel"]
     assert owner.get(f"{BASE}/courses").json() == []
 
     url = f"{BASE}/assessments/{mine['id']}"
@@ -437,7 +437,8 @@ def test_an_exam_in_a_known_course_reuses_the_course(owner: TestClient, conversa
     assert card["summary"] == (
         "Ajouter un examen : « Partiel »\n"
         "Cours : Machine Learning\n"  # le nom enregistre, pas celui du modele
-        "Date : mardi 1 décembre 2026 (dans 13 jours)"
+        "Date : mardi 1 décembre 2026 (dans 13 jours)\n"
+        "Révisions : 8 séances, à partir de demain"
     )
     assert confirm(owner, card) == 200
     assert [c["id"] for c in owner.get(f"{BASE}/courses").json()] == [ml]  # pas de doublon

@@ -79,7 +79,9 @@ def chat(owner: TestClient, conversation: str) -> Chat:
 def noted(client: TestClient) -> list[tuple[str | None, str, str | None]]:
     """Cours, titre et date de chaque evaluation ouverte ; sa tache dit la meme date."""
     rows = [(a["course_name"], a["title"], a["due_on"]) for a in opened(client)]
-    dates = [(t["title"], t["due_on"] and t["due_on"].isoformat()) for t in tasks(client)]
+    dates = [
+        (t["title"], t["due_on"] and t["due_on"].isoformat()) for t in tasks(client, whole=True)
+    ]
     said = [(f"{c} : {t}" if c else t, due) for c, t, due in rows]
     assert sorted(said, key=str) == sorted(dates, key=str)
     return sorted(rows, key=str)
