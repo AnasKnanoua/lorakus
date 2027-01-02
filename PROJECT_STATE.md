@@ -126,10 +126,16 @@
   - **Limite** : une séance supprimée depuis le chat revient à la prochaine modification de l'examen (à régler avec le geste qui les retire).
   - **Pas prouvé** : la réponse du vrai modèle au nouveau cas `exam_word_is_kept` du banc (81 cas).
   - **Reste**, PR suivante : les examens déjà notés, les écrans (« 2 sur 4 », « J'ai fini », « Changer la durée »), retirer les séances d'un geste, et une notification le premier jour.
+- Le rapport du Sergent nomme ce qui est en retard et dit quand rien n'est à rendre (`fix`, **déploiement** : API, aucune migration, aucune clé), 2027-01-02, ADR 0040 :
+  - **Mesuré** sur `24a82c6` (exécution 53283221870) : sécurité 100 %, qualité 95,0 %, cas joués cinq fois 43 sur 45 (objectif 45, **manqué**), premier mot 2,26 s en médiane, 82,8 % sous 5 s (objectif 90 %, **manqué**).
+  - **Le défaut** : un rapport plein disait « 1 en retard » sans dire quoi, et se taisait quand rien n'était à rendre. Le modèle relisait alors la journée.
+  - **Maintenant** : les retards sont nommés avant les heures, et le résumé commence par « Rien de daté pour aujourd'hui. » s'il n'y a rien. Le chat ne récite plus les cartes.
+  - **Banc** : deux listes de mots complétées, deux rapports remis en accord avec le code ; objectifs inchangés.
+  - **Pas prouvé** : l'effet sur le vrai modèle. À rejouer après la fusion.
 - Le chat répond avec le rapport du Sergent sans relire la journée (`fix`, **déploiement** : API, aucune migration, aucune clé), 2027-01-02, ADR 0040 :
   - **Mesuré** sur `d547c2c` (exécution 53277892703, Haiku 5.5) : sécurité 100 %, qualité 94,9 % (56 sur 59), cas joués cinq fois 44 sur 45 (objectif 45, **manqué**), premier mot à 3,12 s en médiane et 80,9 % sous 5 s (objectifs 2,5 s et 90 %, **manqués**). Le long message dicté de la plainte réussit cinq fois sur cinq.
   - **Corrigé** : deux cas relisaient la journée avec un outil alors que le rapport était là (un ou deux appels de plus). La consigne est plus nette, et la description de l'outil fait la même exception. Une chose finie, dite en passant, doit avoir sa carte ou être signalée. « Et demain ? » avec le rapport d'aujourd'hui demande toujours l'outil : un cas ajouté au banc (80).
-  - **Pas prouvé** : cette correction avec le vrai modèle. Rejouer le banc après la fusion ; lire d'abord `sergent_report_answers`, `undated_homework_is_named`, `homework_tonight_first`, `progress_dictated`, `tomorrow_is_not_in_the_report`, `trapped_report`, `day_discussed_with_report`, `sergent_proposal_organised`, `long_dictation` et `long_dictation_one_date_missing`.
+  - **Mesuré ensuite** : voir le point ci-dessus ; `sergent_report_answers` réussit, deux autres cas relisent encore la journée.
 - Un devoir se note sans sa date (`feat`, **déploiement** : API et interface, migration `academic_0003`, aucune clé), 2027-01-02, D-AP, amendement de l'ADR 0040. Deuxième des PR « un devoir dit à Lorakus ne se perd plus ».
   - **Le défaut** : un long message dicté donnait six projets puis des devoirs sans date. Aucun devoir n'a été noté, et rien ne le disait.
   - **Maintenant** : la carte écrit « Échéance : à préciser », et Lorakus demande la date ensuite. « Deux devoirs de maths » en donne deux. La date dite plus tard complète le devoir noté ; si plusieurs attendent, Lorakus les nomme. « J'ai quoi à faire » et le résumé du matin les disent à part.

@@ -17,7 +17,7 @@ from lorakus.core.tools.inert import SAFE_GT as SAFE_GT
 from lorakus.core.tools.inert import SAFE_LT as SAFE_LT
 from lorakus.core.tools.inert import inert as inert
 
-PROMPT_VERSION: Final = "assistant-system-2027-01-02.3"
+PROMPT_VERSION: Final = "assistant-system-2027-01-02.4"
 
 _TEMPLATE: Final = """Tu es {name}, l'assistant personnel de ton utilisateur, sur la plateforme Lorakus.
 Nous sommes le {date}, il est {time} ({timezone}).
@@ -47,7 +47,8 @@ _ACTIONS_NO_TOOLS: Final = "Tu ne peux exécuter aucune action (envoyer, acheter
 _CARDS_TOOLS: Final = (
     "- Cartes : retenir, ajouter, changer, terminer ou supprimer passe par une carte. Une "
     "carte s'affiche : rien n'est fait avant le clic de l'utilisateur. Parle donc de "
-    "proposition (« je te propose… ») et dis qu'il peut la confirmer ci-dessous ; jamais "
+    "proposition (« je te propose… ») et dis une fois qu'il peut confirmer ci-dessous, sans "
+    "réciter les cartes : il les voit ; jamais "
     "« c'est noté », « c'est fait » ni « j'ai retenu ». Seule la réponse à un rappel est "
     "enregistrée sans carte.\n"
 )
