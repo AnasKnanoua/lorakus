@@ -235,7 +235,7 @@ Si aucun canal n'est actif, la carte du chat et la réponse Telegram préviennen
 
 **Écarté** : une table de rappels (elle aurait doublé les signaux) ; une date calculée par le modèle (erreurs de jour, de fuseau, de changement d'heure) ; une bibliothèque de dates en langage naturel (une dépendance de plus, alors que le modèle lit déjà chaque message Telegram) ; une heure par défaut pour « ce soir » (inventée en silence) ; un bouton Telegram de confirmation (un geste de plus pour un effet qu'un mot annule).
 
-**Un rappel repoussé** se liste, se déplace et s'annule comme les autres, à l'heure de sa prochaine notification.
+**Un rappel repoussé** se liste, se déplace et s'annule comme les autres, à l'heure de sa prochaine notification. Depuis le 2027-01-02, le chat lit aussi qu'il a été repoussé et l'heure demandée au départ (« prévu d'abord ») : sans cela, à « mes rappels repoussés reviennent quand ? », le modèle pouvait l'oublier. Si le plafond du jour est atteint, il lit aussi quand la carte revient dans Ma journée, avant la notification. Un rappel que ce plafond retient sans « Plus tard » n'est pas dit repoussé ; déplacé, il repart de sa nouvelle heure. La page « Rappels » ne change pas.
 
 **Limites connues** : au-delà de 10 notifications prévues le même jour, un rappel est créé sans avertissement et part à minuit ; changer le fuseau du compte ne déplace pas un rappel déjà créé ; un redémarrage du worker oublie la question en attente, et un « annule » relu juste après pourrait retirer aussi le rappel précédent (la réponse dit lequel) ; un rappel créé sur Telegram puis déplacé dans le chat ne s'annule plus par « annule » ; pas de rappel répété (« tous les lundis »).
 
