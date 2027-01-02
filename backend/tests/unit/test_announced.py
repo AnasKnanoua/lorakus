@@ -165,6 +165,19 @@ def test_what_is_missing_from_a_reply() -> None:
     assert missing_card(said, ask, plan, waiting=True, failed=True) == NO_NEW_CARD
     assert missing_card(said, ask, None, waiting=True, failed=True) == NO_NEW_CARD
     assert missing_card(said, ask, None, waiting=True) is None  # il parle de l'ancienne
+    # Elle attend depuis des jours, et il dicte autre chose : promettre sans montrer le perdrait.
+    told = "J'ai un TP de physique pour vendredi"
+    assert missing_card(said, told, None, waiting=True, old=True) == NO_NEW_CARD
+    for work in (
+        "J'ai un livre à lire pour vendredi",
+        "j'ai un résumé de philo à rendre lundi",
+        "Je dois lire le chapitre 3 pour jeudi",
+        "il faut lire 30 pages pour vendredi",
+        "j'ai une liste de vocabulaire à apprendre",
+    ):
+        assert missing_card(said, work, None, waiting=True, old=True) == NO_NEW_CARD
+    assert missing_card(said, "résume-moi ma semaine", None, waiting=True, old=True) is None
+    assert missing_card(said, "Je dois confirmer quoi ?", None, waiting=True, old=True) is None
     assert missing_card(said, ask, None, waiting=False) == NO_CARD_SHOWN
     assert missing_card("Voilà.", ask, plan, waiting=False) is None
 

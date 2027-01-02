@@ -5,10 +5,11 @@ import { ChevronDown, SquarePen } from "lucide-react";
 import { useState } from "react";
 
 import { deleteConversation, type ReplyStatus } from "@/api/assistant";
+import type { Waiting } from "@/api/tools";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { cn } from "@/lib/cn";
-import { conversationQuery } from "@/lib/queries";
+import { conversationQuery, waitingQuery } from "@/lib/queries";
 import { displayTitle } from "@/lib/titles";
 import { touchScreen } from "@/lib/touch";
 
@@ -23,6 +24,16 @@ function asStatus(value: string): ReplyStatus {
   return value === "interrupted" || value === "fallback" ? value : "ok";
 }
 
+/** Ce qu'il a dicté ici et pas confirmé part avec la conversation : le dire avant (D-AR). */
+function refused(waiting: Waiting | undefined, conversationId: string): string {
+  const unknown = " Ce qui y attend ta confirmation sera refusé.";
+  if (!waiting) return unknown; // liste pas encore lue, ou illisible
+  const count = waiting.lines.filter((line) => line.origin === `conversation:${conversationId}`).length;
+  if (waiting.more > 0) return unknown;
+  if (count === 0) return "";
+  return count === 1 ? " 1 chose à confirmer sera refusée." : ` ${String(count)} choses à confirmer seront refusées.`;
+}
+
 export function ConversationScreen() {
   const { conversationId } = useParams({ from: "/app/c/$conversationId" });
   const navigate = useNavigate();
@@ -33,12 +44,14 @@ export function ConversationScreen() {
   const busy = live?.status === "streaming";
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const waiting = useQuery({ ...waitingQuery, enabled: open });
   const title = displayTitle(conversation.data?.title ?? "");
 
   async function remove() {
     await deleteConversation(conversationId);
     queryClient.removeQueries({ queryKey: ["assistant", "conversation", conversationId] });
     await queryClient.invalidateQueries({ queryKey: ["assistant", "conversations"] });
+    void queryClient.invalidateQueries({ queryKey: ["tools"] });
     await navigate({ to: "/discussions" });
   }
 
@@ -150,7 +163,7 @@ export function ConversationScreen() {
             open={confirming}
             onOpenChange={setConfirming}
             title="Supprimer cette conversation ?"
-            description="Elle sera effacée définitivement, avec tous ses messages."
+            description={`Elle sera effacée définitivement, avec tous ses messages.${refused(waiting.data, conversationId)}`}
             confirmLabel="Supprimer"
             onConfirm={remove}
           />

@@ -33,7 +33,16 @@ from lorakus.core.account.service import user_timezone
 from lorakus.core.planning.service import MAX_ESTIMATE_MINUTES
 from lorakus.core.planning.spread import first_day, slots
 from lorakus.core.tools.inert import inert
-from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec
+from lorakus.core.tools.said import gives_date, names_it
+from lorakus.core.tools.spec import (
+    Lasting,
+    Revision,
+    ToldToolError,
+    ToolCall,
+    ToolError,
+    ToolSpec,
+    WaitingCard,
+)
 from lorakus_modules.academic.models import Course
 from lorakus_modules.academic.service import (
     MAX_COURSE_CHARS,
@@ -207,9 +216,9 @@ async def _freeze_titles(call: ToolCall, args: AddAssessmentIn) -> AddAssessment
             ]
             if len(waiting) > args.count:
                 names = inert(_named([found.title for found in waiting]))
-                raise AcademicError(
+                raise NeedsTitleError(
                     f"{len(waiting)} attendent une date : {names}. "
-                    "Nomme-les et demande lequel ; si c'en est un autre, il lui faut un titre."
+                    "C'est lequel ? Si c'en est un autre, il lui faut un titre."
                 )
             if len(waiting) == args.count:
                 frozen = {"titles": [w.title for w in waiting], "waiting": [w.id for w in waiting]}
@@ -222,7 +231,7 @@ async def _freeze_titles(call: ToolCall, args: AddAssessmentIn) -> AddAssessment
             )
         )
     except AcademicError as error:
-        raise ToolError(str(error)) from None
+        raise _refused(error) from None
     return args.model_copy(update={"titles": titles, "waiting": []})
 
 
@@ -267,6 +276,8 @@ def _sessions_line(args: AddAssessmentIn, today: date) -> list[str]:
     counts = [count for count in args.sessions if count]
     if args.due_on is None or not counts:
         return []
+    if args.due_on <= today:  # confirmee le jour meme, ou apres
+        return ["Sans séance de révision : il est trop tard"]
     due_on = args.due_on
     first = min(slots(first_day(due_on, n, 0, today), due_on, n)[0] for n in counts)
     whose = ""
@@ -276,51 +287,86 @@ def _sessions_line(args: AddAssessmentIn, today: date) -> list[str]:
     return [revision_line(counts, first, today, whose=whose)]
 
 
+class NeedsTitleError(AcademicError):
+    """Peut-etre un autre devoir : le taire le perdrait, le code le dit toujours (D-AR)."""
+
+
+def _refused(error: AcademicError) -> ToolError:
+    return (ToldToolError if isinstance(error, NeedsTitleError) else ToolError)(str(error))
+
+
+def _all_labels(args: AddAssessmentIn) -> str:
+    """Son nom court : « maths : Devoir »."""
+    what = _named(args.titles) if len(args.titles) > 1 else args.titles[0] if args.titles else ""
+    return what if args.course is None else f"{args.course} : {what}"
+
+
+async def _refusals(
+    call: ToolCall, args: AddAssessmentIn
+) -> tuple[str | None, CourseView | None, list[AssessmentView]]:
+    """Ce qui rendrait la carte fausse, avant elle et au clic (AcademicError) ; rend le cours et
+    les devoirs qui recoivent leur date."""
+    course_name, course = await _course(call, args)
+    receiving = await _receiving(call, args, course)
+    for view in receiving:
+        if await find_open_duplicate(
+            call.session, view.course_id, view.title, args.due_on, except_id=view.id
+        ):
+            raise NeedsTitleError(
+                f"« {inert(view.title)} » existe déjà à cette date. Si c'en est un autre, "
+                "il lui faut un titre."
+            )
+    if receiving:
+        return course_name, course, receiving
+    if course_name is not None and course is None:
+        count = await call.session.scalar(select(func.count()).select_from(Course))
+        if (count or 0) >= MAX_COURSES:
+            raise AcademicError(f"{MAX_COURSES} cours au plus : supprime-en un d'abord.")
+        return course_name, course, receiving
+    # Avant toute carte : une evaluation deja ouverte et identique n'en montre pas.
+    for title in args.titles:
+        if await find_open_duplicate(
+            call.session, course.id if course else None, title, args.due_on
+        ):
+            raise NeedsTitleError(
+                "Cette évaluation est déjà notée, avec la même échéance."
+                if args.due_on
+                else f"« {inert(title)} » est déjà noté, sans date. Si c'en est un "
+                "autre, il lui faut un titre."
+            )
+    return course_name, course, receiving
+
+
 async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
     today = local_today(call.ports.clock(), await user_timezone(call.session))
     others: list[AssessmentView] = []
     try:
-        course_name, course = await _course(call, args)
-        weight = clean_weight(_weight(args.weight))
+        clean_weight(_weight(args.weight))
         check_due(args.due_on, today, allow_past=False)
-        receiving = await _receiving(call, args, course)
-        for view in receiving:
-            if await find_open_duplicate(
-                call.session, view.course_id, view.title, args.due_on, except_id=view.id
-            ):
-                raise AcademicError(
-                    f"« {inert(view.title)} » existe déjà à cette date. Si c'en est un autre, "
-                    "il lui faut un titre."
-                )
-        if not receiving:
-            where = InCourse(course.id if course else None)
-            if course_name is not None and course is None:
-                count = await call.session.scalar(select(func.count()).select_from(Course))
-                if (count or 0) >= MAX_COURSES:
-                    raise AcademicError(f"{MAX_COURSES} cours au plus : supprime-en un d'abord.")
-            else:
-                # Une date dite sans cours : celui qui l'attend est peut-etre range dans un cours.
-                anywhere = course_name is None and args.due_on is not None
-                others = [
-                    view
-                    for view in await undated(call.session, None if anywhere else where)
-                    if view.kind == KIND[args.kind]
-                ]
-                # Avant toute carte : une evaluation deja ouverte et identique n'en montre pas.
-                for title in args.titles:
-                    if await find_open_duplicate(call.session, where.id, title, args.due_on):
-                        raise AcademicError(
-                            "Cette évaluation est déjà notée, avec la même échéance."
-                            if args.due_on
-                            else f"« {inert(title)} » est déjà noté, sans date. Si c'en est un "
-                            "autre, il lui faut un titre."
-                        )
+        course_name, course, receiving = await _refusals(call, args)
+        if not receiving and (course_name is None or course is not None):
+            # Une date dite sans cours : celui qui l'attend est peut-etre range dans un cours.
+            anywhere = course_name is None and args.due_on is not None
+            where = None if anywhere else InCourse(course.id if course else None)
+            others = [v for v in await undated(call.session, where) if v.kind == KIND[args.kind]]
     except AcademicError as error:
-        raise ToolError(str(error)) from None
+        raise _refused(error) from None
+    text = await _describe(call, args)
+    if others:
+        named = _named([task_title(view.course_name, view.title) for view in others])
+        text = f"{text}\nEncore sans date : {named}"
+    return text
+
+
+async def _describe(call: ToolCall, args: AddAssessmentIn) -> str:
+    """Tout ce que le clic ferait, sans rien refuser : une date passee s'y lit (D-AR)."""
+    today = local_today(call.ports.clock(), await user_timezone(call.session))
+    course_name, course = await _course(call, args)
+    weight = clean_weight(_weight(args.weight))
     exam = args.kind == "examen"
     titles = args.titles
     many = len(titles) > 1
-    if receiving:
+    if args.waiting:
         what = f"Mettre la date de {len(titles)} {args.kind}s" if many else "Mettre la date"
     elif many:
         what = f"Ajouter {len(titles)} {args.kind}s"
@@ -331,11 +377,11 @@ async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
         place = f"Cours : {course.name}"
     else:
         place = "Sans cours" if course_name is None else f"Cours : {course_name} (nouveau cours)"
-    due = (
-        NO_DATE
-        if args.due_on is None
-        else f"{french_date(args.due_on)} ({relative_day(args.due_on, today)})"
-    )
+    due = NO_DATE
+    if args.due_on is not None:
+        passed = args.due_on < today
+        near = "déjà passée" if passed else relative_day(args.due_on, today)
+        due = f"{french_date(args.due_on)} ({near})"
     lines = [f"{what} : {', '.join(f'« {title} »' for title in titles)}", place, f"{when} : {due}"]
     if args.estimate_minutes is not None:
         by = " (estimation de Lorakus)" if args.estimate_by == "lorakus" else ""
@@ -345,10 +391,99 @@ async def _add_summary(call: ToolCall, args: AddAssessmentIn) -> str:
         lines += _sessions_line(args, today)
     if weight is not None:
         lines.append(f"Coefficient : {format_weight(weight)}")
-    if others:
-        named = _named([task_title(view.course_name, view.title) for view in others])
-        lines.append(f"Encore sans date : {named}")
     return "\n".join(lines)
+
+
+async def _sessions_hold(
+    call: ToolCall, args: AddAssessmentIn, receiving: Sequence[AssessmentView], today: date
+) -> bool:
+    """Les seances de la carte sont-elles encore celles que le clic poserait ? Le jour de
+    l'examen, il n'y en a plus : la carte le dit."""
+    if args.due_on is not None and args.due_on <= today:
+        return True
+    return args.sessions == await _sessions_of(call, args, receiving, today)
+
+
+async def _check(call: ToolCall, args: AddAssessmentIn) -> None:
+    """Au clic, jusqu'a 7 jours plus tard. Une date passee ne refuse rien : ce devoir serait
+    perdu (D-AR)."""
+    today = local_today(call.ports.clock(), await user_timezone(call.session))
+    try:
+        if not args.titles:  # une carte d'avant cette version
+            raise AcademicError("Cette carte n'est plus valable : redemande-la.")
+        _, _, receiving = await _refusals(call, args)
+        if not await _sessions_hold(call, args, receiving, today):
+            raise AcademicError("Les révisions de cet examen ont changé : redemande-le.")
+    except AcademicError as error:
+        raise ToolError(str(error)) from None
+
+
+# --------------------------------------------- une carte qui en remplace une autre (D-AR)
+async def _place(call: ToolCall, args: AddAssessmentIn) -> str:
+    """Le cours vise, quelle que soit la facon de l'ecrire ; vide : aucun."""
+    name, course = await _course(call, args)
+    return str(course.id) if course is not None else (name or "").casefold()
+
+
+async def _revise(
+    call: ToolCall, args: AddAssessmentIn, waiting: Sequence[WaitingCard]
+) -> Revision:
+    """« C'est pour vendredi » complete la carte sans date ; « non, jeudi » corrige celle de
+    vendredi. Seulement si SON message le dit (said.py) et si une seule carte convient : sinon,
+    les deux restent, et la nouvelle le dit. Un devoir en double se voit, un devoir perdu non."""
+    today = local_today(call.ports.clock(), await user_timezone(call.session))
+    base = clean_title(args.title or DEFAULT_TITLE[args.kind])
+    place = await _place(call, args)
+    alike: list[tuple[WaitingCard, AddAssessmentIn]] = []
+    for card in waiting:
+        old: AddAssessmentIn = card.arguments
+        named = all(same_name(base, title) for title in old.titles)
+        if (old.kind, old.count) != (args.kind, args.count) or not (named and old.titles):
+            continue
+        if await _place(call, old) == place:
+            alike.append((card, old))
+    if len(alike) == 1 and args.due_on is not None:
+        [(known, old)] = alike
+        # Deux cartes pour le meme devoir deja note, ou aucune des deux : jamais un melange.
+        about = [args.course or "", *old.titles]
+        # Il vient d'en confirmer une autre : « non, vendredi » parle d'elle, sauf s'il nomme
+        # celle-ci (« les maths, c'est vendredi »).
+        this_one = not known.overtaken or names_it(call.said, about)
+        if (
+            this_one
+            and old.waiting == args.waiting
+            and gives_date(
+                call.said, args.due_on, today, correcting=old.due_on is not None, about=about
+            )
+        ):
+            return await _taking_over(call, args, known.id, old, today)
+    note = ", ".join(
+        f"{_all_labels(old)} ({NO_DATE if old.due_on is None else french_date(old.due_on)})"
+        for _, old in alike[:NAMED]
+    )
+    return Revision(args, note=f"Aussi à confirmer : {note}" if note else None)
+
+
+async def _taking_over(
+    call: ToolCall, args: AddAssessmentIn, known: uuid.UUID, old: AddAssessmentIn, today: date
+) -> Revision:
+    """Le titre de l'ancienne, et sa duree et son coefficient s'il ne les a pas redits."""
+    update: dict[str, Any] = {"title": old.title, "titles": old.titles}
+    if args.estimate_minutes is None:
+        update |= {"estimate_minutes": old.estimate_minutes, "estimate_by": old.estimate_by}
+    if args.weight is None:
+        update["weight"] = old.weight
+    taken = args.model_copy(update=update)
+    try:
+        _, course = await _course(call, taken)
+        receiving = await _receiving(call, taken, course)
+    except AcademicError as error:
+        raise _refused(error) from None
+    sessions = await _sessions_of(call, taken, receiving, today)
+    which = "sans date" if old.due_on is None else f"du {french_date(old.due_on)}"
+    return Revision(
+        taken.model_copy(update={"sessions": sessions}), known, f"Remplace la carte {which}"
+    )
 
 
 async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
@@ -361,7 +496,7 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
         today = local_today(call.ports.clock(), await user_timezone(call.session))
         name, course = await _course(call, args)
         receiving = await _receiving(call, args, course)
-        if args.sessions != await _sessions_of(call, args, receiving, today):
+        if not await _sessions_hold(call, args, receiving, today):
             raise AcademicError("Les révisions de cet examen ont changé : redemande-le.")
         if receiving and args.due_on is not None:
             for view in receiving:
@@ -391,7 +526,7 @@ async def _add(call: ToolCall, args: AddAssessmentIn) -> dict[str, Any]:
             for title in args.titles
         ]
     except AcademicError as error:
-        raise ToolError(str(error)) from None
+        raise _refused(error) from None
     except (CourseNotFoundError, AssessmentNotFoundError):
         raise ToolError("Ce cours ou ce devoir n'existe plus.") from None
     message = "Évaluation ajoutée." if len(created) == 1 else f"{len(created)} ajoutés."
@@ -412,5 +547,6 @@ TOOLS: Final = [
         summary=_add_summary,
         freeze=_freeze,
         undated=undated_label,
+        lasting=Lasting(_all_labels, _describe, _check, revise=_revise),
     ),
 ]

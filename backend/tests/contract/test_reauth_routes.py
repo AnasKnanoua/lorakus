@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from lorakus.api.app import create_app
 from lorakus.api.auth import recent_user
 from lorakus.core.modules.registry import ModuleRegistry
-from lorakus.core.tools.spec import ToolCall, ToolSpec
+from lorakus.core.tools.spec import Lasting, ToolCall, ToolSpec
 
 EXPECTED = {
     ("GET", "/v1/data/export"),
@@ -82,6 +82,43 @@ def test_what_a_list_validated_in_one_click_never_runs() -> None:
     assert [t.name for t in tools if t.risk == "write" and not t.groupable] == [
         "assistant.cancel_reminder"
     ]
+
+
+# ------------------------------------------------- cartes de sept jours (ToolSpec.lasting, D-AR)
+def test_only_four_additions_wait_seven_days() -> None:
+    """Tout le reste expire en dix minutes : modifier, terminer, annuler, oublier."""
+    tools = [t for m in ModuleRegistry.from_entry_points() for t in m.tools]
+    lasting = {t.name: t for t in tools if t.lasting is not None}
+    assert sorted(lasting) == [
+        "academic.add_assessment",
+        "assistant.add_task",
+        "assistant.set_reminder",
+        "projects.add_project",
+    ]
+    assert {t.risk for t in lasting.values()} == {"write"}
+    # Une carte n'en remplace une autre, et ne change d'heure, que la ou c'est ecrit.
+    kept = {name: t.lasting for name, t in lasting.items() if t.lasting}
+    assert [n for n, k in kept.items() if k.revise] == ["academic.add_assessment"]
+    assert [n for n, k in kept.items() if k.retime] == ["assistant.set_reminder"]
+
+
+@pytest.mark.parametrize(
+    ("risk", "alone"), [("read", False), ("button", False), ("sensitive", False), ("write", True)]
+)
+def test_nothing_but_an_addition_can_wait_seven_days(risk: Any, alone: bool) -> None:
+    async def handler(_call: ToolCall, _args: Any) -> dict[str, Any]:
+        return {}
+
+    async def text(_call: ToolCall, _args: Any) -> str:
+        return "carte"
+
+    async def check(_call: ToolCall, _args: Any) -> None: ...
+
+    kept = Lasting(lambda _args: "nom", text, check)
+    with pytest.raises(ValueError, match="peut attendre 7 jours"):
+        ToolSpec(
+            "alpha.add", "x", risk, BaseModel, handler, summary=text, alone=alone, lasting=kept
+        )
 
 
 def test_only_a_sensitive_tool_can_skip_the_proof() -> None:

@@ -49,6 +49,7 @@ export function DataScreen() {
       } else {
         const deleted = await deleteAllConversations();
         await queryClient.invalidateQueries({ queryKey: ["assistant"] });
+        void queryClient.invalidateQueries({ queryKey: ["tools"] });
         setNotice({
           kind: "status",
           text:
@@ -133,7 +134,7 @@ export function DataScreen() {
           open={confirming}
           onOpenChange={setConfirming}
           title="Supprimer toutes les conversations ?"
-          description="Toutes tes conversations et leurs messages seront effacés définitivement. Tes souvenirs ne changent pas."
+          description="Toutes tes conversations et leurs messages seront effacés définitivement. Ce qui attend ta confirmation sera refusé. Tes souvenirs ne changent pas."
           confirmLabel="Supprimer"
           onConfirm={async () => {
             await run("delete");

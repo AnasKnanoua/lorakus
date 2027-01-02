@@ -105,6 +105,7 @@ function toAction(event: string, payload: Record<string, unknown>): ToolAction |
       risk: payload["risk"] === "sensitive" ? "sensitive" : "write",
       groupable: payload["groupable"] === true,
       summary: payload["summary"],
+      ...(typeof payload["label"] === "string" && { label: payload["label"] }),
       expires_at: payload["expires_at"],
       status: "pending",
     };

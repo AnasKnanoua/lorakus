@@ -50,7 +50,7 @@ from lorakus.core.planning.service import (
 from lorakus.core.planning.spread import steps_for
 from lorakus.core.signals.deadline import shown_task_reminders
 from lorakus.core.signals.postpone import standing
-from lorakus.core.tools.spec import ToolCall, ToolError, ToolSpec, fit
+from lorakus.core.tools.spec import Lasting, ToolCall, ToolError, ToolSpec, fit
 from lorakus_modules.assistant.day_tools import STUDIES
 from lorakus_modules.assistant.prompts import inert
 
@@ -214,16 +214,28 @@ async def _checked_due(call: ToolCall, due_on: date | None) -> tuple[date | None
 
 async def _add_summary(call: ToolCall, args: AddIn) -> str:
     try:
-        title = clean_line(args.title, MAX_TITLE_CHARS)
+        clean_line(args.title, MAX_TITLE_CHARS)
     except InvalidTaskError as error:
         raise _error(error) from None
-    due_on, today = await _checked_due(call, args.due_on)
+    await _checked_due(call, args.due_on)
     # Avant toute carte : une tache deja ouverte (meme titre, meme echeance) n'en montre pas.
-    if await find_open_duplicate(call.session, title, due_on) is not None:
+    await _add_check(call, args)
+    return await _add_describe(call, args)
+
+
+async def _add_check(call: ToolCall, args: AddIn) -> None:
+    """Au clic aussi. Une echeance passee entre-temps ne refuse rien : cette tache serait perdue."""
+    title = clean_line(args.title, MAX_TITLE_CHARS)
+    if await find_open_duplicate(call.session, title, args.due_on) is not None:
         raise _error(DuplicateTaskError(title))
-    lines = [f"Ajouter une tâche : « {title} »"]
-    if due_on is not None:
-        lines.append(f"Échéance : {french_date(due_on)} ({relative_day(due_on, today)})")
+
+
+async def _add_describe(call: ToolCall, args: AddIn) -> str:
+    today = await _today(call)
+    lines = [f"Ajouter une tâche : « {clean_line(args.title, MAX_TITLE_CHARS)} »"]
+    if args.due_on is not None:
+        near = "déjà passée" if args.due_on < today else relative_day(args.due_on, today)
+        lines.append(f"Échéance : {french_date(args.due_on)} ({near})")
     if args.estimate_minutes is not None:
         lines.append(f"Durée estimée : {duration(args.estimate_minutes)}")
     if args.priority != "normale":
@@ -468,6 +480,7 @@ TASK_TOOLS: Final = [
         AddIn,
         _add,
         summary=_add_summary,
+        lasting=Lasting(lambda args: args.title, _add_describe, _add_check),
     ),
     ToolSpec(
         "assistant.move_task",

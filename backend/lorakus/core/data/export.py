@@ -41,6 +41,8 @@ from lorakus.core.presence.models import PresenceRow
 from lorakus.core.signals.models import InterventionRow, PushSubscriptionRow, SignalRow
 from lorakus.core.signals.webpush import push_host
 from lorakus.core.telegram.models import TelegramLink
+from lorakus.core.tools.lasting import alive
+from lorakus.core.tools.models import ToolConfirmation
 from lorakus.db.database import Database
 
 log = structlog.get_logger("lorakus.data")
@@ -96,6 +98,7 @@ class DataExportService:
             "memory": await self._memory_data(user.id),
             "planning": await self._planning_data(user.id),
             "notifications": await self._notifications_data(user.id),
+            "to_confirm": await self._to_confirm(user.id),
             **await self._identity_data(user.id),
             "modules_data": await self._modules_data(user.id),
         }
@@ -109,6 +112,21 @@ class DataExportService:
                 {"modules": sorted(data["modules_data"])},
             )
         return jsonable(data)
+
+    async def _to_confirm(self, user_id: uuid.UUID) -> list[dict[str, Any]]:
+        """Ce qui attend encore sa confirmation (7 jours au plus, D-AR) : rien n'en est fait."""
+        async with self._db.transaction(user_id) as session:
+            rows = await session.execute(
+                select(
+                    ToolConfirmation.tool,
+                    ToolConfirmation.arguments,
+                    ToolConfirmation.created_at,
+                    ToolConfirmation.expires_at,
+                )
+                .where(*alive())
+                .order_by(ToolConfirmation.created_at, ToolConfirmation.id)
+            )
+            return [dict(row) for row in rows.mappings()]
 
     async def _account(self, user: CurrentUser) -> dict[str, Any]:
         async with self._db.transaction(user.id) as session:

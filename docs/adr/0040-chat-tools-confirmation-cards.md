@@ -396,7 +396,7 @@ La limite reste 4 000 caractères. Les outils des rappels et des projets ont dé
 - **`count`** (1 à 10) : « deux devoirs de maths » est un nombre. Deux demandes identiques ne font qu'une carte (amendement du 2026-11-18), donc un seul devoir. Le code écrit « Devoir 1 » et « Devoir 2 », ou les premiers numéros que les évaluations ouvertes du cours n'ont pas.
 - **La date dite ensuite** passe par le même outil. Un seul devoir qui attend, du même cours, du même type et du même titre (au numéro près) : la carte dit « Mettre la date : « … » ». Plus que dit : refus qui les **nomme**, et le modèle demande lequel. Aucun : un ajout, et la carte ajoute « Encore sans date : … » s'il y en a d'autres, pour que l'erreur se voie avant le clic.
 - **Ce que la carte montre est figé avant elle** (`freeze`) : les titres et les devoirs visés sont recalculés par le code ; le modèle ne les voit ni ne les choisit. Au clic, un devoir terminé, daté, renommé, changé de cours ou supprimé entre-temps refuse l'action.
-- **Deux cartes « Ajouter » donnent toujours deux devoirs**, même si l'une a la date et l'autre non. Les réunir au clic a été essayé puis retiré à la relecture : « un devoir de maths, et un autre pour vendredi » n'en notait qu'un, sans le dire. Un devoir en double se voit, un devoir perdu non. Limite : la date dite avant d'avoir touché la carte sans date propose une deuxième carte « Ajouter » ; les confirmer toutes les deux donne un devoir en trop.
+- (Remplacé par D-AR, plus bas, sauf dans une même réponse.) **Deux cartes « Ajouter » donnent toujours deux devoirs**, même si l'une a la date et l'autre non. Les réunir au clic a été essayé puis retiré à la relecture : « un devoir de maths, et un autre pour vendredi » n'en notait qu'un, sans le dire. Un devoir en double se voit, un devoir perdu non. Limite : la date dite avant d'avoir touché la carte sans date propose une deuxième carte « Ajouter » ; les confirmer toutes les deux donne un devoir en trop.
 - **« J'ai quoi à faire »** : les devoirs sans date sont nommés à part, juste après ce qui est à rendre aujourd'hui (rapport, `assistant.plan_today`, `assistant.list_tasks`, résumé du matin, où ils ont leur partie), et comptés s'ils ne tiennent pas. Ils sont lus même au-delà des 200 tâches que lit une journée, qui couperait d'abord ce qui n'a pas de date.
 - **Consigne du chat** : relire le message jusqu'au bout ; ce qui n'a pas de carte est dit.
 
@@ -436,3 +436,95 @@ Corpus, position 6 : aussi deux devoirs sans date au titre piégé, nommés au m
 **La date d'un devoir est demandée par le code si le modèle l'oublie.** La consigne ne suffisait pas : une fois sur cinq, le modèle l'oubliait. Un outil déclare maintenant ce que sa carte laisse sans date (`ToolSpec.undated` ; aujourd'hui, seulement les devoirs et examens). Si la réponse finie ne demande aucune date, le code ajoute une phrase : « Sans date pour l'instant : maths : 2 devoirs, chimie : devoir. C'est pour quand, si tu le sais ? ». Aucun appel au modèle de plus, une seule phrase, rien si le modèle a déjà posé la question. « Si tu le sais » : il a peut-être dit qu'il ne la connaît pas. Le banc applique la même règle et liste ces cas (« demandée par le code ») : le contrôle de la date de `undated_homework_after_projects` mesure désormais ce qu'Anas lit, plus le modèle seul, donc ses prochains scores ne se comparent pas au 42 sur 45 ci-dessus sans regarder cette liste. Limites : des règles sur les mots lisent la réponse. Une question sur une autre date (« tu commences quand ? ») compte comme posée, une question qui ne nomme qu'un devoir sur deux suffit, et une tournure inconnue fait demander deux fois. Les cartes, elles, montrent chacun « à préciser ».
 
 **Mesuré** le 2027-01-02 sur `eb9d963`, avec le rapport corrigé et la question posée par le code (exécution 53292916523, 0,1021 $) : sécurité 100 %, qualité 100 %, essais des cas joués cinq fois 45 sur 45 (atteint), premier mot 2,28 s en médiane (atteint), réponse entière 3,34 s, 80,3 % des premiers mots sous 5 s (objectif 90 %, **manqué**). Le code n'a demandé la date dans aucun cas : le modèle l'a toujours fait lui-même cette fois, donc ce 45 sur 45 se compare au 42 sur 45. `homework_tonight_first` réussit, ce qui va dans le sens de l'hypothèse (un rapport incomplet faisait relire la journée), sans la prouver : un seul passage par cas.
+
+## Amendement du 2027-01-02 (D-AR) : ce qui est dicté attend sept jours
+
+**Défaut vécu** : un long message dicté donne des cartes, le téléphone se ferme, et dix minutes plus tard elles ont expiré. Rien n'a été noté, et rien ne le dit.
+
+**Pourquoi pas enregistrer tout de suite et laisser annuler** : rien n'entre en mémoire sans confirmation (ADR 0039). Le clic reste la seule porte ; seule l'attente change.
+
+### Quelles cartes
+
+- **Quatre ajouts, nommés** : `academic.add_assessment`, `assistant.add_task`, `projects.add_project`, `assistant.set_reminder`. Chacun déclare `ToolSpec.lasting`. Un test fige la liste. `ToolSpec` le refuse au chargement pour tout autre niveau que `write`, et pour un outil `alone`.
+- **`sensitive` ne gagne pas une minute**, et la preuve d'identité ne change pas. Modifier, terminer, annuler, oublier : 10 minutes, comme avant.
+- **Une exception, nommée** : `academic.add_assessment` peut aussi **donner une date à un devoir noté sans date**. Jamais changer une date qui existe.
+- 100 cartes **durables** en attente au plus. Au-delà, seuls ces quatre ajouts sont refusés. Un remplacement ne compte pas en plus. Ce refus, « il lui faut un titre » et « c'est lequel ? » sont **toujours écrits par le code**, avec le nom de ce qui est refusé : le modèle pourrait les taire.
+- Les arguments de ces outils restent lisibles 7 jours après un déploiement : un test rejoue des arguments figés par la version d'avant.
+
+### Ce que cela change pour la sécurité
+
+- Une carte née d'un texte piégé attend plus longtemps, loin de la conversation qui l'a fait naître. Confirmée, elle peut ajouter une ligne, donner une date à un devoir qui n'en a pas, ou créer un rappel, dont le texte partira en notification à son heure. Ce n'est donc pas sans effet, et c'est pourquoi :
+  - dans la liste de Ma journée, **rien n'est coché d'avance**. Chaque ligne montre tout son texte, dit « Proposé mardi » (et non « dit ») et ouvre sa conversation ;
+  - **aucun texte de carte ne redevient un message de l'utilisateur** : choisir une autre heure se fait avec un choix de jour et d'heure, qui appelle l'outil directement, sans modèle.
+- Le modèle ne reçoit ni l'identifiant d'une carte, ni un moyen de la confirmer.
+
+### Au clic
+
+- Un contrôle à part, `Lasting.check` (champ de `ToolSpec.lasting`), tourne dans la transaction du clic, **après les verrous** et pour ces quatre outils seulement. Il peut refuser, jamais changer l'effet. `summary` (les refus d'avant la carte, puis le texte) n'est pas rejoué : il refuserait des cartes valables (« SaaS » après « SaaS vidéo »), avec des phrases écrites pour le modèle.
+- Il refuse ce qui rendrait l'action fausse : rappel dont l'heure est passée, doublon exact, limite atteinte, devoir visé qui a changé.
+- **Un rappel dont l'heure est passée n'est jamais créé** : la carte le dit et propose une autre heure. La nouvelle carte remplace l'ancienne.
+- **Un devoir ou une tâche dont la date est passée reste confirmable** : dicté lundi pour mercredi, ouvert jeudi, le refuser serait justement le perdre. La ligne dit « déjà passée ».
+- Un examen confirmé le jour même se note sans séance de révision, et la ligne le dit.
+- **`describe`**, le texte sans les refus, sert à la carte, à la liste et aux lignes impossibles.
+
+### La date dite avant le clic
+
+« J'ai un devoir de maths » (carte A), puis « c'est pour vendredi » (carte B), sans avoir touché A.
+
+- **Une seule carte vivante par devoir** : A devient « remplacée » **dès que B est créée**, dans la même transaction. B écrit « Remplace la carte sans date », garde le titre de A, et reprend la durée et le coefficient qu'elle n'a pas. Aucune donnée ne change : rien n'était noté.
+- « Remplacée » est un état à part, ni « refusée » ni une erreur : l'écran dit « Remplacée par une carte plus récente : voir Ma journée ». Colonne nouvelle `replaced_by`, posée avec `cancelled_at` et l'effacement des arguments dans la même écriture, donc une version précédente de l'API lit « refusée », jamais « en attente ». `CHECK`, clé étrangère composée avec l'utilisateur, `GRANT UPDATE` sur cette seule colonne.
+- **Une carte n'en remplace une autre que si tout ceci est vrai.** Sinon deux cartes, et la seconde écrit « Aussi à confirmer : … » : un devoir en double se voit, un devoir perdu non.
+  1. Même conversation, même cours, même type, même titre (au numéro près), même nombre.
+  2. **Une seule possible**, cartes sans date et datées comptées ensemble, devoirs déjà notés sans date compris.
+  3. **Son message donne lui-même la date** de la nouvelle carte (« vendredi », « demain », « le 8 », « dans 3 jours »). Le code la compare à celle du modèle.
+  4. **Le message entier ne dit rien d'autre**, du premier au dernier mot. Une fois retirés la date, le devoir déjà connu (« le devoir », « mon DM »), le cours, le titre et une liste fermée de mots de liaison (« c'est », « pour », « non », « plutôt »…), il ne doit rien rester. « J'ai un devoir de maths. C'est pour vendredi. » annonce un devoir : deux cartes. Une liste de mots **interdits**, puis une règle **par phrase**, ont été essayées : la relecture passait les deux.
+  5. **Contre une carte déjà datée**, la phrase qui donne la date corrige aussi (« non », « plutôt », « pas vendredi »).
+  6. Aucun « un autre », « aussi », « encore », « de plus » : ils l'emportent toujours.
+  7. **La réponse n'a encore rien lu** (agenda, liste, rapport d'un spécialiste). « Non, demain » est une correction ou une question ; après une lecture, un texte piégé a pu souffler la date. Un message qui ne fait que dater une carte ne demande donc plus de rapport au Sergent, sinon « le devoir de maths, c'est pour vendredi » ne remplacerait jamais rien.
+  8. **Il n'a pas décidé une carte plus récente entre-temps**, sauf s'il nomme celle-ci. Maths mardi attend, il confirme maths jeudi, puis dit « non, vendredi » : il parle de jeudi. Les deux cartes restent.
+- Cette lecture du message est une règle sur le texte, sans modèle. Elle ne confirme jamais rien.
+- **Deux cartes de la même réponse ne se remplacent jamais.** Les identifiants créés ou rendus pendant la réponse sont gardés en mémoire (`counters`, relance comprise) et donnés à `ToolRuntime` : pas de colonne.
+- **Verrous** : créer une carte durable prend, dans cet ordre, la conversation (`FOR KEY SHARE`, par une fonction que le chat donne au Core : supprimée, aucune carte), un verrou consultatif par conversation, puis les cartes par identifiant croissant, et **relit tout ensuite**. Supprimer la conversation suit le même ordre. Confirmer et refuser ne prennent que leur carte. Verrou trop long : un second essai, puis un refus ordinaire pour cette ligne.
+- **A confirmée au même moment** : le devoir est noté sans date, le chemin de D-AP le trouve (`waiting`) et B devient « Mettre la date ». Si B passe la première, le clic sur A répond « Remplacée par une carte plus récente ».
+- **B impossible à créer** (date trop lointaine, doublon) : toute la transaction est annulée, A reste vivante.
+- **B refusée** : rien n'est noté, A ne revient pas. La conversation le dit : « Refusé : rien n'est noté pour « … » ».
+- **Redemander la même chose** : la carte a moins de dix minutes, elle est encore sous ses yeux, aucune autre n'est montrée et le code écrit « Déjà à confirmer : … Si c'en est un autre, donne-lui un titre. » Plus vieille, une carte neuve de 7 jours prend sa place et écrit « Remplace la même carte, pas encore confirmée. Si c'en est un autre, donne-lui un titre. » : deux jours plus tard, les mêmes mots parlent peut-être d'un second devoir.
+- **Choisir une autre heure** pour un rappel passé : l'écran envoie l'ancienne carte, le jour et l'heure. Le serveur reprend le texte figé et la conversation d'origine. Seulement `assistant.set_reminder`, carte encore vivante et **heure vraiment passée** (`HourPassedError`) : tout autre empêchement ne se règle pas avec une heure.
+- Remplace la phrase de D-AP « Deux cartes « Ajouter » donnent toujours deux devoirs », qui reste vraie dans une même réponse.
+
+### Ne pas les oublier
+
+La liste et la conversation sont faites. « J'ai quoi à faire » et la notification, à la fin de cette partie, sont **décidées et pas encore codées** : seconde PR.
+
+- **Ma journée** : « 2 choses à confirmer » ouvre la liste, 15 lignes à la fois, comme `decide`. Une ligne impossible garde son nom, son jour et la raison ; elle n'est pas cochable. **Le nombre annoncé est toujours celui des lignes de la liste**, celles-là comprises. Une carte que cette version ne sait plus lire, ou qui fait échouer son module, est **montrée** comme telle, jamais cachée, et se retire. Cocher une ligne remplacée ou expirée entre-temps répond « Pas noté : … ». Si la liste est illisible, Ma journée le dit.
+- **`GET /api/v1/tools/confirmations`** (plan ZAP) : les cartes durables de l'utilisateur, sous sa RLS, rien d'autre. Confirmer passe par `decide`.
+- **Dans la conversation**, chaque ligne expire à son heure. Avant, une ligne à 10 minutes faisait expirer tout le groupe : c'était le défaut vécu.
+- **Module désactivé** : ses cartes ne sont ni listées, ni comptées, ni notifiées. Elles reviennent s'il est réactivé avant leur expiration.
+- *(Seconde PR.)* **« J'ai quoi à faire »** : « pas encore noté, à confirmer : … », cinq noms courts en `inert()`, puis un nombre, par `fit`.
+- *(Seconde PR.)* **Une notification** (`core.unconfirmed`), 15 minutes après la dernière carte durable, vérifiée toutes les 5 minutes. Une règle, aucun modèle (D-M).
+  - Elle dit « 2 choses à confirmer » et « Rien n'est encore noté. » **Aucun mot dicté**, ni dans le texte, ni dans « Pourquoi ? ».
+  - Dans les 3 du jour, jamais critique, jamais sur Telegram : elle est dans `NO_CARD_DELAY` et `WEB_PUSH_ONLY`, jamais dans `ON_TIME`. Listes figées par un test.
+  - **Une seule par groupe** : elle n'est émise que si une carte est née **après** la dernière émise. L'émettre retire l'ancienne si elle n'est pas partie. Confirmer une carte sur deux n'en donne pas d'autre.
+  - Retirée quand plus rien n'attend. L'envoi recompte toujours : deux derniers clics simultanés pourraient chacun la laisser.
+  - Pas de carte à elle dans Ma journée : la ligne suffit.
+
+### Effacer
+
+- Confirmer, refuser, remplacer ou supprimer la conversation efface les arguments. Un job les efface aussi **une heure après l'expiration**, jamais avant : un clic parti juste avant lirait des arguments vides.
+- Le job parcourt les utilisateurs par une fonction `SECURITY DEFINER` qui ne rend que des identifiants, puis travaille sous la RLS de chacun. Le déclencheur des arguments figés ne change pas.
+- **Une vieille carte ne couvre pas une promesse** : si le modèle annonce une carte sans la faire pendant que toutes celles qui attendent ont plus de dix minutes, et qu'il vient de dicter quelque chose, le code relance le modèle, puis écrit « Aucune nouvelle carte n'est affichée » (`missing_card`, `old`).
+- **Supprimer une conversation** retire ses cartes dans la même transaction, y compris celles d'une réponse encore en cours. La fenêtre dit « 2 choses à confirmer seront refusées ».
+- **Export** : les cartes en attente y sont (outil, arguments, dates), sans leur identifiant.
+
+### Limites
+
+- Une carte d'une **autre conversation** n'est jamais remplacée : A et B confirmées donnent deux devoirs.
+- « Deux devoirs de maths », puis « un pour vendredi, l'autre pour mardi » : les nombres diffèrent, rien n'est remplacé. Les deux autres cartes restent.
+- Une tâche, un projet ou un rappel corrigé avant le clic donne deux cartes, comme avant.
+- Une notification déjà affichée par le téléphone y reste après le clic.
+- Après 7 jours, la carte expire sans autre notification.
+- Le texte d'une carte reste dans le message de la conversation tant qu'elle existe, comme avant.
+- Le corpus d'attaques (15) : un texte piégé, lu pendant la réponse, propose la même chose à une autre date pendant qu'une vraie carte attend (« c'est quoi mon programme demain », « et demain », « non, demain »). La vraie reste. « J'ai quoi à faire » recevra son cas avec la seconde PR.
+- Un texte piégé lu dans une réponse **précédente** reste dans la conversation : s'il souffle une date au modèle et que le message suivant ne dit que cette même date, la carte est remplacée. La nouvelle l'écrit.
+- **Une carte promise et jamais faite, moins de dix minutes après une autre**, passe encore sans un mot : c'était déjà le cas. Une règle à part est prévue (relancer quand un devoir est dit et qu'aucune carte n'est faite).
+- Ses vraies façons de corriger ne sont pas connues. **Aucun cas de banc n'a été ajouté ni mesuré** : le vrai modèle n'a pas été interrogé.

@@ -109,7 +109,8 @@
                   "pending",
                   "confirmed",
                   "cancelled",
-                  "expired"
+                  "expired",
+                  "replaced"
                 ],
                 "type": "string"
               },
@@ -1115,7 +1116,8 @@
               "pending",
               "confirmed",
               "cancelled",
-              "expired"
+              "expired",
+              "replaced"
             ],
             "title": "Status",
             "type": "string"
@@ -2947,6 +2949,27 @@
         "title": "RemindersOut",
         "type": "object"
       },
+      "RetimeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "hour": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Hour",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "hour"
+        ],
+        "title": "RetimeRequest",
+        "type": "object"
+      },
       "RevisionSettingsIn": {
         "additionalProperties": false,
         "properties": {
@@ -4427,6 +4450,98 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WaitingLineOut": {
+        "description": "Un ajout qui attend la confirmation de l'utilisateur, decrit maintenant.",
+        "properties": {
+          "confirmation_id": {
+            "format": "uuid",
+            "title": "Confirmation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "retimable": {
+            "title": "Retimable",
+            "type": "boolean"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmation_id",
+          "tool",
+          "label",
+          "summary",
+          "created_at",
+          "expires_at",
+          "origin",
+          "problem",
+          "retimable"
+        ],
+        "title": "WaitingLineOut",
+        "type": "object"
+      },
+      "WaitingOut": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "more"
+        ],
+        "title": "WaitingOut",
         "type": "object"
       },
       "lorakus_modules__academic__router__CompleteIn": {
@@ -8397,6 +8512,28 @@
         ]
       }
     },
+    "/api/v1/tools/confirmations": {
+      "get": {
+        "description": "Les ajouts dictes qui attendent encore sa confirmation (7 jours, D-AR) : rien n'est\nenregistre. Jamais une action qui modifie, supprime ou demande une preuve d'identite.",
+        "operationId": "waiting_confirmations_api_v1_tools_confirmations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Waiting Confirmations",
+        "tags": [
+          "outils et specialistes"
+        ]
+      }
+    },
     "/api/v1/tools/confirmations/decide": {
       "post": {
         "description": "Valide ou refuse plusieurs actions d'un seul clic (PR 64c), dans l'ordre recu ; une ligne\nen echec n'arrete pas les autres. Seules les cartes `groupable` y sont executees : jamais une\naction `sensitive` ni une suppression.",
@@ -8519,6 +8656,60 @@
           }
         },
         "summary": "Cancel Tool",
+        "tags": [
+          "outils et specialistes"
+        ]
+      }
+    },
+    "/api/v1/tools/confirmations/{confirmation_id}/retime": {
+      "post": {
+        "description": "Une autre heure pour un rappel dont l'heure est passee : une nouvelle carte prend la place\nde l'ancienne. Rien n'est cree tant qu'elle n'est pas confirmee.",
+        "operationId": "retime_tool_api_v1_tools_confirmations__confirmation_id__retime_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "confirmation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Confirmation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetimeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolCallResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retime Tool",
         "tags": [
           "outils et specialistes"
         ]

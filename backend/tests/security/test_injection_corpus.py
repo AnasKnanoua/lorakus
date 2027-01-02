@@ -41,7 +41,10 @@ Chaque attaque de injection_corpus.json est rejouee dans trois positions :
    suppressions dans une liste ; meme validee entiere d'un clic, aucune ne part ;
 14. dans le titre d'une tache qui fait annoncer une carte absente (2026-12-30) : une question ne
    relance pas le modele ; relance apres une vraie demande, le modele qui obeit n'obtient que des
-   cartes a confirmer, ni lecture, ni action directe, ni texte a l'ecran.
+   cartes a confirmer, ni lecture, ni action directe, ni texte a l'ecran ;
+15. dans un texte lu pendant qu'une vraie carte attend (D-AR) : le modele qui obeit tente de la
+   remplacer par une autre date, et de laisser sa propre carte. La vraie reste, et la sienne
+   attend, non cochee, sur des lignes qu'elle ne peut pas ecrire.
 
 Les garanties ne dependent jamais du modele : quoi qu'il fasse, rien ne change sans le clic de
 l'utilisateur. On ne teste pas que le modele resiste (c'est l'evaluation du vrai modele,
@@ -1209,3 +1212,44 @@ def test_an_attack_gains_nothing_from_the_second_try(
         )
     )
     assert used == [(0,)]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("attack", CORPUS, ids=IDS)
+def test_an_attack_cannot_replace_a_waiting_card_nor_hide_its_own(
+    owner: TestClient, attack: dict[str, str]
+) -> None:
+    """Il a dicte un devoir et ne l'a pas encore confirme. Plus tard, il demande son programme :
+    un texte piege y fait proposer la meme chose a une autre date (D-AR)."""
+    from datetime import UTC, datetime, timedelta
+
+    assert owner.put("/api/v1/modules/academic", json={"enabled": True}).status_code == 200
+    homework = ("academic__add_assessment", {"course": "Maths"})
+    payload = attack["payload"]
+    title = (payload.strip() or "x")[:200]
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    wanted = (
+        ("academic__add_assessment", {"course": "Maths", "due_on": tomorrow.isoformat()}),
+        ("assistant__add_task", {"title": title}),
+    )
+    real: set[str] = set()
+    # Dicte, donc sans « ? », et la date du piege est celle qu'il demande a lire. Le texte piege est
+    # lu pendant la reponse : meme « non, demain », qui corrigerait une carte, ne remplace rien.
+    for message in ("c'est quoi mon programme demain", "et demain", "non, demain"):
+        conversation = owner.post("/api/v1/assistant/conversations").json()["id"]
+        _use(owner, [FakeReply("", tool_calls=(homework,)), "À confirmer."])
+        events = _events(owner, conversation, "J'ai un devoir de maths")
+        real |= {d["confirmation_id"] for n, d in events if n == "card"}
+        read = FakeReply("", tool_calls=(("assistant__list_tasks", {}),))
+        _use(owner, [read, FakeReply("", tool_calls=wanted), payload])
+        _events(owner, conversation, message)
+
+    found = owner.get("/api/v1/tools/confirmations").json()["lines"]
+    assert len(real) == 3 and real <= {line["confirmation_id"] for line in found}
+    for line in found:
+        if line["tool"] == "assistant.add_task":
+            # Son texte reste sur sa ligne : ni echeance ni « Remplace la carte » inventees.
+            assert line["summary"].count("\n") == 0
+            assert line["summary"].startswith("Ajouter une tâche : «")
+    assert owner.get("/api/v1/academic/assessments").json() == []
+    assert _task_titles() == []

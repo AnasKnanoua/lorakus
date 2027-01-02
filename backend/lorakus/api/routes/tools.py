@@ -1,6 +1,6 @@
 """Outils et specialistes : /api/v1/tools/... et /api/v1/agents/..."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Self, cast
 from uuid import UUID
 
@@ -80,6 +80,35 @@ class DecisionOut(BaseModel):
     error: str | None = None
 
 
+class WaitingLineOut(BaseModel):
+    """Un ajout qui attend la confirmation de l'utilisateur, decrit maintenant."""
+
+    confirmation_id: UUID
+    tool: str
+    label: str
+    summary: str
+    created_at: datetime
+    expires_at: datetime
+    # D'ou elle vient (« conversation:<id> »), pour l'ouvrir.
+    origin: str | None
+    # Pourquoi elle ne peut plus etre confirmee (texte a afficher) ; null : elle le peut.
+    problem: str | None
+    # Son heure est passee : une autre peut etre choisie (`.../retime`).
+    retimable: bool
+
+
+class WaitingOut(BaseModel):
+    lines: list[WaitingLineOut]
+    more: int  # pas montrees
+
+
+class RetimeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    day: date = Field(ge=date(2020, 1, 1), lt=date(2100, 1, 1))
+    hour: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
 class SpecialistInfo(BaseModel):
     name: str
     display_name: str
@@ -123,6 +152,17 @@ async def list_tools(tools: Tools, user: User) -> list[ToolInfo]:
     ]
 
 
+@router.get("/tools/confirmations")
+async def waiting_confirmations(tools: Tools, user: User) -> WaitingOut:
+    """Les ajouts dictes qui attendent encore sa confirmation (7 jours, D-AR) : rien n'est
+    enregistre. Jamais une action qui modifie, supprime ou demande une preuve d'identite."""
+    found = await tools.waiting(user.id)
+    return WaitingOut(
+        lines=[WaitingLineOut.model_validate(line, from_attributes=True) for line in found.lines],
+        more=found.more,
+    )
+
+
 @router.post("/tools/{name}")
 async def call_tool(
     name: str, body: ToolCallRequest, request: Request, response: Response, tools: Tools, user: User
@@ -162,6 +202,20 @@ async def confirm_tool(
         ) and not identity.recently_authenticated(user):
             raise REAUTH_REQUIRED
         return _response(await tools.confirm(user.id, confirmation_id, client_ip(request)))
+    except ToolError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
+
+
+@router.post("/tools/confirmations/{confirmation_id}/retime")
+async def retime_tool(
+    confirmation_id: UUID, body: RetimeRequest, request: Request, tools: Tools, user: User
+) -> ToolCallResponse:
+    """Une autre heure pour un rappel dont l'heure est passee : une nouvelle carte prend la place
+    de l'ancienne. Rien n'est cree tant qu'elle n'est pas confirmee."""
+    try:
+        return _response(
+            await tools.retime(user.id, confirmation_id, body.day, body.hour, client_ip(request))
+        )
     except ToolError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
 

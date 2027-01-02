@@ -130,12 +130,52 @@ class ToolCall:
     session: AsyncSession
     ports: ToolPorts = field(default_factory=ToolPorts)
     origin: str | None = None
+    # Ce que l'utilisateur vient d'ecrire, seul (chat) : said.py y lit s'il corrige une carte.
+    said: str | None = None
 
 
 ToolHandler = Callable[[ToolCall, Any], Awaitable[dict[str, Any]]]
 ToolSummary = Callable[[ToolCall, Any], Awaitable[str]]
 ToolFreeze = Callable[[ToolCall, Any], Awaitable[BaseModel]]
 ToolUndated = Callable[[Any], str | None]
+
+
+@dataclass(frozen=True)
+class WaitingCard:
+    """Une carte durable encore vivante de la meme conversation et du meme outil (D-AR)."""
+
+    id: uuid.UUID
+    arguments: Any
+    overtaken: bool = False  # il en a confirme ou refuse une plus recente depuis
+
+
+@dataclass(frozen=True)
+class Revision:
+    """Une nouvelle carte, comparee a celles qui attendent : ses arguments (elle peut reprendre ce
+    que l'ancienne disait), celle qu'elle remplace, et ce qu'elle en dit."""
+
+    arguments: BaseModel
+    replaces: uuid.UUID | None = None
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class Lasting:
+    """Une carte qui attend 7 jours au lieu de 10 minutes (D-AR, ADR 0040). Seulement pour des
+    ajouts nommes, figes par un test.
+
+    label : son nom court (« maths : Devoir »).
+    describe : tout son texte, sans jamais refuser : une date passee s'y lit.
+    check : au clic, ce qui rendrait l'action fausse (ToolError). Lit, ne change rien.
+    revise : compare une nouvelle carte a celles qui attendent.
+    retime : les memes arguments a un autre moment, choisi a l'ecran.
+    """
+
+    label: Callable[[Any], str]
+    describe: ToolSummary
+    check: Callable[[ToolCall, Any], Awaitable[None]]
+    revise: Callable[[ToolCall, Any, Sequence[WaitingCard]], Awaitable[Revision]] | None = None
+    retime: Callable[[Any, date, str], BaseModel] | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +193,7 @@ class ToolSpec:
     hors d'une liste validee d'un clic (PR 64c). Voir `groupable`.
     undated : ce que la carte laisse sans date alors qu'il en faut une (« maths : 2 devoirs »), lu
     dans ses arguments ; None : rien. Le chat demande cette date lui-meme si le modele l'oublie.
+    lasting : sa carte attend 7 jours (Lasting).
     """
 
     name: str
@@ -166,6 +207,7 @@ class ToolSpec:
     freeze: ToolFreeze | None = None
     alone: bool = False
     undated: ToolUndated | None = None
+    lasting: Lasting | None = None
 
     @property
     def groupable(self) -> bool:
@@ -190,6 +232,8 @@ class ToolSpec:
             raise ValueError(f"outil {self.name} : alone ne sert qu'a une action write")
         if self.undated is not None and self.risk in DIRECT:
             raise ValueError(f"outil {self.name} : undated ne sert qu'a une action avec carte")
+        if self.lasting is not None and not self.groupable:
+            raise ValueError(f"outil {self.name} : seul un ajout (write) peut attendre 7 jours")
 
 
 class ToolError(Exception):
@@ -199,3 +243,12 @@ class ToolError(Exception):
     detail technique. La premiere phrase se suffit : le chat la montre seule quand le modele n'a
     rien dit du refus ; ce qui suit peut s'adresser au modele.
     """
+
+
+class HourPassedError(ToolError):
+    """L'heure d'une carte durable est passee : elle seule peut en recevoir une autre (D-AR)."""
+
+
+class ToldToolError(ToolError):
+    """Un refus que le chat ecrit toujours lui-meme, meme si le modele a repondu : le taire
+    perdrait ce que l'utilisateur vient de dicter."""

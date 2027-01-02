@@ -1649,6 +1649,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tools/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Waiting Confirmations
+         * @description Les ajouts dictes qui attendent encore sa confirmation (7 jours, D-AR) : rien n'est
+         *     enregistre. Jamais une action qui modifie, supprime ou demande une preuve d'identite.
+         */
+        get: operations["waiting_confirmations_api_v1_tools_confirmations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tools/confirmations/decide": {
         parameters: {
             query?: never;
@@ -1706,6 +1727,27 @@ export interface paths {
          * @description Refuse une action en attente : elle ne pourra plus etre confirmee.
          */
         post: operations["cancel_tool_api_v1_tools_confirmations__confirmation_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tools/confirmations/{confirmation_id}/retime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retime Tool
+         * @description Une autre heure pour un rappel dont l'heure est passee : une nouvelle carte prend la place
+         *     de l'ancienne. Rien n'est cree tant qu'elle n'est pas confirmee.
+         */
+        post: operations["retime_tool_api_v1_tools_confirmations__confirmation_id__retime_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1773,7 +1815,7 @@ export interface components {
             /** Risk */
             risk?: string | null;
             /** Status */
-            status?: ("pending" | "confirmed" | "cancelled" | "expired") | null;
+            status?: ("pending" | "confirmed" | "cancelled" | "expired" | "replaced") | null;
             /** Summary */
             summary?: string | null;
             /** Tool */
@@ -2145,7 +2187,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pending" | "confirmed" | "cancelled" | "expired";
+            status: "pending" | "confirmed" | "cancelled" | "expired" | "replaced";
         };
         /** DeletedOut */
         DeletedOut: {
@@ -2849,6 +2891,16 @@ export interface components {
             /** Upcoming */
             upcoming: components["schemas"]["UpcomingReminderOut"][];
         };
+        /** RetimeRequest */
+        RetimeRequest: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Hour */
+            hour: string;
+        };
         /** RevisionSettingsIn */
         RevisionSettingsIn: {
             /** Days */
@@ -3353,6 +3405,46 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * WaitingLineOut
+         * @description Un ajout qui attend la confirmation de l'utilisateur, decrit maintenant.
+         */
+        WaitingLineOut: {
+            /**
+             * Confirmation Id
+             * Format: uuid
+             */
+            confirmation_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Label */
+            label: string;
+            /** Origin */
+            origin: string | null;
+            /** Problem */
+            problem: string | null;
+            /** Retimable */
+            retimable: boolean;
+            /** Summary */
+            summary: string;
+            /** Tool */
+            tool: string;
+        };
+        /** WaitingOut */
+        WaitingOut: {
+            /** Lines */
+            lines: components["schemas"]["WaitingLineOut"][];
+            /** More */
+            more: number;
         };
         /**
          * CompleteIn
@@ -6438,6 +6530,26 @@ export interface operations {
             };
         };
     };
+    waiting_confirmations_api_v1_tools_confirmations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingOut"];
+                };
+            };
+        };
+    };
     decide_tools_api_v1_tools_confirmations_decide_post: {
         parameters: {
             query?: never;
@@ -6519,6 +6631,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retime_tool_api_v1_tools_confirmations__confirmation_id__retime_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                confirmation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetimeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolCallResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

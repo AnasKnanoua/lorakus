@@ -110,7 +110,7 @@ class ActionOut(BaseModel):
     expires_at: datetime | None = None
     # Absent des cartes d'avant la PR 64c : elles se confirment une par une.
     groupable: bool = False
-    status: Literal["pending", "confirmed", "cancelled", "expired"] | None = None
+    status: Literal["pending", "confirmed", "cancelled", "expired", "replaced"] | None = None
 
 
 class MessageOut(BaseModel):
@@ -330,6 +330,7 @@ def _sse(event: ReplyEvent) -> str:
                 "summary": event.summary,
                 "expires_at": event.expires_at.isoformat(),
                 "groupable": event.groupable,
+                "label": event.label,
                 "status": "pending",
             },
         )

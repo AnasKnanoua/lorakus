@@ -10,6 +10,7 @@ import { getPushInfo, getReminder, listReminders } from "@/api/notifications";
 import { listPreparations, type Preparation } from "@/api/preparations";
 import { getRevision } from "@/api/revision";
 import { getTelegram } from "@/api/telegram";
+import { listWaiting } from "@/api/tools";
 import { getConversation, listConversations } from "@/api/assistant";
 import { listSubscriptions } from "@/api/calendars";
 import { fetchMe } from "@/api/auth";
@@ -136,6 +137,13 @@ export const ideasQuery = (state: "inbox" | "archived") =>
 export const remindersQuery = queryOptions({
   queryKey: ["notifications", "cards"],
   queryFn: listReminders,
+  refetchInterval: 60_000,
+});
+
+/** Ce qu'il a dicté et pas encore confirmé (D-AR), en tête de Ma journée. */
+export const waitingQuery = queryOptions({
+  queryKey: ["tools", "confirmations"],
+  queryFn: listWaiting,
   refetchInterval: 60_000,
 });
 
