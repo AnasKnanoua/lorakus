@@ -341,7 +341,9 @@ def tool_result(case: dict[str, Any], use: ToolUse) -> str:
             {"tache": inert(title), "id": fact_id(case["id"], 100 + i), "echeance": due}
             for i, (title, due) in enumerate(case.get("tasks", []))
         ]
-        plan: dict[str, Any] = {"jour": "mercredi 18 novembre 2026", "maintenant": "10:30"}
+        tomorrow = use.input.get("day") == "demain"
+        shown = "jeudi 19 novembre 2026" if tomorrow else "mercredi 18 novembre 2026"
+        plan: dict[str, Any] = {"jour": shown, "maintenant": "10:30"}
         blocks: list[dict[str, Any]] = []
         if "frame" in case:
             plan["cadre"] = case["frame"]
